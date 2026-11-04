@@ -1137,7 +1137,7 @@ function cardMemberControl(c) {
    A starred mark and a drag ghost used to be styled here; nothing has set
    `data-starred` or named `board-drag-ghost` for a while, so both are gone. */
 var CARD_MEMBERS_CLASS = "ml-auto flex items-center";
-var CARD_MEMBER_CLASS = "relative -ml-1.5 grid h-7 w-7 cursor-pointer place-items-center rounded-capsule border-2 border-surface bg-accent p-0 font-sans text-xs font-bold leading-none text-on-accent transition duration-tap first:ml-0 hover:z-2 hover:-translate-y-0.5 hover:shadow-[var(--lift)] focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2";
+var CARD_MEMBER_CLASS = "relative -ml-1.5 grid h-7 w-7 cursor-pointer place-items-center rounded-capsule border-2 border-surface bg-accent p-0 font-sans text-xs font-bold leading-none text-on-accent transition duration-tap first:ml-0 hover:z-2 hover:shadow-[var(--lift)] focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2";
 var CARD_MEMBER_SLOT_CLASS = CARD_MEMBER_CLASS + " invisible";
 var CARD_MEMBERS_OVERLAY_CLASS = "absolute bottom-[calc(0.5rem+1px)] right-[calc(0.65rem+1px)] z-3 flex items-center";
 var CARD_QUICK_CLASS = "absolute right-0.5 top-0.5 z-3 hidden items-center gap-0.5 rounded-plate-lg border border-rule bg-surface p-0.5 shadow-[var(--lift)] group-hover:flex group-focus-within:flex";
@@ -1300,7 +1300,7 @@ var DETAIL_LAYOUT_CLASS = "grid grid-cols-[1fr_168px] gap-4 px-4 pb-4 pt-3";
 var DETAIL_MAIN_CLASS = "flex min-w-0 flex-col gap-3";
 var DETAIL_SIDEBAR_CLASS = "flex flex-col gap-2";
 var DETAIL_SIDEBAR_TITLE_CLASS = "mb-px text-xs font-semibold text-fg-muted";
-var DETAIL_SIDEBAR_BTN_CLASS = "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-plate-lg border border-transparent bg-surface-2 px-3 py-1 text-left text-sm text-fg transition duration-tap hover:translate-x-px hover:bg-[color-mix(in_srgb,var(--fg)_12%,var(--surface-2))] focus-visible:-outline-offset-1 focus-visible:outline-2 focus-visible:outline-accent";
+var DETAIL_SIDEBAR_BTN_CLASS = "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-plate-lg border border-transparent bg-surface-2 px-3 py-1 text-left text-sm text-fg transition duration-tap hover:bg-[color-mix(in_srgb,var(--fg)_12%,var(--surface-2))] focus-visible:-outline-offset-1 focus-visible:outline-2 focus-visible:outline-accent";
 var DETAIL_SECTION_HEAD_CLASS = "mb-2 flex items-center gap-2 text-base font-semibold text-fg [&_.icon]:text-base [&_.icon]:opacity-60";
 var DETAIL_META_CLASS = "mb-2 flex flex-wrap gap-2";
 var DETAIL_META_ITEM_CLASS = "flex flex-col gap-px";

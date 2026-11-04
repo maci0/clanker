@@ -2364,14 +2364,6 @@
   .hover\:z-2:hover {
     z-index: 2;
   }
-  .hover\:translate-x-px:hover {
-    --tw-translate-x: 1px;
-    translate: var(--tw-translate-x) var(--tw-translate-y);
-  }
-  .hover\:-translate-y-0\.5:hover {
-    --tw-translate-y: calc(var(--spacing) * -0.5);
-    translate: var(--tw-translate-x) var(--tw-translate-y);
-  }
   .hover\:\[scrollbar-color\:var\(--border\)_transparent\]:hover {
     scrollbar-color: var(--border) transparent;
   }
@@ -5211,7 +5203,7 @@
   }
   .run-head {
     max-width: var(--measure);
-    font-family: var(--mono);
+    font-family: var(--sans);
     font-size: var(--step-0);
     color: var(--fg-muted);
     font-weight: 600;
@@ -5222,7 +5214,7 @@
     white-space: pre-line;
   }
   .run-empty {
-    font-family: var(--mono);
+    font-family: var(--sans);
     font-size: var(--step-0);
     color: var(--fg-muted);
     line-height: var(--leading-prose);
@@ -6002,13 +5994,9 @@
   }
   [data-view="true"] > section + section {
     margin-top: var(--space-5);
-    border-top: 1px solid var(--rule);
-    padding-top: var(--space-4);
   }
   [data-view="true"] > section:first-child {
     margin-top: 0;
-    border-top: 0;
-    padding-top: 0;
   }
   [data-view="true"]:not(#view-chat, #view-rooms) > section {
     background: var(--surface);
@@ -6019,8 +6007,6 @@
   }
   [data-view="true"]:not(#view-chat, #view-rooms) > section + section {
     margin-top: var(--space-4);
-    border-top: 1px solid var(--rule);
-    padding-top: var(--space-4);
   }
   [data-rail="sidebar"][data-collapsed="true"] .rail-label, [data-rail="sidebar"][data-collapsed="true"] .rail-tab .tab-count {
     display: none;
@@ -6042,7 +6028,7 @@
       color: var(--on-accent);
       border-radius: var(--radius);
       text-decoration: none;
-      transition: top 0.15s;
+      transition: top var(--motion-slide) var(--curve-slide);
     }
     .skip-link:focus {
       top: 0.75rem;

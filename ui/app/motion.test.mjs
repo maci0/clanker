@@ -71,7 +71,7 @@ test("toast, turn lamps and skip link stop animating when motion is reduced", fu
   const css = compiled;
 
   const animated = ["animation: toast-in", "animation: lamp-breathe", "animation: lamp-steady",
-    "transition: top 0.15s"];
+    "transition: top var(--motion-slide) var(--curve-slide)"];
 
   for (const needle of animated) {
     assert.ok(css.includes(needle), needle + " is missing from the compiled sheet");
