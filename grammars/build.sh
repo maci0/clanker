@@ -39,6 +39,16 @@ if [ "$have_tree_sitter" -eq 0 ]; then
 fi
 
 mkdir -p "$OUT_DIR" "$SRC_DIR"
+# Refuse to reset a checkout that is not this project's clone: the
+# fetch/checkout/reset --hard/clean below rewrites whatever sits at
+# $SRC_DIR/tree-sitter-zig, so a stray directory there (or a CLANKER_GRAMMAR_SRC_DIR
+# pointed at another checkout) would be destroyed silently. Only the remote
+# this script cloned is reset.
+if [ -d "$SRC_DIR/tree-sitter-zig/.git" ] && [ "$(git -C "$SRC_DIR/tree-sitter-zig" remote get-url origin 2>/dev/null || true)" != "$REPO_ZIG" ]; then
+  printf 'error: %s exists but is not a clone of %s; refusing to reset it\n' "$SRC_DIR/tree-sitter-zig" "$REPO_ZIG" >&2
+  printf 'hint: point CLANKER_GRAMMAR_SRC_DIR elsewhere, or remove that directory\n' >&2
+  exit 1
+fi
 if [ ! -d "$SRC_DIR/tree-sitter-zig/.git" ]; then
   git clone --quiet "$REPO_ZIG" "$SRC_DIR/tree-sitter-zig"
   # A failed clone (network, auth) leaves no .git behind, and `set -e` does

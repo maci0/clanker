@@ -18,6 +18,15 @@
 # Usage: scripts/apply-patches.sh
 #   Requires: patch. Runs from the repository root.
 set -euo pipefail
+# `patch` is checked at the top, naming the package to install, rather than
+# discovered per-patch below as "neither applies nor reverse-applies": every
+# dry-run exits nonzero when the tool is missing, so each patch would be
+# reported as a mismatch against an untouched tree. Same shape as the rsync
+# gate in backup-state.sh.
+command -v patch >/dev/null 2>&1 || {
+    echo "apply-patches: patch is required (Debian/Ubuntu: apt install patch; macOS: ships it)" >&2
+    exit 1
+}
 cd "$(dirname "$0")/.."
 
 # Candidate roots where `zig build` may have extracted dependencies, first

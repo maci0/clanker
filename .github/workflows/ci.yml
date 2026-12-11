@@ -132,20 +132,34 @@ jobs:
       # add it here. `.githooks/pre-commit` is a tracked shell script with no
       # .sh suffix and nothing ever executes it in CI, so it would rot
       # silently if this glob left it out.
+      #
+      # shellcheck is pinned to the noble (ubuntu-24.04) package version the
+      # runner image ships, installed rather than inherited: the preinstalled
+      # tool floats with the runner image, so a runner re-image can turn the
+      # lint red on an unchanged tree (a new check, or one that starts
+      # failing) with nothing in this repo moving. Same reason ruff and uv
+      # are pinned below.
       - name: Check shell scripts
-        run: git ls-files -z '*.sh' '.githooks/pre-commit' | xargs -0 -r shellcheck
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck=0.9.0-1
+          git ls-files -z '*.sh' '.githooks/pre-commit' | xargs -0 -r shellcheck
 
       # YAML is the language the rest of this file is written in, and nothing
       # parsed it: a workflow that does not parse, or one carrying a duplicated
       # key (the last duplicate silently wins, so a typo'd step looks
       # configured), reached this job as a red X on someone else's PR rather
-      # than as a finding here. yamllint ships on ubuntu runners, so no
-      # install step is needed. .yamllint.yml enables the defect rules and
-      # disables the whitespace style this tree does not follow; the config
-      # carries why for each. Globbed from the index for the same reason the
-      # shellcheck step above is.
+      # than as a finding here. yamllint is pinned to the noble package
+      # version for the same reason shellcheck is above: inherited from the
+      # runner image it floats on re-image. .yamllint.yml enables the defect
+      # rules and disables the whitespace style this tree does not follow;
+      # the config carries why for each. Globbed from the index for the same
+      # reason the shellcheck step above is.
       - name: Check YAML
-        run: git ls-files -z '*.yml' '*.yaml' | xargs -0 -r yamllint -c .yamllint.yml
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq yamllint=1.33.0-1
+          git ls-files -z '*.yml' '*.yaml' | xargs -0 -r yamllint -c .yamllint.yml
 
       # oxlint over ui/ and tools/ts sources with every rule at error (the
       # Rika Labs strict preset, type-aware, plus anti-slop and @shadcn/lint).
@@ -535,6 +549,7 @@ jobs:
       # bytes are identical on both paths — same tag, same matrix, checksums
       # verified above — so overwriting one changes nothing a consumer sees.
       - name: Create GitHub Release
+        id: create-release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -592,3 +607,21 @@ jobs:
             exit 1
           fi
           echo "every matrix target is attached to ${GITHUB_REF_NAME}"
+      # Roll back a half-published release this job created: a Create that
+      # succeeded and a Verify that then failed leaves a public Release
+      # missing targets (or the SBOM), which consumers read as a broken
+      # install. Deleting it on failure makes the tag publish again cleanly
+      # on re-run instead of leaving the operator to repair a partial
+      # release by hand. The step-outcome guard keeps a failure before
+      # Create (a checksum refusal) from deleting a pre-existing complete
+      # release the re-run path above was about to converge onto: only a
+      # Create this attempt actually completed gets rolled back.
+      - name: Delete half-published release on failure
+        if: failure() && steps.create-release.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release delete "${GITHUB_REF_NAME}" --yes --cleanup-tag=false
+            echo "deleted incomplete release ${GITHUB_REF_NAME}; re-run the workflow to publish again"
+          fi

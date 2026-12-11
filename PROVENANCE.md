@@ -2,6 +2,39 @@
 
 Append dated changes with their request, evidence, and verification.
 
+## 2026-12-11: CI/CD infra audit — linter pins, patch-tool guard, release rollback, timer jitter
+
+- `.github/workflows/ci.yml`: shellcheck and yamllint were inherited from
+  the runner image unpinned; a runner re-image could turn lint red on an
+  unchanged tree. Both now install the ubuntu-24.04 (noble) package
+  versions (shellcheck 0.9.0-1, yamllint 1.33.0-1), the same treatment
+  ruff/uv already had. `release-publish` gains an `if: failure()` rollback
+  step guarded on the Create step's outcome, deleting a half-published
+  Release (tag preserved) so a failed Verify does not leave a public
+  partial release for the operator to repair by hand.
+- `scripts/apply-patches.sh`: missing `patch` tool was reported as four
+  "patch neither applies nor reverse-applies" mismatches against an
+  untouched tree; now checked at the top naming the package to install,
+  same shape as the rsync gate in backup-state.sh. Reproduced with a
+  PATH whose patch exits 127 (misdiagnosed) vs no patch at all (refused
+  by name); patched tree still reports 4 already up to date.
+- `grammars/build.sh`: the fetch/checkout/reset --hard/clean sequence
+  rewrote whatever sat at $CLANKER_GRAMMAR_SRC_DIR/tree-sitter-zig; it now
+  refuses unless that directory's origin is the pinned clone URL.
+  Verified against a stray git repo holding a sentinel file, which
+  survives with the refusal naming the fix.
+- `scripts/systemd/clanker-state-*.timer`: RandomizedDelaySec added
+  (2m backup, 15m verify) so a fleet sharing an off-site destination does
+  not fire in lockstep at :00/:30 and Sat 03:17.
+- Verified: shellcheck clean on both edited shell scripts; ci.yml parses
+  (PyYAML) with the rollback step's failure+outcome condition present;
+  systemd-analyze verify accepts both timers (only the not-yet-installed
+  ExecStart paths warn, as before); scripts/test_release_checksum.py
+  6/6, test_install_state_backup.py 10/10. test_backup_state.py /
+  test_verify_backup.py fail on this host for missing rsync (pre-existing
+  environment gap, unrelated to these edits); no zig test was run to
+  completion here (filtered build exceeded the 120s tool timeout).
+
 ## 2026-12-11: cap and inventory the opencv tool's runtime-fetched packages
 
 - `tools/zig/opencv.zig`: `uv run --with` specs narrowed from
