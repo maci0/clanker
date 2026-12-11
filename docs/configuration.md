@@ -40,7 +40,8 @@ actually does.
   toggles) rather than one or two values.
 - **`presets/<name>.toml`**: a named tool-and-persona bundle picked with
   `--preset`, not a config overlay. It selects and denies tools; the settings
-  themselves still come from the layers above. See [presets](presets).
+  themselves still come from the layers above. See the `presets/` directory
+  at the repository root.
 - **`.env`**: API keys. clanker loads it at startup (the `dotenv` module) into
   the process environment; a provider names the variable to read with
   `api_key_env`. Keys never go in the TOML. A line that is neither a comment

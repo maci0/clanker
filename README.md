@@ -129,9 +129,9 @@ gate keeps registered in `zig build test`).
 
 `clanker gate` covers build/test/tools/fmt/lint and the self-integrity gates,
 but CI also runs the end-to-end pty journeys (`zig build e2e`), shellcheck,
-oxlint on `ui/` and `tools/ts`, `ruff` over every tracked Python file, the
-`bun audit` of both JavaScript toolchains, the SBOM generation, the state
-backup and restore drills, and the rebuild-and-diff of the two committed
+yamllint, oxlint on `ui/` and `tools/ts`, `ruff` over every tracked Python
+file, the `bun audit` of both JavaScript toolchains, the SBOM generation, the
+state backup and restore drills, and the rebuild-and-diff of the two committed
 build artifacts (`tools/ts/dist/` and `ui/app/tailwind.css`).
 `scripts/verify.sh` mirrors the CI verify job locally, so the full pre-push
 verification is one command instead of a list of steps that live only in the
@@ -195,7 +195,7 @@ clanker loads **[config.toml](config.toml)** (committed example) and merges **`c
 
 Agent instructions are layered: device-wide `$HOME/.agents/AGENTS.md`, shared repository `AGENTS.md`, then ignored project-local `.agents/AGENTS.md`. Put personal, checkout-specific additions such as a Git workflow in the last file; it supplements the shared conventions rather than replacing them. Instruction files also support Claude-style `@path` imports (missing files soft-skip), so a shared root `AGENTS.md` can contain `@.agents/AGENTS.md` for tools that only read the root file.
 
-Provider `kind` is `openai_compat`, `anthropic`, `vertex_anthropic` (Anthropic-only on Vertex), `vertex` (Vertex AI: Gemini, plus Claude when the model id is Anthropic), `azure_openai` (Azure chat completions, `api-key` header), or `gemini` (Google AI Studio). Vertex kinds need `project` + `location`, and a credential: `service_account_file`, gcloud ADC (`gcloud auth application-default login` or `GOOGLE_APPLICATION_CREDENTIALS`), or `api_key_env`. See the full field list and HTTP/CLI reference in [docs/README.md](docs/README.md#configuration).
+Provider `kind` is `openai_compat`, `anthropic`, `vertex_anthropic` (Anthropic-only on Vertex), `vertex` (Vertex AI: Gemini, plus Claude when the model id is Anthropic), `azure_openai` (Azure chat completions, `api-key` header), `gemini` (Google AI Studio), `codex` (OpenAI Responses), `grok` (xAI Responses), or `claude` (Anthropic Messages bound to clanker's OAuth metadata). Vertex kinds need `project` + `location`, and a credential: `service_account_file`, gcloud ADC (`gcloud auth application-default login` or `GOOGLE_APPLICATION_CREDENTIALS`), or `api_key_env`. See the full field list and HTTP/CLI reference in [docs/README.md](docs/README.md#configuration).
 
 ## Features
 
@@ -382,7 +382,7 @@ Data commands take `-o json`; `auto` stays text, including on a pipe.
 | `chat send <room> "<text>"` | Send a message to a chatroom |
 | `chat history <room> [after]` | Read chatroom history (newest first) |
 | `chat rooms` | List chatrooms + subscriptions |
-| `chat subscribe <room> [on]` | Join/leave a chatroom |
+| `chat subscribe <room> [on\|off]` | Join/leave a chatroom (defaults to on) |
 | `schedule [list\|add\|remove\|enable\|disable\|run\|run-due\|log]` | Run the agent on a cron-like schedule (see below). Defaults to `list` |
 | `stats` | Token usage per provider/model |
 | `phonebook` | List peer agent cards |
@@ -395,7 +395,8 @@ Data commands take `-o json`; `auto` stays text, including on a pipe.
 | `rfc [list\|search\|open\|checklist\|create\|append\|update\|recommend\|status\|rename]` | Open decisions under `docs/rfcs/` |
 | `adr [list\|search\|open\|create\|append\|update\|status\|rename]` | Decisions already made, under `docs/adrs/` |
 | `prd [list\|search\|open\|checklist\|create\|append\|update\|status\|rename]` | Product requirement docs under `docs/prds/` |
-| `gate` | Run the full deterministic gate (build/test/tools/fmt/lint/release-contract) |
+| `gate` | Run the full deterministic gate (build, test, tools, fmt, lint, provider-kind, test-root-coverage, js-suite-coverage, tool-helper-coverage, webui-budget, sandbox-abi, tools-ts-toolchain, release-contract, reports-inventory, skills-inventory, dep-patches) |
+| `update [--check] [--repo <owner/name>]` | Replace this binary with the latest verified GitHub release (`--check` only reports it) |
 | `autolearn` | Aggregate usage into roadmap items |
 | `worktree [prepare [<path>]\|add <path> [<base>]]` | Give a hand-made `git worktree add` worktree the gitignored files it does not inherit (`.env`, `config.local.toml`), which every verb there needs to resolve the provider you configured |
 | `setup` | Guided first run: check config, keys and tools |

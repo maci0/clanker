@@ -490,7 +490,7 @@ sending still uses HTTP (`fanOut` has no mesh send path).
 - Config: `"chatrooms": {"on": true, "rooms": ["dev"], "max_history": 500}`,
   module flag `modules.chatrooms`.
 - CLI: `clanker chat send <room> "<text>"`, `clanker chat history <room> [after]`,
-  `clanker chat rooms`, `clanker chat subscribe <room> [on]`.
+  `clanker chat rooms`, `clanker chat subscribe <room> [on|off]`.
 - WASM tools: `chat_send`, `chat_dm`, `chat_history`, `chat_rooms`,
   `chat_subscribe`, `chat_react`, `chat_edit`, `chat_delete`, `chat_pin`,
   `chat_topic` (ten descriptors over one `chat.wasm` module; the descriptor
@@ -902,11 +902,11 @@ iter 2
 | `graph answer [run-id]` | Print a recorded run's final answer (64 KiB retained per run) |
 | `tools list` | List registered tools |
 | `plugins [list\|on <name>\|off <name>\|validate [path]\|new <name>]` | List plugins, switch an optional one on or off, check a manifest, or scaffold a new tool |
-| `eval [name] [--tasks] [--seed N]` | Run evals; `--seed` pins the tool-RNG seed so a run replays byte-identically |
+| `eval [name] [--tasks] [--provider P] [--model M] [--seed N]` | Run evals: all, or one by name; `--tasks` runs only agent-driven evals, and `--seed` pins the tool-RNG seed so a run replays byte-identically |
 | `improve-self [--provider P] [--model M] [--iters N] [--dry-run] "<instructions>"` | Run the self-improvement loop |
 | `revert <id>` | Revert a promoted improvement |
 | `gate` | Run the deterministic gates on the current checkout: build, test, tools, fmt, lint, provider-kind, test-root-coverage, js-suite-coverage, tool-helper-coverage, webui-budget, sandbox-abi, tools-ts-toolchain, release-contract, reports-inventory, skills-inventory, dep-patches |
-| `autolearn` | Aggregate usage from `state/autolearn.jsonl` + `state/runs/` and update the ROADMAP's Autolearn section |
+| `autolearn [reset] [--model <model>]` | Fold the last 7 days of `state/autolearn.jsonl` into the ROADMAP's Autolearn section; `reset` archives the log first |
 | `git` | Git passthrough (everything after `git` is passed through) |
 | `mcp` | Serve tools over MCP (stdio) |
 | `write-goal "<intent>"` | Draft a structured goal without saving or running it |
@@ -922,7 +922,7 @@ iter 2
 | `chat send <room> "<text>"` | Send a message to a chatroom |
 | `chat history <room> [after]` | Read a chatroom's history (newest first) |
 | `chat rooms` | List chatrooms and this instance's subscriptions |
-| `chat subscribe <room> [on]` | Join or leave a chatroom (`on` = true/false) |
+| `chat subscribe <room> [on\|off]` | Join or leave a chatroom (defaults to on; `true`/`1`/`yes` and `false`/`0`/`no` also accepted) |
 | `schedule [list\|add\|remove\|enable\|disable\|run\|run-due\|log]` | Recurring agent runs from `state/schedule.json`; see [Scheduled runs](#scheduled-runs) |
 | `reports [list\|search <query>\|open <path>\|create\|append\|update\|status\|rename]` | Read and record the operational reports and runbooks in `docs/reports/` and `docs/runbooks/`; see [Reports and runbooks](#reports-and-runbooks) |
 | `research [list\|plan\|sweep\|search\|open\|create\|append\|update\|status\|rename]` | Gather sources and keep durable research notes under `docs/research/` |
@@ -940,6 +940,7 @@ iter 2
 | `setup` | Guided first run: check config, keys and tools |
 | `doctor` | Diagnose config, credentials and build outputs (read-only, offline) |
 | `update [--check] [--repo <owner/name>]` | Replace this binary with the latest verified GitHub release (default `maci0/clanker`). `--check` prints the release URL and does not download or replace. A failed checksum does not replace the binary |
+| `schema [command]` | Print the CLI Spec 0.3 document as JSON (reads no config; a command path keeps that command and any name starting with it) |
 | `janitor [--yes]` | Sweep up staging copies, old run graphs and improve logs left behind by killed runs, plus `state/locks/` entries unused for 12h and spilled tool results past retention (also `clanker prune`) |
 
 ### `providers check`
