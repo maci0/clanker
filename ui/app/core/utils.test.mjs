@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { clip, capBytes, graphemes, callableProviders, providerUnusableReason, readJson, classifyLoadFailure, fmtUsd, fmtPct, fmtCompact, fmtCost, recencyGroup, plural, fmtAgo, fmtUnit, fmtMs, sessionMatchesFilter, searchFold, searchFoldFind, selectHasValue, calendarDaysAgo, isSafeLinkUrl, escapeHtml, fuzzyMatch, summarizeTitle, sessionLabel, fmtBytes, fmtInt, prettyJsonIfPossible, splitRow, hashName, peerColor, parseCssColor, cssColorAlpha, cssColorMix, isInventoryStatus } from "./utils.js";
+import { clip, capBytes, graphemes, callableProviders, providerUnusableReason, readJson, classifyLoadFailure, fmtUsd, fmtPct, fmtCompact, fmtCost, recencyGroup, plural, fmtAgo, fmtUnit, fmtMs, sessionMatchesFilter, searchFold, searchFoldFind, selectHasValue, calendarDaysAgo, isSafeLinkUrl, escapeHtml, cssEscape, fuzzyMatch, summarizeTitle, sessionLabel, fmtBytes, fmtInt, prettyJsonIfPossible, splitRow, hashName, peerColor, parseCssColor, cssColorAlpha, cssColorMix, isInventoryStatus } from "./utils.js";
 
 // The availability contract of GET /api/providers: rows the server marked
 // `usable:false` stay in the payload (the Models view is inventory) but the
@@ -444,6 +444,21 @@ test("escapeHtml escapes markup metacharacters and stays single-pass", function 
   assert.equal(escapeHtml("plain text"), "plain text");
   assert.equal(escapeHtml(""), "");
   assert.equal(escapeHtml(42), "42");
+});
+
+// cssEscape is the only thing between a spliced attribute value built from a
+// peer-supplied id (a card id, a goal id, a plugin name) and a selector that
+// breaks out of its quoted value. It must escape every character that can
+// terminate or alter that string, in any position.
+test("cssEscape escapes selector metacharacters in any position", function () {
+  assert.equal(cssEscape("plain-123"), "plain-123");
+  assert.equal(cssEscape("a'b"), "a\\'b");
+  assert.equal(cssEscape('a"b'), 'a\\"b');
+  assert.equal(cssEscape("a]b"), "a\\]b");
+  assert.equal(cssEscape("a\\b"), "a\\\\b");
+  assert.equal(cssEscape("[data-x='y']"), "\\[data-x\\=\\'y\\'\\]");
+  assert.equal(cssEscape(""), "");
+  assert.equal(cssEscape(42), "42");
 });
 
 test("fuzzyMatch is an ordered, folded subsequence test", function () {

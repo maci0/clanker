@@ -9,7 +9,7 @@ import { goalFields, goalPinnedColumn, goalSortKey, goalStatusLabel, goalWorktre
 import { runLabel } from "./labels.js";
 import { setRailTabIcon, icon } from "./icons.js";
 import {
-  capBytes, clip, cssColorAlpha, cssColorMix, escapeHtml, fmtDeadline,
+  capBytes, clip, cssColorAlpha, cssColorMix, cssEscape, escapeHtml, fmtDeadline,
   fmtMs, fmtPct, fmtUnit, fmtAgo, fmtUsd, peerColor, plural,
   providerUnusableReason, searchFoldFind, searchFold, showLoading, themeToken, wireRefresh
 } from "./utils.js";
@@ -201,7 +201,7 @@ export function pluginApi(spec) {
     // Text shaping shared with the transcript rows. `clip` cuts on grapheme
     // clusters, for text the browser lays out; `capBytes` cuts in bytes, for a
     // value the host length-caps in bytes. Different limits, different cuts.
-    text: { clip, capBytes, escape: escapeHtml },
+    text: { clip, capBytes, escape: escapeHtml, cssEscape },
     // Page-level DOM helpers (`core/vendor.js`) and the theme's colour
     // helpers, so a view painting a peer or a themed chart reads the same
     // tokens the page does instead of hardcoding a palette.
@@ -289,7 +289,7 @@ function makeViewShell(id, title, group) {
   /* Each rail list names its group (`data-rail-group` in index.html); a
      group no list names lands in Set up, the rail's catch-all. */
   const item = document.createElement("li"),
-    list = document.querySelector(`#rail ul[data-rail-group="${group}"]`) ?? document.querySelector('#rail ul[data-rail-group="Set up"]');
+    list = document.querySelector(`#rail ul[data-rail-group="${cssEscape(group)}"]`) ?? document.querySelector('#rail ul[data-rail-group="Set up"]');
 
   item.append(tab);
   list.append(item);
@@ -405,7 +405,7 @@ var pluginScripts = {};
 function loadPluginScript(name) {
   if (pluginScripts[name]) return pluginScripts[name];
   pluginScripts[name] = new Promise(function (resolve) {
-    var existing = document.querySelector('script[data-plugin="' + name + '"]');
+    var existing = document.querySelector('script[data-plugin="' + cssEscape(name) + '"]');
     if (existing) { resolve(true); return; }
     var s = document.createElement("script");
     s.src = new URL("../plugins/" + encodeURIComponent(name) + "/app.js", import.meta.url).href;
@@ -426,7 +426,7 @@ function loadPluginScript(name) {
 }
 
 function loadPluginCss(name) {
-  if (document.querySelector('link[data-plugin="' + name + '"]')) return;
+  if (document.querySelector('link[data-plugin="' + cssEscape(name) + '"]')) return;
   var link = document.createElement("link");
   link.rel = "stylesheet";
   link.href = new URL("../plugins/" + encodeURIComponent(name) + "/app.css", import.meta.url).href;

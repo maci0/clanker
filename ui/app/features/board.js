@@ -4,7 +4,7 @@
 // goal side of the card<->goal mirroring lives in ./goals.js. bindBoard()
 // wires the DOM and the app-level callbacks (tab counts, run opening, the
 // peer roster for @ mention hints).
-import { fmtInt, fmtCost, fmtPct, formatChatTime, fmtDeadline, readJson, clip, wireRefresh, plural, searchFold } from "../core/utils.js";
+import { fmtInt, fmtCost, fmtPct, formatChatTime, fmtDeadline, readJson, clip, wireRefresh, plural, searchFold, cssEscape } from "../core/utils.js";
 import { T, bind, state, add, toast, uiConfirm, uiPrompt, showLoadError, requireText } from "../core/ui.js";
 import { icon } from "../core/icons.js";
 import { openOverlay, closeOverlay, trapOverlayTab } from "../core/overlay.js";
@@ -631,7 +631,7 @@ function boardColumn(col, s) {
               var listEl = document.getElementById("board-cards-" + col.id);
               if (!listEl) return;
               shown.slice().sort(cmp).forEach(function (c) {
-                var node = listEl.querySelector("[data-card='" + c.id + "']");
+                var node = listEl.querySelector("[data-card='" + cssEscape(c.id) + "']");
                 var item = node && (node.closest ? node.closest("li") : node.parentNode);
                 if (item) listEl.appendChild(item);
               });

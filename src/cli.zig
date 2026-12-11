@@ -9616,6 +9616,10 @@ fn handleChatMessage(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Conf
         .id = parsed.id orelse "",
     };
     const accepted = chatrooms.receive(std.Io.Dir.cwd(), io, gpa, arena, cfg.agent.state_dir, cfg, msg) catch |err| {
+        if (err == error.InvalidMessageId) {
+            respond(stream, 400, "Bad Request", "{\"ok\":false,\"error\":\"invalid message id\"}");
+            return;
+        }
         log.log(.error_, "POST /api/chat/message: storing message for room '{s}' failed: {s}", .{ room, @errorName(err) });
         respond(stream, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"message storage failed\"}");
         return;

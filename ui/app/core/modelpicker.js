@@ -2,7 +2,7 @@
 // store, popover UI (search + provider groups) as the operator surface.
 
 import { icon } from "./icons.js";
-import { callableProviders, fmtUsd, searchFold, selectHasValue } from "./utils.js";
+import { callableProviders, cssEscape, fmtUsd, searchFold, selectHasValue } from "./utils.js";
 import { effectiveModel as cpEffectiveModel, effectiveEffort as cpEffectiveEffort } from "./chatprefs.js";
 
 var _providerCache = [];
@@ -383,7 +383,7 @@ function moveActive(delta) {
 
   _active = (_active + delta + _flat.length) % _flat.length;
   paintActive();
-  var row = _list.querySelector('[data-index="' + _active + '"]');
+  var row = _list.querySelector('[data-index="' + cssEscape(_active) + '"]');
 
   if (row && row.scrollIntoView) { row.scrollIntoView({ block: "nearest" }); }
 }

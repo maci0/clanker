@@ -212,6 +212,17 @@ export function escapeHtml(s) {
   });
 }
 
+/* Escape a value spliced into a quoted CSS attribute selector
+   (`[data-card="<id>"]`). Card and goal ids come from the peer-fed chat
+   log, so a quote or bracket inside one must not break out of the value
+   and aim the selector at another node. Backslash-escaping every
+   character that is not [A-Za-z0-9_-] keeps the value inside its quotes
+   in any position; the common id shape (`m<ts>-<seq>`) is escaped
+   uniformly on both the write and the lookup side, so it still matches. */
+export function cssEscape(s) {
+  return String(s).replace(/[^A-Za-z0-9_-]/g, function (c) { return "\\" + c; });
+}
+
 export function fmtMs(ms) {
   if (typeof ms !== "number" || !isFinite(ms)) { return ""; }
 

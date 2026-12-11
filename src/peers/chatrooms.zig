@@ -612,6 +612,11 @@ fn trimLog(gpa: std.mem.Allocator, arena: std.mem.Allocator, out: *std.ArrayList
 /// subscribes to the room. Returns whether it was accepted.
 pub fn receive(base: std.Io.Dir, io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, state_dir: []const u8, cfg: *const config_mod.Config, msg: Message) !bool {
     if (!cfg.chatrooms.on) return false;
+    // A wire id is peer-chosen and lands in the log verbatim, where the web
+    // UI splices it into a CSS attribute selector. Hold it to the same
+    // alphabet sendMessageOpts enforces locally; an empty id is the legacy
+    // "never deduped" case and keeps its meaning.
+    if (msg.id.len > 0 and !validMessageId(msg.id)) return error.InvalidMessageId;
     if (!isSubscribed(base, io, arena, state_dir, cfg, msg.room)) return false;
     _ = try append(base, io, gpa, arena, state_dir, cfg, msg);
     return true;
@@ -1997,6 +2002,30 @@ test "receive ignores a redelivered message id" {
     try std.testing.expect(try receive(env.tmp.dir, io, std.testing.allocator, arena, "", &cfg, no_id));
     const hist2 = try readHistory(env.tmp.dir, io, arena, "", &cfg, "dev", 0, 10);
     try std.testing.expectEqual(@as(usize, 3), hist2.len);
+}
+
+test "receive refuses a peer message id outside the fragment alphabet" {
+    // A peer message id reaches the room log verbatim and is later spliced
+    // into a CSS attribute selector by the web UI. An id carrying a quote or
+    // bracket breaks out of that quoted value, so receive holds wire ids to
+    // the same alphabet sendMessageOpts enforces on its own sends. An empty
+    // id stays the legacy "never deduped" case both sides already accept.
+    var env: test_env.Env = .init();
+    defer env.deinit();
+    const io = env.io();
+    const arena = env.arena();
+
+    var cfg = config_mod.Config{};
+    cfg.chatrooms.on = true;
+    cfg.chatrooms.rooms = &.{"dev"};
+
+    for ([_][]const u8{ "bad id", "a/b", "x'] , [data-card='victim", "with.dot" }) |bad_id| {
+        const msg = Message{ .room = "dev", .from = "peer", .text = "hi", .ts = 1, .id = bad_id };
+        try std.testing.expectError(error.InvalidMessageId, receive(env.tmp.dir, io, std.testing.allocator, arena, "", &cfg, msg));
+    }
+
+    const hist = try readHistory(env.tmp.dir, io, arena, "", &cfg, "dev", 0, 10);
+    try std.testing.expectEqual(@as(usize, 0), hist.len);
 }
 
 test "messages from concurrent senders are all kept" {

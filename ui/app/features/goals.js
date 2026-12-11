@@ -13,7 +13,7 @@
 // derives from it — cardOfGoal below is the one place the link is read, and
 // the title fallback there is what adopts cards created before the field
 // existed.
-import { readJson, capBytes } from "../core/utils.js";
+import { readJson, capBytes, cssEscape } from "../core/utils.js";
 
 /* The goal cards and their run panels, as Tailwind utilities over the cabinet
    tokens (ui/app/tailwind.src.css). The status colours were four descendant
@@ -442,7 +442,7 @@ function appendGoalText(gid, text) {
   if (!run) { return; }
 
   run.text += text;
-  var node = el.goals.querySelector('.goal-run-output[data-goal-output="' + gid + '"]');
+  var node = el.goals.querySelector('.goal-run-output[data-goal-output="' + cssEscape(gid) + '"]');
 
   if (node) { node.textContent = run.text; }
 }
@@ -471,7 +471,7 @@ function abortGoalRun(gid) {
    the panel is local; the run's own stream shows a "steering message
    applied" status line when the loop actually consumes it. */
 function sendSteer(gid) {
-  var box = el.goals.querySelector('textarea[data-goal-steer="' + gid + '"]');
+  var box = el.goals.querySelector('textarea[data-goal-steer="' + cssEscape(gid) + '"]');
 
   if (!box) { return; }
 
@@ -691,7 +691,7 @@ function workOnGoal(g) {
   // Read the per-run budget box on this goal card (if any). A positive number
   // is a per-run override; anything else sends null so the server falls back
   // to the goal's stored default, then to the global agent.max_iterations.
-  var box = el.goals.querySelector('input[data-goal-budget="' + g.id + '"]');
+  var box = el.goals.querySelector('input[data-goal-budget="' + cssEscape(g.id) + '"]');
   var n = box ? parseInt(box.value, 10) : NaN;
   runGoal(g, { maxIterations: Number.isFinite(n) && n > 0 ? n : null });
 }
