@@ -1126,13 +1126,11 @@ pub fn searchSessions(
 
 /// The id `--continue` means: the saved session touched most recently.
 pub fn latestSessionId(io: std.Io, arena: std.mem.Allocator, sessions_dir: []const u8) ?[]const u8 {
-    const metas = listSessions(io, arena, sessions_dir) catch return null;
+    // Only the newest row is wanted, so cap the listing at one: the
+    // unlimited walk opened every session database to find it.
+    const metas = listSessionsLimited(io, arena, sessions_dir, 1) catch return null;
     if (metas.len == 0) return null;
-    var best = metas[0];
-    for (metas[1..]) |m| {
-        if (m.updated > best.updated) best = m;
-    }
-    return best.id;
+    return metas[0].id;
 }
 
 /// A fresh conversation's id. Every surface that starts a new session mints
@@ -1805,6 +1803,33 @@ test "sessions updated in the same second list in id order, not directory order"
     try std.testing.expectEqual(@as(usize, 2), capped.len);
     try std.testing.expectEqualStrings("sess-a", capped[0].id);
     try std.testing.expectEqualStrings("sess-b", capped[1].id);
+
+    // `--continue` takes the newest row under the same tiebreak the listing
+    // sorts by, so a cap of one and the full listing agree on which
+    // conversation a tied second continues.
+    try std.testing.expectEqualStrings("sess-a", latestSessionId(io, arena, dir).?);
+}
+
+test "latestSessionId is null on an empty store and the newest otherwise" {
+    var env: test_env.Env = .init();
+    defer env.deinit();
+    const io = env.io();
+    const arena = env.arena();
+    const dir = try testDir(arena, &env);
+
+    try std.testing.expect(latestSessionId(io, arena, dir) == null);
+
+    const messages = [_]types.Message{.{ .role = .user, .content = "hi" }};
+    for ([_][]const u8{ "sess-old", "sess-new" }) |id| {
+        try saveSession(io, arena, dir, .{
+            .id = id,
+            .title = id,
+            .messages = &messages,
+            .created = 1,
+            .updated = if (std.mem.eql(u8, id, "sess-new")) 30 else 10,
+        });
+    }
+    try std.testing.expectEqualStrings("sess-new", latestSessionId(io, arena, dir).?);
 }
 
 test "the events table is append-only: UPDATE and DELETE are refused" {

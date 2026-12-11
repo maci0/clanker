@@ -955,7 +955,7 @@ pub fn ckSession(caller: *zwasm.Caller, ptr: u32, len: u32) u32 {
         // `GET /api/sessions`, both of which read the newest rows, and the
         // serialized listing is built into a buffer that grew with the store.
         // The guest reports `truncated` so a clipped listing says so.
-        const all = session_mod.listSessionsLimited(h.sandbox.io, arena, sessions_dir, 0) catch return Err.invalid;
+        const all = session_mod.listSessionsLimited(h.sandbox.io, arena, sessions_dir, session_mod.list_max + 1) catch return Err.invalid;
         const truncated = all.len > session_mod.list_max;
         const metas = if (truncated) all[0..session_mod.list_max] else all;
         w.beginObject() catch return Err.invalid;

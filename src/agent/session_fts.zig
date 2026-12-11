@@ -77,8 +77,7 @@ fn writeIndexState(conn: *sqlite.Connection, key: []const u8, st: IndexState) !v
 
 /// Wyhash over message contents, length-delimited so boundaries cannot alias:
 /// ("ab","c") must never hash like ("a","bc").
-fn hashContents(messages: []const types.Message) u64 {
-    var h = std.hash.Wyhash.init(0);
+fn hashUpdate(h: *std.hash.Wyhash, messages: []const types.Message) void {
     for (messages) |m| {
         const content = m.content orelse "";
         var len_buf: [8]u8 = undefined;
@@ -86,6 +85,11 @@ fn hashContents(messages: []const types.Message) u64 {
         h.update(&len_buf);
         h.update(content);
     }
+}
+
+fn hashContents(messages: []const types.Message) u64 {
+    var h = std.hash.Wyhash.init(0);
+    hashUpdate(&h, messages);
     return h.final();
 }
 
@@ -140,10 +144,22 @@ pub fn replaceSession(arena: std.mem.Allocator, session_id: []const u8, messages
     // caller is writing. Anything else (first save, compaction-shrunk list,
     // edited content, corrupt record) takes the full rebuild.
     const stored = readIndexState(&conn, arena, key);
+    // Hash the prefix once and keep the hasher: the full-transcript hash
+    // stamped below extends it with the tail instead of re-hashing every
+    // earlier message's content a second time on every save.
+    var hasher = std.hash.Wyhash.init(0);
+    var prefix_hash: u64 = 0;
+    if (stored) |st| {
+        if (st.count <= messages.len) {
+            hashUpdate(&hasher, messages[0..st.count]);
+            prefix_hash = hasher.final();
+        }
+    }
     const prefix_ok = if (stored) |st|
-        st.count <= messages.len and hashContents(messages[0..st.count]) == st.hash
+        st.count <= messages.len and prefix_hash == st.hash
     else
         false;
+    if (!prefix_ok) hasher = std.hash.Wyhash.init(0);
 
     var ins = conn.prepare("INSERT INTO session_fts (session_id, role, content) VALUES (?1, ?2, ?3);") catch |err| {
         log.log(.warn, "session search: could not prepare the index insert for session {s} ({s}); its old indexed text stays", .{ session_id, @errorName(err) });
@@ -194,7 +210,8 @@ pub fn replaceSession(arena: std.mem.Allocator, session_id: []const u8, messages
             return;
         };
     }
-    writeIndexState(&conn, key, .{ .count = messages.len, .hash = hashContents(messages) }) catch |err| {
+    if (prefix_ok) hashUpdate(&hasher, messages[from..]);
+    writeIndexState(&conn, key, .{ .count = messages.len, .hash = if (prefix_ok) hasher.final() else hashContents(messages) }) catch |err| {
         log.log(.warn, "session search: could not record index progress for session {s} ({s}); the next save retries", .{ session_id, @errorName(err) });
         return;
     };
