@@ -175,6 +175,22 @@ fn openDb(arena: std.mem.Allocator, sessions_dir: []const u8, id: []const u8) !s
     return conn;
 }
 
+/// Opens an existing session database for reading only, with no DDL. The
+/// listing and the `--continue` probe open one connection per row, and the
+/// write-open's schema pass (three `CREATE TABLE IF NOT EXISTS` plus the
+/// migration `ALTER` probes) was the bulk of that per-row cost: it also
+/// chmods four files per row. A database written by a current build carries
+/// the schema, so the read needs nothing but the file; one with no `meta`
+/// table answers `null` from `sessionMetaFromConnection`'s prepare and is
+/// skipped, exactly as a corrupt row is.
+fn openDbReadOnly(arena: std.mem.Allocator, sessions_dir: []const u8, id: []const u8) !sqlite.Connection {
+    var conn: sqlite.Connection = .{};
+    const path = try dbPath(arena, sessions_dir, id);
+    const pathz = try arena.dupeZ(u8, path);
+    try conn.openReadOnly(pathz);
+    return conn;
+}
+
 /// Opens `<sessions_dir>/<id>.db` for a metadata edit, refusing to create it:
 /// an edit addressed to a conversation that was never saved must fail (the
 /// HTTP routes turn it into a 404), not mint an empty database that the
@@ -854,7 +870,7 @@ fn sessionMetaFromDb(io: std.Io, arena: std.mem.Allocator, sessions_dir: []const
     // search, littering state/sessions with conversations that do not exist.
     const path = dbPath(arena, sessions_dir, id) catch return null;
     _ = std.Io.Dir.cwd().statFile(io, path, .{}) catch return null;
-    var conn = openDb(arena, sessions_dir, id) catch return null;
+    var conn = openDbReadOnly(arena, sessions_dir, id) catch return null;
     defer conn.close();
     return sessionMetaFromConnection(arena, &conn, id);
 }
@@ -1115,7 +1131,10 @@ pub fn searchSessions(
         // `session_fts`'s candidate cap of them. Everything kept past the block
         // is arena-owned, so nothing below outlives the statement it came from.
         {
-            var conn = openDb(arena, sessions_dir, meta.id) catch continue;
+            // Read-only for the same reason the listing is: the search reads
+            // `role, content` only, and a missing `messages` table answers
+            // from the prepare below, not from a schema pass per candidate.
+            var conn = openDbReadOnly(arena, sessions_dir, meta.id) catch continue;
             defer conn.close();
             var stmt = conn.prepare("SELECT role, content FROM messages ORDER BY seq;") catch continue;
             defer stmt.finalize();
@@ -1126,22 +1145,25 @@ pub fn searchSessions(
                 // candidate without a snippet rather than aliasing the
                 // statement's buffer.
                 const content = stmt.columnText(1) orelse continue;
-                if (!rawMayContainQuery(content, query)) {
+                // One case-insensitive scan per row, not two. The raw gate
+                // (rawMayContainQuery) used to run a full findFold and then
+                // the hit test ran it again; folding the gate into the hit
+                // test keeps the escaped-query slow path (a query JSON would
+                // escape still scans the decoded text here) at one scan.
+                const at = findFold(content, query) orelse {
                     turn += 1;
                     continue;
-                }
-                if (findFold(content, query)) |at| {
-                    any = true;
-                    more += 1;
-                    if (best_len == 0 or at < best_at) {
-                        if (arena.dupe(u8, content)) |owned| {
-                            best_at = at;
-                            best_len = query.len;
-                            best_content = owned;
-                            role = arena.dupe(u8, stmt.columnText(0) orelse "") catch "";
-                            best_turn = turn;
-                        } else |_| {}
-                    }
+                };
+                any = true;
+                more += 1;
+                if (best_len == 0 or at < best_at) {
+                    if (arena.dupe(u8, content)) |owned| {
+                        best_at = at;
+                        best_len = query.len;
+                        best_content = owned;
+                        role = arena.dupe(u8, stmt.columnText(0) orelse "") catch "";
+                        best_turn = turn;
+                    } else |_| {}
                 }
                 turn += 1;
             }
@@ -2065,6 +2087,32 @@ test "a search over an indexed id with no database mints none" {
     const ghost_path = try std.fmt.allocPrint(arena, "{s}/ghost{s}", .{ dir, db_suffix });
     try std.testing.expectError(error.FileNotFound, std.Io.Dir.cwd().statFile(io, ghost_path, .{}));
     try std.testing.expectEqual(@as(usize, 1), (try listSessions(io, arena, dir)).len);
+}
+
+test "listing a database with no meta table mints nothing and lists nothing" {
+    var env: test_env.Env = .init();
+    defer env.deinit();
+    const io = env.io();
+    const arena = env.arena();
+    const dir = try testDir(arena, &env);
+
+    try saveSession(io, arena, dir, .{
+        .id = "bare",
+        .title = "bare",
+        .messages = &.{.{ .role = .user, .content = "hi" }},
+        .created = 1,
+        .updated = 2,
+    });
+    // Drop the meta table the listing reads: a foreign or truncated file
+    // carries no listing row. The read-only listing must answer "skip"
+    // without running DDL that would recreate the table (and chmod it).
+    {
+        var conn = try openDb(arena, dir, "bare");
+        defer conn.close();
+        try conn.exec("DROP TABLE meta;");
+    }
+    const listed = try listSessions(io, arena, dir);
+    try std.testing.expectEqual(@as(usize, 0), listed.len);
 }
 
 test "a session database opens in WAL journal mode" {

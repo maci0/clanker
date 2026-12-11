@@ -60,8 +60,27 @@ pub const Connection = struct {
 
     /// Opens (creating if needed) the database at `path`.
     pub fn open(self: *Connection, path: [:0]const u8) Error!void {
+        return self.openVolume(path, false);
+    }
+
+    /// Opens an existing database read-only: no file creation, no journal-mode
+    /// conversion, no WAL sidecar heal, no mode tightening. A listing that
+    /// opens one connection per session must not pay a write-open's DDL-class
+    /// setup (a `PRAGMA journal_mode=WAL` write transaction, a reserved-lock
+    /// `BEGIN IMMEDIATE`/`COMMIT` pair to materialize sidecars, and four
+    /// `chmod` calls) on every row — that was the per-row cost of
+    /// `listSessions`. The file must already exist; a missing one is
+    /// `Error.OpenFailed`, never a fresh empty database.
+    pub fn openReadOnly(self: *Connection, path: [:0]const u8) Error!void {
+        return self.openVolume(path, true);
+    }
+
+    fn openVolume(self: *Connection, path: [:0]const u8, read_only: bool) Error!void {
         if (self.db != null) self.close();
-        const flags: c_int = c.SQLITE_OPEN_READWRITE | c.SQLITE_OPEN_CREATE | c.SQLITE_OPEN_FULLMUTEX;
+        const flags: c_int = if (read_only)
+            c.SQLITE_OPEN_READONLY | c.SQLITE_OPEN_FULLMUTEX
+        else
+            c.SQLITE_OPEN_READWRITE | c.SQLITE_OPEN_CREATE | c.SQLITE_OPEN_FULLMUTEX;
         var out: ?*c.sqlite3 = null;
         const rc = c.sqlite3_open_v2(path.ptr, &out, flags, null);
         if (rc != c.SQLITE_OK) {
@@ -77,8 +96,11 @@ pub const Connection = struct {
         }
         self.db = out;
         // Busy handling: another connection (another thread, another process)
-        // may hold the file briefly. Wait rather than fail an append.
+        // may hold the file briefly. Wait rather than fail an append. Set on
+        // both volumes: it is connection state, not a file write, and a
+        // rollback-journal reader still wants it.
         _ = c.sqlite3_busy_timeout(self.db.?, 5000);
+        if (read_only) return;
         // WAL: readers (listing, search, event tails) proceed while a writer
         // (a streaming turn's save, the FTS swap) holds its transaction,
         // instead of queueing on the busy timeout. The mode persists in the
@@ -359,6 +381,48 @@ test "a failed step names the constraint that refused the row" {
     // sqlite3_errmsg returns is only good until the next call on the handle.
     try std.testing.expect(std.mem.indexOf(u8, conn.last_error, "CHECK constraint failed") != null);
     try std.testing.expect(std.mem.indexOf(u8, conn.last_error, "role") != null);
+}
+
+test "a read-only open reads rows and mints no file on a missing path" {
+    var env: test_env.Env = .init();
+    defer env.deinit();
+    const io = env.io();
+    const arena = env.arena();
+    const path = try std.fmt.allocPrint(arena, ".zig-cache/tmp/{s}/ro.db", .{&env.tmp.sub_path});
+    const pathz = try arena.dupeZ(u8, path);
+
+    // A missing file is an error, never a fresh empty database: the listing
+    // reaches this with ids a search named, and minting one would litter the
+    // store with titleless databases.
+    {
+        var conn: Connection = .{};
+        try std.testing.expectError(Error.OpenFailed, conn.openReadOnly(pathz));
+    }
+    try std.testing.expectError(error.FileNotFound, std.Io.Dir.cwd().statFile(io, path, .{}));
+
+    {
+        var conn: Connection = .{};
+        try conn.open(pathz);
+        defer conn.close();
+        try conn.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);");
+        try conn.exec("INSERT INTO meta (key, value) VALUES ('title', 'hello');");
+    }
+    _ = std.posix.system.chmod(pathz.ptr, 0o644);
+    {
+        var conn: Connection = .{};
+        try conn.openReadOnly(pathz);
+        defer conn.close();
+        var stmt = try conn.prepare("SELECT value FROM meta WHERE key = 'title';");
+        defer stmt.finalize();
+        try std.testing.expectEqual(Step.row, try stmt.step());
+        try std.testing.expectEqualStrings("hello", stmt.columnText(0) orelse "");
+    }
+    // The read-only open must not heal modes: that is the write-open's job,
+    // and skipping it is the whole point of the read-only path.
+    {
+        const st = try std.Io.Dir.cwd().statFile(io, path, .{});
+        try std.testing.expectEqual(@as(std.posix.mode_t, 0o644), @as(std.posix.mode_t, @intFromEnum(st.permissions)) & 0o777);
+    }
 }
 
 test "open re-tightens a database that was created world-readable" {
