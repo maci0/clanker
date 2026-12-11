@@ -225,7 +225,10 @@ pub const Client = struct {
                     self.transport.cancel();
                     return Error.Hang;
                 },
-                error.Closed, error.EndOfStream, error.KernelExited => return Error.Closed,
+                error.Closed, error.EndOfStream, error.KernelExited, error.LineTooLong => {
+                    self.transport.cancel();
+                    return Error.Closed;
+                },
                 else => return err,
             };
             const parsed = json.parseFromSliceLeaky(json.Value, self.alloc, raw, .{ .ignore_unknown_fields = true }) catch

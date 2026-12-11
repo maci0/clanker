@@ -262,6 +262,7 @@ pub const EvalError = error{
     KernelDisabled,
     Python3NotFound,
     KernelExited,
+    LineTooLong,
     Timeout,
     NotRegistered,
     NoPipes,
@@ -461,6 +462,7 @@ fn roundTrip(opts: EvalOpts, line: []const u8) EvalError![]u8 {
     };
     const raw = opts.reg.readStdoutLine(opts.arena, opts.session_id, opts.kind) catch |err| {
         opts.reg.terminate(opts.session_id, opts.kind);
+        if (err == error.LineTooLong) return error.LineTooLong;
         if (err == error.KernelExited and timed_out.load(.monotonic)) return error.Timeout;
         return error.KernelExited;
     };

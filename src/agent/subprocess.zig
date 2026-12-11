@@ -11,6 +11,18 @@ const spin_mutex = @import("../util/spin_mutex.zig");
 /// line lengths, so this only caps how much is read per syscall.
 const stdout_chunk_bytes: usize = 4096;
 
+/// Hard cap on bytes buffered in a handle's `leftover` while waiting for a
+/// newline. The line readers (`readStdoutLine`, kernel and ACP) have no
+/// other bound: a child that never emits `\n` — a kernel spewing a giant
+/// repr, a vendor CLI streaming one endless JSON line — grows this `gpa`
+/// list without limit, one 4 KiB chunk per read, until the host OOMs.
+/// 16 MiB matches DAP's `max_frame_bytes`; a legitimate kernel response or
+/// ACP message that outgrows it is reported as `error.LineTooLong` and the
+/// caller terminates the child, instead of trading the whole heap for it.
+/// DAP never appends here (`readStdout` bypasses the leftover only when it
+/// is empty, and drains it otherwise), so this does not narrow DAP frames.
+pub const max_leftover_bytes: usize = 16 << 20;
+
 pub const Handle = struct {
     session_id: []const u8,
     kind: []const u8,
@@ -195,6 +207,10 @@ pub const Registry = struct {
         self.mutex.lockUncancelable(self.io);
         defer self.mutex.unlock(self.io);
         const h = self.findLocked(session_id, kind) orelse return error.NotRegistered;
+        // Checked under the lock, before the append: once the cap is hit
+        // no more pipe bytes are accumulated, so the caller's read loop
+        // surfaces `LineTooLong` instead of growing `gpa` heap forever.
+        if (h.leftover.items.len + bytes.len > max_leftover_bytes) return error.LineTooLong;
         try h.leftover.appendSlice(self.gpa, bytes);
     }
 
@@ -640,6 +656,48 @@ test "adopt a live process, write/read a line, SIGTERM on session end" {
     try std.testing.expectEqual(@as(usize, 0), reg.count());
     // A second terminate is a no-op, not a crash on a stale pid.
     reg.terminateSession("live-1");
+}
+
+test "readStdoutLine refuses a line past max_leftover_bytes instead of buffering it forever" {
+    var threaded = testIo();
+    defer threaded.deinit();
+    const io = threaded.io();
+    var reg = Registry.init(std.testing.allocator, io);
+    defer reg.deinit();
+
+    // A child that writes far past the cap and never a newline: before the
+    // cap this loop appended 4 KiB chunks to `leftover` (gpa heap) without
+    // bound until OOM; now it must stop at the cap, name the reason, and
+    // leave the bounded buffer in place for the caller to terminate on.
+    const mib = 1024 * 1024;
+    const script = try std.fmt.allocPrint(std.testing.allocator, "import sys; sys.stdout.buffer.write(b'x' * {d}); sys.stdout.buffer.flush()", .{max_leftover_bytes + mib});
+    defer std.testing.allocator.free(script);
+    const child = std.process.spawn(io, .{
+        .argv = &.{ "python3", "-c", script },
+        .stdin = .ignore,
+        .stdout = .pipe,
+        .stderr = .ignore,
+    }) catch |err| switch (err) {
+        error.FileNotFound => return error.SkipZigTest,
+        else => return err,
+    };
+    _ = try reg.adopt("runaway-1", "flood", child);
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    try std.testing.expectError(error.LineTooLong, reg.readStdoutLine(arena_state.allocator(), "runaway-1", "flood"));
+
+    // The buffer stopped at the cap instead of holding the child's whole
+    // flood, and terminating the session still reaps the child.
+    reg.mutex.lockUncancelable(io);
+    const held = blk: {
+        const h = reg.findLocked("runaway-1", "flood") orelse break :blk @as(usize, 0);
+        break :blk h.leftover.items.len;
+    };
+    reg.mutex.unlock(io);
+    try std.testing.expect(held <= max_leftover_bytes);
+    reg.terminateSession("runaway-1");
+    try std.testing.expectEqual(@as(usize, 0), reg.count());
 }
 
 test "terminateWithin reports a child that exits inside the window" {

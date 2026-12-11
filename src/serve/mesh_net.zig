@@ -506,6 +506,16 @@ fn acceptOne(arg: *Conn) void {
             break;
         };
         if (n == 0) break;
+        // `decodeFrame` only stops growth once 4 prefix bytes claim a length
+        // over `max_frame`. A peer that opens with a legal-length prefix and
+        // then streams forever short of it grows `acc` (gpa heap) without
+        // bound — the advertised cap is 1 MiB, the buffer was not. Refuse
+        // past the frame size plus its 4-byte prefix, while still incomplete.
+        if (acc.items.len + n > @as(usize, rt.max_frame) + mesh.frame_prefix_bytes) {
+            _ = rejected_frames_total.fetchAdd(1, .monotonic);
+            log.log(.warn, "mesh: inbound join handshake exceeded max_frame_bytes ({d}) without completing a frame; the connection is closed", .{rt.max_frame});
+            break;
+        }
         acc.appendSlice(rt.gpa, tmp[0..n]) catch break;
         const dec = mesh.decodeFrame(acc.items, rt.max_frame) catch |err| {
             // Same condition drainFrames refuses on, and equally a peer over
@@ -776,6 +786,12 @@ pub fn join(gpa: std.mem.Allocator, address: []const u8) !void {
         if (n == 0) {
             return error.JoinClosed;
         }
+        // Same bound as the inbound handshake: a peer we are joining that
+        // streams past one frame without completing it must not grow `acc`
+        // until the join wait expires.
+        if (acc.items.len + n > @as(usize, rt.max_frame) + mesh.frame_prefix_bytes) {
+            return error.JoinRead;
+        }
         try acc.appendSlice(gpa, tmp[0..n]);
         const dec = (try mesh.decodeFrame(acc.items, rt.max_frame)) orelse continue;
         const header = mesh.parseHeader(arena, dec.payload) catch {
@@ -1021,4 +1037,56 @@ test "a departed peer releases its member slot" {
     try std.testing.expect(findMember(&rt, "late") != null);
     unregisterFdLocked(&rt, 99);
     try std.testing.expect(findMember(&rt, "late") == null);
+}
+
+test "an inbound peer streaming past max_frame without completing a frame is dropped" {
+    // A legal-length prefix followed by an endless body short of the
+    // declared length: decodeFrame keeps returning null, so without the
+    // handshake cap acc grew one read at a time and acceptOne never
+    // returned. The writer floods past the cap from a thread (the socket
+    // buffer is smaller than the flood); the server side must close.
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    var rt = testRuntime();
+    rt.io = io;
+    rt.max_frame = 64 * 1024;
+
+    var pair: [2]std.posix.fd_t = undefined;
+    if (std.c.socketpair(std.posix.AF.UNIX, std.posix.SOCK.STREAM, 0, &pair) != 0) return error.NoSocketPair;
+
+    _ = rt.conns.fetchAdd(1, .acq_rel);
+    const arg = try std.testing.allocator.create(Conn);
+    arg.* = .{ .rt = &rt, .stream = .{ .socket = .{ .handle = pair[0], .address = undefined } } };
+    const server_thread = try std.Thread.spawn(.{}, acceptOne, .{arg});
+
+    const flood = struct {
+        fn run(fd: std.posix.fd_t, max_frame: u32) void {
+            var prefix: [4]u8 = undefined;
+            std.mem.writeInt(u32, &prefix, max_frame, .big);
+            _ = std.c.write(fd, &prefix, prefix.len);
+            var chunk: [4096]u8 = @splat('x');
+            var sent: usize = 0;
+            while (sent < 3 * 1024 * 1024) {
+                const n = std.c.write(fd, &chunk, chunk.len);
+                if (n <= 0) return;
+                sent += @intCast(n);
+            }
+        }
+    };
+    const writer = try std.Thread.spawn(.{}, flood.run, .{ pair[1], rt.max_frame });
+
+    server_thread.join();
+    writer.join();
+    _ = std.c.close(pair[1]);
+
+    try std.testing.expectEqual(@as(usize, 0), blk: {
+        var n: usize = 0;
+        for (&rt.members) |*m| {
+            if (m.used) n += 1;
+        }
+        break :blk n;
+    });
+    try std.testing.expectEqual(@as(u32, 0), rt.conns.load(.acquire));
 }
