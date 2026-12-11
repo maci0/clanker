@@ -8939,6 +8939,18 @@ fn handleConnection(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Confi
     var received_any = false;
     defer {
         if (connectionSawRequest(received_any)) {
+            // A handler that returned without answering (allocation failure
+            // is the reachable shape) leaves the client hanging up with no
+            // response and books status 0. Answer 500 here, on this thread,
+            // where the per-request threadlocals still describe this
+            // request, so the client gets a real refusal and metrics book
+            // the real class. See `unansweredStatus`.
+            if (unansweredStatus(request_status, received_any) != request_status) {
+                // `request_head` stays as parsed: a HEAD that went
+                // unanswered still gets headers with no body.
+                request_keep_alive = false;
+                respond(stream, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"request not answered\"}");
+            }
             const elapsed_ns = started_at.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds;
             const elapsed_ms: i128 = @divTrunc(elapsed_ns, std.time.ns_per_ms);
             recordHttpRequest(io, request_status, @intCast(@max(elapsed_ms, 0)));
@@ -10278,6 +10290,23 @@ fn handleStats(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config, en
 /// it is still reported as an error.
 fn connectionSawRequest(received_any: bool) bool {
     return received_any;
+}
+
+/// The status a received request books when its handler returned without
+/// answering, or its answered status when it did.
+///
+/// Handlers drop the connection silently on allocation failure (`catch
+/// return` while rendering a webui asset, building a JSON body, tagging a
+/// page). The connection thread then reaches the completion defer with
+/// `request_status` still 0, which booked an `[ERROR] ... status=0` line
+/// and an `http.errors_total` bump indistinguishable from a truncated
+/// request, and the client saw a hangup with no response at all. Answering
+/// 500 from the defer gives the client a real response and gives metrics
+/// the real class: a server failure, not a client that vanished. A pass
+/// that saw no bytes keeps 0 and books nothing.
+fn unansweredStatus(status: u16, received_any: bool) u16 {
+    if (status != 0 or !received_any) return status;
+    return 500;
 }
 
 /// The level a finished request is logged at, or null to not log it.
@@ -22126,6 +22155,19 @@ test "a HEAD is not routed into the SSE stream, and a POST-only route still refu
     var run_buf: [4096]u8 = undefined;
     const post_only = try routeCapture(&run_buf, try testRequest(&req_buf, "HEAD", "/api/run"));
     try std.testing.expect(std.mem.startsWith(u8, post_only, "HTTP/1.1 404 Not Found\r\n"));
+}
+
+test "a handler that returns without answering books 500, not status 0" {
+    // A `catch return` in a handler (OOM while rendering a webui asset, an
+    // allocation failure while building a JSON body) used to drop the
+    // connection with `request_status` still 0: the completion defer then
+    // booked an `[ERROR] status=0` line and an `http.errors_total` bump for
+    // a request the client never saw answered, indistinguishable in metrics
+    // from a truncated request. The defer in `handleConnection` now answers
+    // any received request that reaches the end of the pass unanswered.
+    try std.testing.expectEqual(@as(u16, 500), unansweredStatus(0, true));
+    try std.testing.expectEqual(@as(u16, 0), unansweredStatus(0, false));
+    try std.testing.expectEqual(@as(u16, 200), unansweredStatus(200, true));
 }
 
 test "a 405 names the methods the path takes" {

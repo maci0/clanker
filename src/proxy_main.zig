@@ -289,6 +289,14 @@ fn handleRequest(conn: *Conn) !void {
     var saw_request = false;
     defer {
         if (saw_request) {
+            // Same silent-drop shape as the full server: a handler that
+            // returned without answering (allocation failure while
+            // buffering the request is the reachable one) left the client
+            // hanging up with status 0 still booked. Answer 500 here,
+            // where `request_status` still describes this request.
+            if (request_status == 0) {
+                respond(conn.stream, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"request not answered\"}");
+            }
             const elapsed_ms = elapsed.since(io, started_at);
             proxy.recordRequestMetrics(request_status, elapsed_ms);
             if (proxy.requestLogLevel(request_status)) |level| {

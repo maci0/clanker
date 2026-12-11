@@ -256,7 +256,13 @@ fn writeFanned(store: *session_events.Store, arena: std.mem.Allocator, owner: []
 fn peersOf(cfg: *const config_mod.Config, arena: std.mem.Allocator) []const PeerView {
     var out: std.ArrayList(PeerView) = .empty;
     for (cfg.peers) |p| {
-        if (p.url.len > 0) out.append(arena, .{ .name = p.name, .url = p.url }) catch {};
+        if (p.url.len > 0) out.append(arena, .{ .name = p.name, .url = p.url }) catch |err| {
+            // The run thread fanning out owns this allocation, so an OOM
+            // here strand every later peer silently with no counter moved.
+            // Count it like every other fan-out failure; the peer simply
+            // gets copied on the next pass once allocation succeeds again.
+            fanoutFailed("build peer list", p.name, p.name, "", err);
+        };
     }
     return out.toOwnedSlice(arena) catch &.{};
 }
