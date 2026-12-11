@@ -82,7 +82,10 @@ pub const Begin = union(enum) {
     /// The same id, same task, mid-run. Answer a JSON-RPC error; do not start
     /// a run.
     wait,
-    /// The same id, same task, already completed. Replay this body.
+    /// The same id, same task, already completed. Replay this body. The
+    /// slice is caller-owned (copied from the cache under its lock, because
+    /// a concurrent sweep frees the cached bytes): free it with the cache's
+    /// allocator when the reply has been written.
     replay: []const u8,
 };
 
@@ -177,7 +180,15 @@ pub const Cache = struct {
         self.sweep(now);
         if (self.find(key)) |i| {
             if (self.entries.items[i].task_fp != task_fp) return .fresh;
-            if (self.entries.items[i].body) |b| return .{ .replay = b };
+            if (self.entries.items[i].body) |b| {
+                // A copy, made under the lock: the caller answers on its own
+                // connection thread after `begin` returns, and a concurrent
+                // `begin`/`finish` sweeps or evicts this entry in between,
+                // freeing `b`. Handing back the cached slice itself was a
+                // use-after-free on the replay path.
+                const copy = self.gpa.dupe(u8, b) catch return .fresh;
+                return .{ .replay = copy };
+            }
             return .wait;
         }
         while (self.entries.items.len >= max_entries) {
@@ -247,7 +258,10 @@ test "a second request with the same id and task replays the first reply instead
     c.finish("req-1", task, "{\"result\":1}");
 
     switch (c.begin("req-1", task, 102)) {
-        .replay => |body| try testing.expectEqualStrings("{\"result\":1}", body),
+        .replay => |body| {
+            defer testing.allocator.free(body);
+            try testing.expectEqualStrings("{\"result\":1}", body);
+        },
         else => return error.ExpectedReplay,
     }
     // A different id is a different operation.
@@ -273,7 +287,10 @@ test "a reused id from another caller does not replay the first task's answer" {
     // first caller still replays its own answer rather than the second's.
     c.finish("req-1", second, "{\"result\":\"Paris\"}");
     switch (c.begin("req-1", first, 102)) {
-        .replay => |body| try testing.expectEqualStrings("{\"result\":\"the notes\"}", body),
+        .replay => |body| {
+            defer testing.allocator.free(body);
+            try testing.expectEqualStrings("{\"result\":\"the notes\"}", body);
+        },
         else => return error.ExpectedReplay,
     }
     // A failed run for an unclaimed task must not release the held claim.
@@ -326,6 +343,29 @@ test "the table is bounded by count and by age" {
     c.sweep(1000 + ttl_s + 1);
     try testing.expectEqual(@as(usize, 0), c.count());
     try testing.expectEqual(Begin{ .fresh = {} }, c.begin("req-0", task, 1000 + ttl_s + 2));
+}
+
+test "a replay hands back a copy that outlives eviction of the cached entry" {
+    // The replaying connection thread answers after `begin` has returned and
+    // released the lock. A concurrent `begin` past the window sweeps the
+    // entry and frees the cached body, so the slice handed out must be the
+    // caller's own copy, not the cache's. Handing back the cache's slice
+    // would read freed memory here (and the testing allocator catch a
+    // double free when the caller frees it).
+    var c = Cache.init(testing.allocator);
+    defer c.deinit();
+
+    const task = taskFingerprint("replay copy");
+    try testing.expectEqual(Begin{ .fresh = {} }, c.begin("req-1", task, 100));
+    c.finish("req-1", task, "{\"result\":\"still here\"}");
+    const replay = switch (c.begin("req-1", task, 101)) {
+        .replay => |body| body,
+        else => return error.ExpectedReplay,
+    };
+    defer testing.allocator.free(replay);
+    // Evict the cached entry outright, past its window.
+    try testing.expectEqual(Begin{ .fresh = {} }, c.begin("req-2", task, 100 + ttl_s + 2));
+    try testing.expectEqualStrings("{\"result\":\"still here\"}", replay);
 }
 
 test "an integer id keys on its decimal spelling and an unusable one does not key at all" {

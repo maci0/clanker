@@ -62,6 +62,7 @@ var request_sequence = std.atomic.Value(u64).init(1);
 /// its completion defer (and by `respond`). Thread-local because connection
 /// threads run concurrently and a plain global would interleave requests.
 threadlocal var request_status: u16 = 0;
+threadlocal var request_head: bool = false;
 threadlocal var request_method: []const u8 = "unknown";
 threadlocal var request_path: []const u8 = "unknown";
 
@@ -285,6 +286,7 @@ fn handleRequest(conn: *Conn) !void {
     defer data.deinit(conn_gpa);
     const started_at = std.Io.Timestamp.now(io, .awake);
     request_status = 0;
+    request_head = false;
     request_method = "unknown";
     request_path = "unknown";
     // A connection that closes before completing a request line (EOF, or a
@@ -336,6 +338,12 @@ fn handleRequest(conn: *Conn) !void {
     const query = if (qmark) |i| target[i + 1 ..] else "";
     request_method = method;
     request_path = path;
+    // RFC 9110 §9.3.2: `respond` below withholds the body for HEAD while
+    // `Content-Length` still states what the GET would have sent. The proxy
+    // dispatch (`serve/proxy.zig`) guards its own writes off `ctx.method`
+    // the same way. No HEAD-to-GET rewrite happens here, unlike
+    // `handleConnection` in cli.zig: the models routes accept HEAD as-is.
+    request_head = std.mem.eql(u8, method, "HEAD");
 
     // Ambiguous or unsupported body framing is refused before the body is
     // dispatched (RFC 9112 §6.3); see `raw_http.bodyFraming`. Conflicting
@@ -422,5 +430,9 @@ fn respond(stream: std.Io.net.Stream, status: u16, reason: []const u8, body: []c
     else
         std.fmt.bufPrint(&hbuf, "HTTP/1.1 {d} {s}\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nConnection: close\r\n\r\n", .{ status, reason, body.len }) catch return;
     raw_http.writeAllFd(stream.socket.handle, hdr);
-    raw_http.writeAllFd(stream.socket.handle, body);
+    // RFC 9110 §9.3.2, the rule `respond` in cli.zig and `writeFixed` in
+    // serve/proxy.zig carry: a HEAD response sends the headers (Content-Length
+    // still states what the GET would have sent) and none of the body. This
+    // binary wrote it unconditionally, the last holdout of that bug shape.
+    if (!request_head) raw_http.writeAllFd(stream.socket.handle, body);
 }

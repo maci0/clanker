@@ -10865,6 +10865,10 @@ fn handleA2AMessage(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Confi
         const claimed_at: i64 = @intCast(@divTrunc(std.Io.Timestamp.now(io, .real).nanoseconds, std.time.ns_per_s));
         switch (cache.begin(k, task_fp, claimed_at)) {
             .replay => |replay| {
+                // `begin` returns a caller-owned copy (the cache frees its
+                // own bytes on eviction, possibly on another connection
+                // thread), so this frame owns it until the reply is written.
+                defer gpa.free(replay);
                 log.log(.info, "a2a: id {s} already answered this task; replaying the stored reply", .{k});
                 respond(stream, 200, "OK", replay);
                 return;
@@ -13035,10 +13039,32 @@ fn handleCatalog(io: std.Io, gpa: std.mem.Allocator, target: []const u8, accepts
             catalog_cache_stamp = filled_stamp;
         }
     }
-    const catalog = if (catalog_parsed) |*p| p.value else {
+    // Snapshot the parsed tree under the lock, then search it unlocked. The
+    // tree points into `catalog_cache`, which `installCatalogCacheLocked`
+    // frees when a fresher snapshot lands, so walking it here while another
+    // connection thread installs a new catalog was a use-after-free, and
+    // the lock was held across `collectHits` plus the response render below
+    // in any case, stalling every other catalog search for a slow client.
+    // The snapshot is caller-owned (duped from the cached bytes under the
+    // lock, parsed into this request's arena), so neither hazard survives:
+    // the winner still publishes its `owned` buffer exactly as before.
+    const snapshot = if (catalog_cache) |cached| cached else {
         respond(stream, 502, "Bad Gateway", "{\"ok\":false,\"error\":\"catalog is not JSON\"}");
         return;
     };
+    const owned_snapshot = gpa.dupe(u8, snapshot) catch {
+        respond(stream, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"out of memory\"}");
+        return;
+    };
+    unlocked = true;
+    _ = std.c.pthread_mutex_unlock(&catalog_cache_mutex);
+    defer gpa.free(owned_snapshot);
+
+    const catalog_parsed_snapshot = std.json.parseFromSlice(std.json.Value, arena, owned_snapshot, .{ .ignore_unknown_fields = true }) catch {
+        respond(stream, 502, "Bad Gateway", "{\"ok\":false,\"error\":\"catalog is not JSON\"}");
+        return;
+    };
+    const catalog = catalog_parsed_snapshot.value;
     if (catalog != .object) {
         respond(stream, 502, "Bad Gateway", "{\"ok\":false,\"error\":\"catalog is not an object\"}");
         return;
@@ -13050,8 +13076,6 @@ fn handleCatalog(io: std.Io, gpa: std.mem.Allocator, target: []const u8, accepts
     };
     var s = std.json.Stringify{ .writer = &out.writer };
     catalog_mod.writeSearch(&s, found.hits, found.truncated) catch return;
-    unlocked = true;
-    _ = std.c.pthread_mutex_unlock(&catalog_cache_mutex);
 
     respondCompressible(arena, stream, accepts_gzip, out.written());
 }
