@@ -842,6 +842,14 @@ const StandaloneMetrics = struct {
     requests: std.atomic.Value(u64) = .init(0),
     errors: std.atomic.Value(u64) = .init(0),
     client_errors: std.atomic.Value(u64) = .init(0),
+    /// `read` failures before a request completed, mirroring the full
+    /// server's `read_errors_total`: a proxy resetting every stream shows
+    /// up here and nowhere else.
+    read_errors: std.atomic.Value(u64) = .init(0),
+    accept_errors: std.atomic.Value(u64) = .init(0),
+    /// Connections refused at the thread cap; `recordRequestMetrics` also
+    /// books the 503 they answer, so this names how many were sheds.
+    saturated: std.atomic.Value(u64) = .init(0),
     latency_ms_sum: std.atomic.Value(u64) = .init(0),
     latency_le_10ms: std.atomic.Value(u64) = .init(0),
     latency_le_100ms: std.atomic.Value(u64) = .init(0),
@@ -872,13 +880,33 @@ pub fn requestLogLevel(status: u16) ?log.Level {
     return null;
 }
 
+pub fn recordReadError() void {
+    _ = standalone_metrics.read_errors.fetchAdd(1, .monotonic);
+}
+
+pub fn recordAcceptError() void {
+    _ = standalone_metrics.accept_errors.fetchAdd(1, .monotonic);
+}
+
+/// Book a connection refused at the cap. The 503 it already answered is
+/// counted through `recordRequestMetrics(503, _)`; this names the shed so
+/// saturation is separable from ordinary upstream 5xxs.
+pub fn recordSaturated() void {
+    _ = standalone_metrics.saturated.fetchAdd(1, .monotonic);
+}
+
 /// Same bucket boundaries and field names as the main server's `/api/metrics`
 /// `http` block, so one dashboard or scrape parses both binaries.
-pub fn snapshotRequestMetrics(buf: []u8) ?[]const u8 {
-    return std.fmt.bufPrint(buf, "{{\"ok\":true,\"requests_total\":{d},\"errors_total\":{d},\"client_errors_total\":{d},\"latency_ms_sum\":{d},\"latency_buckets\":{{\"le_10\":{d},\"le_100\":{d},\"le_1000\":{d},\"le_10000\":{d}}}}}", .{
+pub fn snapshotRequestMetrics(buf: []u8, in_flight: u32, connection_limit: u32) ?[]const u8 {
+    return std.fmt.bufPrint(buf, "{{\"ok\":true,\"requests_total\":{d},\"errors_total\":{d},\"client_errors_total\":{d},\"read_errors_total\":{d},\"accept_errors_total\":{d},\"saturated_total\":{d},\"in_flight\":{d},\"connection_limit\":{d},\"latency_ms_sum\":{d},\"latency_buckets\":{{\"le_10\":{d},\"le_100\":{d},\"le_1000\":{d},\"le_10000\":{d}}}}}", .{
         standalone_metrics.requests.load(.monotonic),
         standalone_metrics.errors.load(.monotonic),
         standalone_metrics.client_errors.load(.monotonic),
+        standalone_metrics.read_errors.load(.monotonic),
+        standalone_metrics.accept_errors.load(.monotonic),
+        standalone_metrics.saturated.load(.monotonic),
+        in_flight,
+        connection_limit,
         standalone_metrics.latency_ms_sum.load(.monotonic),
         standalone_metrics.latency_le_10ms.load(.monotonic),
         standalone_metrics.latency_le_100ms.load(.monotonic),
@@ -1830,10 +1858,19 @@ test "standalone request metrics count RED signals with bounded buckets" {
     recordRequestMetrics(404, 1);
     recordRequestMetrics(502, 120_000);
     var buf: [512]u8 = undefined;
-    const body = snapshotRequestMetrics(&buf) orelse return error.NoBody;
+    recordReadError();
+    recordReadError();
+    recordAcceptError();
+    recordSaturated();
+    const body = snapshotRequestMetrics(&buf, 3, 64) orelse return error.NoBody;
     try std.testing.expect(std.mem.find(u8, body, "\"requests_total\":4") != null);
     try std.testing.expect(std.mem.find(u8, body, "\"errors_total\":1") != null);
     try std.testing.expect(std.mem.find(u8, body, "\"client_errors_total\":1") != null);
+    try std.testing.expect(std.mem.find(u8, body, "\"read_errors_total\":2") != null);
+    try std.testing.expect(std.mem.find(u8, body, "\"accept_errors_total\":1") != null);
+    try std.testing.expect(std.mem.find(u8, body, "\"saturated_total\":1") != null);
+    try std.testing.expect(std.mem.find(u8, body, "\"in_flight\":3") != null);
+    try std.testing.expect(std.mem.find(u8, body, "\"connection_limit\":64") != null);
     try std.testing.expect(std.mem.find(u8, body, "\"le_10\":2") != null);
     try std.testing.expect(std.mem.find(u8, body, "\"le_100\":2") != null);
     try std.testing.expect(std.mem.find(u8, body, "\"le_1000\":3") != null);

@@ -8589,6 +8589,7 @@ fn cmdServe(init: std.process.Init, opts: Options) !void {
     const surface: proxy.Surface = if (listen.proxy_enabled and !dedicated) .both else .webui;
     while (true) {
         const stream = server.accept(io) catch |err| {
+            _ = http_accept_errors_total.fetchAdd(1, .monotonic);
             log.log(.error_, "accept error: {s}", .{@errorName(err)});
             continue;
         };
@@ -8609,6 +8610,7 @@ const ProxyListener = struct {
 fn proxyAcceptLoop(pl: *ProxyListener) void {
     while (true) {
         const stream = pl.server.accept(pl.io) catch |err| {
+            _ = http_accept_errors_total.fetchAdd(1, .monotonic);
             log.log(.error_, "proxy accept error: {s}", .{@errorName(err)});
             continue;
         };
@@ -8679,6 +8681,17 @@ var http_client_errors_total = std.atomic.Value(u64).init(0);
 /// behind it is at debug and the number is for the shape of a change (a proxy
 /// resetting every stream shows up here and nowhere else).
 var http_read_errors_total = std.atomic.Value(u64).init(0);
+/// `accept(2)` failures on either listener. Already a warn log line per
+/// failure; this is the countable form, so a listener wedging on EMFILE
+/// shows up as a rate instead of a scroll of identical lines.
+var http_accept_errors_total = std.atomic.Value(u64).init(0);
+/// Connections shed by `serveConnection` at the thread cap (counted with the
+/// 503 itself) and connections served inline because spawning a thread (or
+/// allocating its `Connection`) failed. The inline path still answers, so
+/// without this the overload that causes the fallback is invisible in
+/// `/api/metrics` and reads as ordinary latency.
+var http_saturated_total = std.atomic.Value(u64).init(0);
+var http_inline_fallback_total = std.atomic.Value(u64).init(0);
 
 fn serveConnection(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config, environ_map: *std.process.Environ.Map, port: u16, serve_as_hosts: []const []const u8, stream: std.Io.net.Stream, surface: proxy.Surface) void {
     // A bound, so a flood of slow clients cannot make the process spawn
@@ -8698,14 +8711,18 @@ fn serveConnection(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config
         return;
     }
 
-    const conn = gpa.create(Connection) catch {
+    const conn = gpa.create(Connection) catch |err| {
+        _ = http_inline_fallback_total.fetchAdd(1, .monotonic);
+        log.log(.warn, "serve: connection allocation failed ({s}); serving inline on the accept thread", .{@errorName(err)});
         _ = connection_threads.fetchSub(1, .acq_rel);
         handleConnectionGuarded(io, gpa, cfg, environ_map, port, serve_as_hosts, stream, surface, inline_keep_alive_requests);
         return;
     };
     conn.* = .{ .io = io, .gpa = gpa, .cfg = cfg, .environ_map = environ_map, .port = port, .serve_as_hosts = serve_as_hosts, .stream = stream, .surface = surface };
 
-    const thread = std.Thread.spawn(.{}, connectionThread, .{conn}) catch {
+    const thread = std.Thread.spawn(.{}, connectionThread, .{conn}) catch |err| {
+        _ = http_inline_fallback_total.fetchAdd(1, .monotonic);
+        log.log(.warn, "serve: connection thread spawn failed ({s}); serving inline on the accept thread", .{@errorName(err)});
         // Out of threads: serving it on the accept loop is slower than a
         // dedicated thread but still correct, and beats dropping the client.
         gpa.destroy(conn);
@@ -8756,6 +8773,7 @@ fn respondSaturated(io: std.Io, stream: std.Io.net.Stream) void {
     // same per-request discipline the saturated test pins for head/keep-alive.
     response_allow = "";
     respond(stream, 503, "Service Unavailable", "{\"ok\":false,\"error\":\"too many concurrent connections\"}");
+    _ = http_saturated_total.fetchAdd(1, .monotonic);
     recordHttpRequest(io, 503, 0);
     log.log(.warn, "serve: connection refused at the {d}-connection limit", .{max_connection_threads});
 }
@@ -10291,6 +10309,23 @@ fn metricsSnapshot(buf: []u8) ?[]const u8 {
     // net counters joined the replication ones, then again when the tool
     // latency counters arrived. Separate renders also keep each group's fields
     // next to the snapshot that fills them.
+    var http_buf: [512]u8 = undefined;
+    const http_group = std.fmt.bufPrint(&http_buf, "{{\"requests_total\":{d},\"errors_total\":{d},\"client_errors_total\":{d},\"read_errors_total\":{d},\"accept_errors_total\":{d},\"saturated_total\":{d},\"inline_fallback_total\":{d},\"in_flight\":{d},\"connection_limit\":{d},\"latency_ms_sum\":{d},\"latency_buckets\":{{\"le_10\":{d},\"le_100\":{d},\"le_1000\":{d},\"le_10000\":{d}}}}}", .{
+        http_requests_total.load(.monotonic),
+        http_errors_total.load(.monotonic),
+        http_client_errors_total.load(.monotonic),
+        http_read_errors_total.load(.monotonic),
+        http_accept_errors_total.load(.monotonic),
+        http_saturated_total.load(.monotonic),
+        http_inline_fallback_total.load(.monotonic),
+        connection_threads.load(.monotonic),
+        max_connection_threads,
+        http_latency_total_ms.load(.monotonic),
+        http_latency_le_10ms.load(.monotonic),
+        http_latency_le_100ms.load(.monotonic),
+        http_latency_le_1s.load(.monotonic),
+        http_latency_le_10s.load(.monotonic),
+    }) catch return null;
     var tools_buf: [256]u8 = undefined;
     const tools_group = std.fmt.bufPrint(&tools_buf, "{{\"requests_total\":{d},\"errors_total\":{d},\"latency_ms_sum\":{d},\"latency_buckets\":{{\"le_100\":{d},\"le_1000\":{d},\"le_10000\":{d}}}}}", .{
         tools.requests_total,
@@ -10311,18 +10346,8 @@ fn metricsSnapshot(buf: []u8) ?[]const u8 {
         mesh_net_m.joins_pending_total,
         mesh_net_m.inbound_refused_total,
     }) catch return null;
-    return std.fmt.bufPrint(buf, "{{\"ok\":true,\"t\":\"metrics\",\"http\":{{\"requests_total\":{d},\"errors_total\":{d},\"client_errors_total\":{d},\"read_errors_total\":{d},\"in_flight\":{d},\"connection_limit\":{d},\"latency_ms_sum\":{d},\"latency_buckets\":{{\"le_10\":{d},\"le_100\":{d},\"le_1000\":{d},\"le_10000\":{d}}}}},\"live\":{{\"subscribers\":{d},\"dropped_total\":{d}}},\"llm\":{{\"requests_total\":{d},\"errors_total\":{d},\"retries_total\":{d},\"timeouts_total\":{d},\"latency_ms_sum\":{d},\"latency_buckets\":{{\"le_1000\":{d},\"le_5000\":{d},\"le_15000\":{d},\"le_60000\":{d}}}}},\"tools\":{s},\"schedule\":{{\"fires_total\":{d},\"errors_total\":{d}}},\"jobs\":{{\"starts_total\":{d},\"completions_total\":{d},\"errors_total\":{d},\"active\":{d}}},\"subagents\":{s},\"mesh\":{s}}}", .{
-        http_requests_total.load(.monotonic),
-        http_errors_total.load(.monotonic),
-        http_client_errors_total.load(.monotonic),
-        http_read_errors_total.load(.monotonic),
-        connection_threads.load(.monotonic),
-        max_connection_threads,
-        http_latency_total_ms.load(.monotonic),
-        http_latency_le_10ms.load(.monotonic),
-        http_latency_le_100ms.load(.monotonic),
-        http_latency_le_1s.load(.monotonic),
-        http_latency_le_10s.load(.monotonic),
+    return std.fmt.bufPrint(buf, "{{\"ok\":true,\"t\":\"metrics\",\"http\":{s},\"live\":{{\"subscribers\":{d},\"dropped_total\":{d}}},\"llm\":{{\"requests_total\":{d},\"errors_total\":{d},\"retries_total\":{d},\"timeouts_total\":{d},\"latency_ms_sum\":{d},\"latency_buckets\":{{\"le_1000\":{d},\"le_5000\":{d},\"le_15000\":{d},\"le_60000\":{d}}}}},\"tools\":{s},\"schedule\":{{\"fires_total\":{d},\"errors_total\":{d}}},\"jobs\":{{\"starts_total\":{d},\"completions_total\":{d},\"errors_total\":{d},\"active\":{d}}},\"subagents\":{s},\"mesh\":{s}}}", .{
+        http_group,
         live_bus.subscribers,
         live_bus.dropped_total,
         llm.requests_total,
@@ -10364,7 +10389,7 @@ test "metricsSnapshot stays parseable and reports background job counters" {
     // counts it: the field is the only trace a proxy resetting every stream
     // leaves.
     const http_obj = (parsed.value.object.get("http").?).object;
-    for ([_][]const u8{ "requests_total", "errors_total", "client_errors_total", "read_errors_total", "in_flight", "connection_limit" }) |field| {
+    for ([_][]const u8{ "requests_total", "errors_total", "client_errors_total", "read_errors_total", "accept_errors_total", "saturated_total", "inline_fallback_total", "in_flight", "connection_limit" }) |field| {
         const v = http_obj.get(field) orelse return error.MissingHttpField;
         try std.testing.expect(v == .integer);
     }
@@ -11670,7 +11695,10 @@ fn resumeActiveGoals(gpa: std.mem.Allocator, cfg: *const config.Config, environ_
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const goals = runningGoalsForResume(arena, io, std.Io.Dir.cwd()) catch return;
+    const goals = runningGoalsForResume(arena, io, std.Io.Dir.cwd()) catch |err| {
+        log.log(.error_, "serve: reading goals to resume failed ({s}); no goals resumed", .{@errorName(err)});
+        return;
+    };
     for (goals) |g| {
         resumeGoal(io, gpa, arena, cfg, environ_map, g);
     }

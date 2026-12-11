@@ -4,7 +4,7 @@
 //! `config.local.toml` pair (only `[providers.*]`, `[models.*]`, and
 //! `[serve]`'s proxy keys matter) and mounts `/v1` at the root, exactly like
 //! `clanker serve --proxy-port` does on its dedicated listener. Besides `/v1`
-//! it serves `GET /health/live` and `GET /metrics` (process-local RED
+//! it serves `GET /health/live`, `GET /health/ready`, and `GET /metrics` (process-local RED
 //! counters, same fields and buckets as the full server's `/api/metrics`).
 //!
 //! Every connection logs a completion line with method/path/status/duration
@@ -164,6 +164,7 @@ pub fn main(init: std.process.Init) !void {
 
     while (true) {
         const stream = server.accept(io) catch |err| {
+            proxy.recordAcceptError();
             log.log(.error_, "accept error: {s}", .{@errorName(err)});
             continue;
         };
@@ -172,17 +173,34 @@ pub fn main(init: std.process.Init) !void {
         const in_flight = connection_threads.fetchAdd(1, .acq_rel);
         if (in_flight >= max_connection_threads) {
             _ = connection_threads.fetchSub(1, .acq_rel);
+            proxy.recordSaturated();
+            // Stamps a fresh correlation id (`respond` reads the log context,
+            // unset on the accept thread) and books the 503 through the same
+            // RED counters a dispatched request uses, so saturation is
+            // countable instead of only a log line.
+            var sat_id_buf: [24]u8 = undefined;
+            const sat_id = std.fmt.bufPrint(&sat_id_buf, "proxy-{d}", .{request_sequence.fetchAdd(1, .monotonic)}) catch "proxy-unknown";
+            log.setContext(sat_id);
             respond(stream, 503, "Service Unavailable", "{\"ok\":false,\"error\":\"too many concurrent connections\"}");
+            log.clearContext();
+            proxy.recordRequestMetrics(503, 0);
+            log.log(.warn, "proxy: connection refused at the {d}-connection limit", .{max_connection_threads});
             stream.close(io);
             continue;
         }
-        const conn = gpa.create(Conn) catch {
+        const conn = gpa.create(Conn) catch |err| {
+            proxy.recordSaturated();
+            log.log(.error_, "proxy: connection allocation failed ({s}), closing the connection", .{@errorName(err)});
+            proxy.recordRequestMetrics(503, 0);
             _ = connection_threads.fetchSub(1, .acq_rel);
             stream.close(io);
             continue;
         };
         conn.* = .{ .io = io, .cfg = &cfg, .environ_map = init.environ_map, .stream = stream };
-        const t = std.Thread.spawn(.{}, serveConn, .{conn}) catch {
+        const t = std.Thread.spawn(.{}, serveConn, .{conn}) catch |err| {
+            proxy.recordSaturated();
+            log.log(.error_, "proxy: connection thread spawn failed ({s}), closing the connection", .{@errorName(err)});
+            proxy.recordRequestMetrics(503, 0);
             _ = connection_threads.fetchSub(1, .acq_rel);
             stream.close(io);
             gpa.destroy(conn);
@@ -239,7 +257,12 @@ fn serveConn(conn: *Conn) void {
     std.posix.setsockopt(conn.stream.socket.handle, std.posix.SOL.SOCKET, std.posix.SO.RCVTIMEO, std.mem.asBytes(&tv)) catch |err|
         log.log(.warn, "proxy: read timeout not set on connection, reads are unbounded: {s}", .{@errorName(err)});
     handleRequest(conn) catch |err| {
-        log.log(.debug, "connection dropped: {s}", .{@errorName(err)});
+        // Mirrors the full server's `readFailureLogLevel`: a bare client
+        // hangup before any request line is the protocol winding down, so it
+        // stays at debug and only moves the counter; every other error
+        // (reset mid-request, OOM while buffering) is worth a warn.
+        proxy.recordReadError();
+        log.log(if (err == error.ConnectionClosed or err == error.WouldBlock) .debug else .warn, "proxy: connection read ended ({s})", .{@errorName(err)});
     };
 }
 
@@ -321,11 +344,30 @@ fn handleRequest(conn: *Conn) !void {
         respond(conn.stream, 200, "OK", "{\"ok\":true,\"status\":\"live\"}");
         return;
     }
+    // Readiness mirrors the full server's: shallow (this listener already
+    // bound), degraded only at the connection cap — the one local condition
+    // that makes the process unable to accept useful work.
+    if (std.mem.eql(u8, method, "GET") and std.mem.eql(u8, path, "/health/ready")) {
+        const active = connection_threads.load(.monotonic);
+        var rbuf: [160]u8 = undefined;
+        const rbody = std.fmt.bufPrint(&rbuf, "{{\"ok\":{s},\"status\":\"{s}\",\"in_flight\":{d},\"connection_limit\":{d}}}", .{
+            if (active >= max_connection_threads) "false" else "true",
+            if (active >= max_connection_threads) "saturated" else "ready",
+            active,
+            max_connection_threads,
+        }) catch "{\"ok\":false,\"status\":\"error\"}";
+        if (active >= max_connection_threads) {
+            respond(conn.stream, 503, "Service Unavailable", rbody);
+        } else {
+            respond(conn.stream, 200, "OK", rbody);
+        }
+        return;
+    }
     // Process-local RED counters, same field names and buckets as the full
     // server's `/api/metrics`, so one collector parses both binaries.
     if (std.mem.eql(u8, method, "GET") and std.mem.eql(u8, path, "/metrics")) {
         var mbuf: [1024]u8 = undefined;
-        const mbody = proxy.snapshotRequestMetrics(&mbuf) orelse "{\"ok\":false,\"error\":\"metrics unavailable\"}";
+        const mbody = proxy.snapshotRequestMetrics(&mbuf, connection_threads.load(.monotonic), max_connection_threads) orelse "{\"ok\":false,\"error\":\"metrics unavailable\"}";
         respond(conn.stream, 200, "OK", mbody);
         return;
     }

@@ -177,3 +177,21 @@ DX-review pass: gated the 51 bun JS suites and the clispec check in build.zig be
 ## 2026-12-11: threat-model citation refresh (attack-surface review)
 
 `docs/THREAT_MODEL.md` had drifted 250 of 534 file:line citations stale against the current tree (the shipped-model test failed, and the header claim was false again). Re-resolved every citation to its current definition/call site in `src/cli.zig` and neighbours, updated the `ASSERTED` table in `scripts/check-threat-model.py` to the new lines (same asserted text, re-read at each new line), and dated the model 2026-12-11. Added the surfaces the model omitted: `GET /health/live|ready`, `GET /api/mcp/servers` handler row already present is now bound to its predicate, `GET|POST /api/feedback`, and `GET|POST|DELETE /api/workspaces`. Corrected three stale attributions found while re-reading: the 5-per-turn chatroom inbox cap is the agent loop's `inbox_limit` (`src/agent/loop.zig:991`), not a chatrooms constant; the mesh pending-join clamp (8) sits at `src/serve/mesh_net.zig:705` over `[mesh] max_pending_joins` (`src/config.zig:995`); `runCodingBackendCtx` is defined at `src/cli.zig:4909` and called from the run handler at `:18382`. `SECURITY.md` checked against `RELEASES.md` and `build.zig.zon` (0.15.0): private contact, current `0.MINOR` support line, and no-backport note all accurate; no claim needed correcting there. Verified: `python3 scripts/check-threat-model.py` 539 references, 0 stale; `python3 -B -m unittest scripts.test_check_threat_model` 16 pass. No vulnerability was fixed here; gaps remain threats for sec-review as recorded.
+
+## 2026-12-11: observability pass (serve/proxy blind spots)
+
+`clanker serve` already booked every request in its RED counters and logged
+faults with a `request_id` correlation context; the gaps were at the edges
+of that path. `accept(2)` failures logged but were uncounted; a connection
+thread spawn/allocation failure fell back to the accept thread with no
+line and no number, reading as ordinary latency; and a failed goal-resume
+read discarded its error silently. The standalone `clanker-proxy` diverged
+further: saturation refusals and spawn/allocation failures were uncounted
+and unlogged, read failures were debug-only with no counter, `/metrics`
+lacked `read_errors_total`/`in_flight`/`connection_limit`, and there was
+no `/health/ready`. Both surfaces now count `accept_errors_total` and
+`saturated_total` (main serve also `inline_fallback_total`) through their
+`/api/metrics` / `/metrics` bodies, the standalone proxy gained
+`/health/ready` degraded at the thread cap, and the resume read logs at
+error. Verified: `zig build proxy`, filtered metric tests, `zig build test`,
+`zig fmt --check` on the three files.
