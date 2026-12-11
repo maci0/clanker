@@ -54,21 +54,40 @@ function loadThree() {
 
 // Label sprites are canvas textures: three has no text, and HTML overlays
 // would fight the WebGL canvas for layout. 128px canvas, theme fg.
+/* One canvas texture per (label, colour): a rebuild for a new match used to
+   rasterise and upload a fresh 256x64 texture per combatant, and the old
+   ones were never disposed. Cached on the scene; disposed at unmount. */
 function labelSprite(text, color) {
-  var cv = document.createElement("canvas");
-  cv.width = 256; cv.height = 64;
-  var ctx = cv.getContext("2d");
-  ctx.font = "600 28px ui-monospace, monospace";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = color;
-  ctx.fillText(String(text).slice(0, 16), 128, 32);
-  var tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
+  var name = String(text).slice(0, 16);
+  var key = name + "|" + color;
+  var tex = S && S.labelTex.get(key);
+  if (!tex) {
+    var cv = document.createElement("canvas");
+    cv.width = 256; cv.height = 64;
+    var ctx = cv.getContext("2d");
+    ctx.font = "600 28px ui-monospace, monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = color;
+    ctx.fillText(name, 128, 32);
+    tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    if (S) S.labelTex.set(key, tex);
+  }
   var mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
   var sp = new THREE.Sprite(mat);
   sp.scale.set(2.4, 0.6, 1);
   return sp;
+}
+
+/* Shared effect geometry: bolt/shield/pillar shapes are identical for every
+   move, so creating a fresh BufferGeometry (and GPU upload) per effect was
+   pure churn. One instance each for the scene's life; disposed at unmount.
+   The 12 spokes likewise shared one geometry and one material. */
+var sharedGeo = {};
+function effectGeo(name, make) {
+  if (!sharedGeo[name]) { sharedGeo[name] = make(); track(sharedGeo[name]); }
+  return sharedGeo[name];
 }
 
 // One solid per slot: the shape is identity the way the colour is.
@@ -90,7 +109,10 @@ export function mountArena3D(host) {
   return loadThree().then(function () {
     var w = host.clientWidth || 640;
     var h = Math.max(240, Math.round(w * 0.45));
-    var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    /* Low-power preference, no preserved drawing buffer: the stage redraws
+       every rAF while visible and nothing reads the buffer back, so both
+       defaults (desktop GPU, preserved buffer) only cost power and memory. */
+    var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "low-power", preserveDrawingBuffer: false });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(w, h);
     renderer.domElement.style.width = "100%";
@@ -107,6 +129,7 @@ export function mountArena3D(host) {
       avatars: [], effects: [], raf: null, clock: 0, last: 0,
       orbit: { az: 0.9, el: 0.42, r: 9, drag: null, auto: true },
       match: null, lastMoveKey: "", shattered: {}, disposables: [],
+      labelTex: new Map(), fxLights: [],
       sizeW: w, sizeH: h, observer: null, onResize: null
     };
 
@@ -137,6 +160,8 @@ function resize() {
   var h = Math.max(240, Math.round(w * 0.45));
   if (w === S.sizeW && h === S.sizeH) return;
   S.sizeW = w; S.sizeH = h;
+  var pr = Math.min(window.devicePixelRatio || 1, 2);
+  if (pr !== S.renderer.getPixelRatio()) S.renderer.setPixelRatio(pr);
   S.renderer.setSize(w, h);
   S.camera.aspect = w / h;
   S.camera.updateProjectionMatrix();
@@ -165,11 +190,10 @@ function buildStage() {
   floor.add(ring);
   var spokes = new THREE.Group();
   spokes.name = "spokes";
+  var spokeGeo = track(new THREE.BoxGeometry(4.1, 0.012, 0.02));
+  var spokeMat = track(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.25 }));
   for (var i = 0; i < 12; i++) {
-    var sp = new THREE.Mesh(
-      track(new THREE.BoxGeometry(4.1, 0.012, 0.02)),
-      track(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.25 }))
-    );
+    var sp = new THREE.Mesh(spokeGeo, spokeMat);
     sp.position.y = 0.115;
     sp.rotation.y = (i / 12) * Math.PI;
     spokes.add(sp);
@@ -208,7 +232,20 @@ function placeFor(i, n) {
 }
 
 function buildAvatars(m) {
-  S.avatars.forEach(function (a) { S.scene.remove(a.group); });
+  /* Dispose the outgoing subtree: bodies, HP rings and label sprites were
+     removed from the scene but never disposed, so every new match leaked
+     their GPU buffers (the HP ring was untracked, labels untracked too). */
+  S.avatars.forEach(function (a) {
+    S.scene.remove(a.group);
+    a.group.traverse(function (o) {
+      if (o.geometry && !Object.values(sharedGeo).includes(o.geometry)) o.geometry.dispose();
+      if (o.material) {
+        if (o.material.map) o.material.map.dispose();
+        o.material.dispose();
+      }
+    });
+  });
+  S.labelTex.clear();
   S.avatars = [];
   var cs = m.combatants || [];
   cs.forEach(function (c, i) {
@@ -253,13 +290,29 @@ function hpColorOf(frac, p) {
 /* ---------------------------------------------------------------- effects */
 
 // A move effect is a closure advanced per-frame until it returns false.
+
+/* Each added PointLight costs shader work on every lit surface, and three
+   recompiles the scene's programs when the light count changes, so a burst
+   of moves paid a recompile per light. Cap live effect lights and drop the
+   trail light entirely: the bolt's emissive sphere already reads as the
+   glow; a light that lights nothing at bolt size is pure cost. */
+var MAX_FX_LIGHTS = 2;
+function fxLight(color, intensity, distance) {
+  if (S.fxLights.length >= MAX_FX_LIGHTS) return null;
+  var l = new THREE.PointLight(color, intensity, distance);
+  S.fxLights.push(l);
+  return l;
+}
+function fxLightDone(l) {
+  var i = S.fxLights.indexOf(l);
+  if (i >= 0) S.fxLights.splice(i, 1);
+}
+
 function addBolt(fromI, toI, color) {
   var a = S.avatars[fromI], b = S.avatars[toI];
   if (!a || !b) return;
   var mat = track(new THREE.MeshBasicMaterial({ color }));
-  var bolt = new THREE.Mesh(track(new THREE.SphereGeometry(0.12, 12, 12)), mat);
-  var trail = new THREE.PointLight(color, 12, 6);
-  bolt.add(trail);
+  var bolt = new THREE.Mesh(effectGeo("bolt", function () { return new THREE.SphereGeometry(0.12, 12, 12); }), mat);
   S.scene.add(bolt);
   var t0 = S.clock;
   S.effects.push(function () {
@@ -277,13 +330,14 @@ function addBolt(fromI, toI, color) {
 }
 
 function addFlash(at, color) {
-  var light = new THREE.PointLight(color, 30, 8);
+  var light = fxLight(color, 30, 8);
+  if (!light) return;
   light.position.copy(at);
   S.scene.add(light);
   var t0 = S.clock;
   S.effects.push(function () {
     var t = (S.clock - t0) / 0.35;
-    if (t >= 1) { S.scene.remove(light); return false; }
+    if (t >= 1) { S.scene.remove(light); fxLightDone(light); return false; }
     light.intensity = 30 * (1 - t);
     return true;
   });
@@ -293,7 +347,7 @@ function addShield(i, color) {
   var a = S.avatars[i];
   if (!a) return;
   var shell = new THREE.Mesh(
-    track(new THREE.SphereGeometry(0.9, 24, 16)),
+    effectGeo("shield", function () { return new THREE.SphereGeometry(0.9, 24, 16); }),
     track(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35, side: THREE.DoubleSide }))
   );
   shell.position.copy(a.group.position);
@@ -312,7 +366,7 @@ function addPillar(i, color) {
   var a = S.avatars[i];
   if (!a) return;
   var beam = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.5, 0.7, 9, 24, 1, true)),
+    effectGeo("pillar", function () { return new THREE.CylinderGeometry(0.5, 0.7, 9, 24, 1, true); }),
     track(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.3, side: THREE.DoubleSide }))
   );
   beam.position.copy(a.group.position);
@@ -373,7 +427,7 @@ function addCrown(i) {
   a.crowned = true;
   var p = pal();
   var halo = new THREE.Mesh(
-    track(new THREE.TorusGeometry(0.5, 0.035, 10, 48)),
+    effectGeo("halo", function () { return new THREE.TorusGeometry(0.5, 0.035, 10, 48); }),
     track(new THREE.MeshBasicMaterial({ color: p.ok }))
   );
   halo.rotation.x = Math.PI / 2;
@@ -552,6 +606,7 @@ export function unmountArena3D() {
   // Dispose GPU resources, not just the DOM node: a toggled-off stage must
   // not keep buffers alive for a view nobody is looking at.
   S.disposables.forEach(function (d) { if (d && d.dispose) d.dispose(); });
+  S.labelTex.forEach(function (t) { t.dispose(); });
   S.renderer.dispose();
   if (S.renderer.domElement.parentNode) S.renderer.domElement.parentNode.removeChild(S.renderer.domElement);
   S = null;

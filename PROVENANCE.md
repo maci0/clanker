@@ -83,3 +83,21 @@ swap/OOM). Verified: each guard fires by name on a PATH without the tool,
 shellcheck is clean on all four scripts, and the sbom/release-checksum
 suites pass except three pre-existing failures from a missing node_modules
 in this worktree (bun install not run).
+
+## 2026-12-11: arena3d per-frame GPU work (gpubench-lane review)
+
+`ui/plugins/arena3d/app.js` is the only WebGL surface (three.js owns the
+frame; the plugin supplies the scene). Per-move Bolt/Shield/Pillar/Halo
+geometries were allocated and uploaded per effect; they now share one
+instance each via `effectGeo`. Every bolt carried its own PointLight plus
+an uncapped flash light (each light reprices lit shaders and a count
+change recompiles programs); the trail light is gone and live effect
+lights are capped at 2 via `fxLight`. Avatar rebuilds removed groups
+without disposing geometry/materials/label CanvasTextures; the outgoing
+subtree is now traversed and disposed (shared effect geometry excepted),
+label textures are cached per (label, colour), and unmount disposes them.
+The renderer now requests `powerPreference: "low-power"` and
+`preserveDrawingBuffer: false` (nothing reads the buffer back), and
+`resize()` reapplies the devicePixelRatio so a display change takes
+effect. Verified: `bun test ui` 485 pass, `bun build --no-bundle` clean;
+`bun run lint` could not run (node_modules absent in this worktree).

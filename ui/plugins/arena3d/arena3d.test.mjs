@@ -49,3 +49,30 @@ test("the stage unmounts without a live observer", () => {
   assert.match(body, /if \(S\.onResize\) \{ window\.removeEventListener\("resize", S\.onResize\)/);
 });
 
+test("move effects reuse one shared geometry instead of allocating per effect", () => {
+  assert.match(js, /function effectGeo\(/);
+  for (const name of ["bolt", "shield", "pillar", "halo"]) {
+    assert.match(js, new RegExp('effectGeo\\("' + name + '"'), name + " shares its geometry");
+  }
+  assert.equal((js.match(/new THREE\.SphereGeometry\(0\.12/g) || []).length, 1, "bolt geometry built once");
+  assert.equal((js.match(/new THREE\.SphereGeometry\(0\.9, 24, 16\)/g) || []).length, 1, "shield geometry built once");
+});
+
+test("effect point lights are capped and the bolt carries no trail light", () => {
+  assert.match(js, /MAX_FX_LIGHTS = 2/);
+  assert.match(js, /function fxLight\(/);
+  assert.doesNotMatch(js, /PointLight\(color, 12, 6\)/, "the per-bolt trail light is gone");
+});
+
+test("avatar rebuilds dispose the outgoing subtree and its label textures", () => {
+  const from = js.indexOf("function buildAvatars(m)");
+  const body = js.slice(from, js.indexOf("function hpGeometry", from));
+  assert.match(body, /o\.geometry\.dispose\(\)/);
+  assert.match(body, /o\.material\.dispose\(\)/);
+  assert.match(body, /o\.material\.map\.dispose\(\)/);
+});
+
+test("the renderer asks for a low-power GPU and no preserved buffer", () => {
+  assert.match(js, /powerPreference: "low-power"/);
+  assert.match(js, /preserveDrawingBuffer: false/);
+});
