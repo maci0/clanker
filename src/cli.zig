@@ -6909,10 +6909,17 @@ fn cmdConfig(init: std.process.Init, opts: Options) !void {
 
     if (is_set) {
         _ = config.Config.load(io, arena, std.Io.Dir.cwd(), "config.toml", "config.local.toml") catch {
+            // The rewrite-back arm already propagates (`try writeFile`): a
+            // failed restore fails the command with the IO error, and the
+            // "restored" line below never prints over a bad value still on
+            // disk. The delete arm (no prior file) gets the same rule --
+            // a swallowed delete left the refused value in place while the
+            // diagnostic claimed it was restored, so the next invocation
+            // would refuse to load at all.
             if (before) |b|
                 try atomic_write.writeFile(io, std.Io.Dir.cwd(), "config.local.toml", b)
             else
-                std.Io.Dir.cwd().deleteFile(io, "config.local.toml") catch {};
+                try std.Io.Dir.cwd().deleteFile(io, "config.local.toml");
             records_common.usageError("the loader refuses that value (the diagnostic above names it); config.local.toml was restored", .{});
             std.process.exit(1);
         };
@@ -15087,9 +15094,19 @@ fn handleSessions(
             return;
         }
         if (std.mem.eql(u8, method, "DELETE")) {
-            session.deleteSession(io, arena, "state/sessions", id) catch {
-                respond(stream, 404, "Not Found", "{\"ok\":false,\"error\":\"no such session\"}");
-                return;
+            session.deleteSession(io, arena, "state/sessions", id) catch |err| switch (err) {
+                error.FileNotFound => {
+                    respond(stream, 404, "Not Found", "{\"ok\":false,\"error\":\"no such session\"}");
+                    return;
+                },
+                else => {
+                    // The database may already be gone with a sidecar left
+                    // behind (deleteSession logs the partial state): a 500,
+                    // not "no such session" and not a clean erase.
+                    log.log(.error_, "session-events: delete of session '{s}' failed ({s})", .{ id, @errorName(err) });
+                    respond(stream, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"could not delete session\"}");
+                    return;
+                },
             };
             forgetSessionArtifacts(io, gpa, arena, cfg, environ_map, id);
             // state/mesh/<peer>/sessions/<id>.db is a full copy of the

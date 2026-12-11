@@ -540,7 +540,13 @@ pub fn cleanupSessionDirs(
     const kernels_rel = std.fmt.bufPrint(&path_buf, "{s}/kernels", .{state_dir}) catch return;
     var kdir = base.openDir(io, kernels_rel, .{ .iterate = true }) catch return;
     defer kdir.close(io);
-    kdir.deleteTree(io, session_id) catch {};
+    // The named session's directory holds its kernel cwd and capture files;
+    // a failed delete leaves them (and the age sweep below still retries
+    // later). `deleteTree` on an absent path is a no-op success in this std,
+    // so any error here is a real stuck directory and is named.
+    kdir.deleteTree(io, session_id) catch |err| {
+        log.log(.warn, "kernel: deleting session dir '{s}' failed ({s})", .{ session_id, @errorName(err) });
+    };
     const now_ms = log.unixMilliseconds();
     var it = kdir.iterate();
     while (it.next(io) catch null) |entry| {
@@ -551,7 +557,11 @@ pub fn cleanupSessionDirs(
         const st = kdir.statFile(io, entry.name, .{}) catch continue;
         const age_ms = now_ms - @divTrunc(st.mtime.nanoseconds, std.time.ns_per_ms);
         if (age_ms < cleanup_delay_ms) continue;
-        kdir.deleteTree(io, entry.name) catch {};
+        // Same rule as the named-session delete above: gone is fine, stuck
+        // is named (the next sweep retries, so this is warn, not error).
+        kdir.deleteTree(io, entry.name) catch |err| {
+            log.log(.warn, "kernel: sweeping stale session dir '{s}' failed ({s})", .{ entry.name, @errorName(err) });
+        };
     }
 }
 

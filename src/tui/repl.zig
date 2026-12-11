@@ -10208,7 +10208,12 @@ pub fn cmdReplVaxis(init: std.process.Init, opts: ReplOptions) !void {
     }
     // The ask/confirm modal's timeout backstop, same knob serve uses.
     ask_timeout_ns = @as(u64, cfg.agent.ask_timeout_seconds) * std.time.ns_per_s;
-    std.Io.Dir.cwd().createDirPath(io, cfg.agent.sandbox_root) catch {};
+    // Same warn-and-continue as cmdRun/cmdEval: every other sandbox-root
+    // creator names the failure, and a silent one here left the REPL
+    // refusing guest calls against a root that was never created, with
+    // nothing connecting the two.
+    std.Io.Dir.cwd().createDirPath(io, cfg.agent.sandbox_root) catch |err|
+        log.log(.warn, "repl: mkdir '{s}' failed: {s}", .{ cfg.agent.sandbox_root, @errorName(err) });
     var reg = try registry.Registry.load(io, arena, std.Io.Dir.cwd(), cfg.agent.tools_dir);
     if (harness_root) |root| try reg.rebaseWasmPaths(arena, root);
     const tool_defs = try reg.toToolDefs(arena);

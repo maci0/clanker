@@ -17,6 +17,7 @@ const std = @import("std");
 const sqlite = @import("../util/sqlite.zig");
 const session_events = @import("../agent/session_events.zig");
 const session_mod = @import("../agent/session.zig");
+const ensure_dir = @import("../util/ensure_dir.zig");
 const log = @import("../util/log.zig");
 
 pub const replica_root = "state/mesh";
@@ -73,9 +74,14 @@ fn replicaStore(io: std.Io, arena: std.mem.Allocator, owner: []const u8, id: []c
     const rel = try std.fmt.allocPrint(arena, "{s}/{s}/sessions/{s}.db", .{ replica_root, owner, id });
     const path = try arena.dupeZ(u8, rel);
     // SQLite cannot create parent directories; the whole replica tree must
-    // exist before the file is opened.
+    // exist before the file is opened. `ensureDir` rather than a swallowed
+    // createDirPath: an isolated run's `state` is a symlink and
+    // createDirPath on it fails spuriously, while a real failure here (a
+    // file in the way, no permission) must reach the caller instead of
+    // surfacing later as an opaque SQLite "unable to open" with the mkdir
+    // cause stripped.
     const dir_rel = try std.fmt.allocPrint(arena, "{s}/{s}/sessions", .{ replica_root, owner });
-    std.Io.Dir.cwd().createDirPath(io, dir_rel) catch {};
+    try ensure_dir.ensureDir(std.Io.Dir.cwd(), io, dir_rel);
     return session_events.Store.open(arena, path);
 }
 
@@ -98,7 +104,17 @@ pub fn eraseReplica(io: std.Io, arena: std.mem.Allocator, owner: []const u8, id:
     };
     for ([_][]const u8{ "-journal", "-wal", "-shm" }) |side_suffix| {
         const side = try std.fmt.allocPrint(arena, "{s}{s}", .{ path, side_suffix });
-        std.Io.Dir.cwd().deleteFile(io, side) catch {};
+        // A missing sidecar is the clean-close case and is fine. Anything
+        // else leaves message pages behind under a replica the owner was
+        // told is erased -- the whole point of this call -- so it fails
+        // loudly (the main file is already gone) instead of logging success.
+        std.Io.Dir.cwd().deleteFile(io, side) catch |err| switch (err) {
+            error.FileNotFound => {},
+            else => {
+                log.log(.warn, "mesh session sync: deleting replica sidecar '{s}' (owner={s} session={s}) failed ({s}); message pages may remain on disk", .{ side, owner, id, @errorName(err) });
+                return err;
+            },
+        };
     }
     log.log(.info, "mesh session sync: erased replica owner={s} session={s}", .{ owner, id });
 }
@@ -698,6 +714,45 @@ test "eraseReplica deletes the replica the owner's erase names, sidecars include
     // Erasing again is what a retried delete does, and it must not fail the
     // request that carried it.
     try eraseReplica(io, arena, owner, "sess-1");
+}
+
+test "eraseReplica reports a sidecar it cannot remove instead of logging success" {
+    // The replica is erased on the owner's word; a WAL directory standing
+    // where the sidecar file belongs cannot be unlinked, and the old code
+    // swallowed that and logged "erased" over message pages still on disk.
+    // The main file is gone either way (asserted below): the error is what
+    // tells the caller the erase is partial.
+    var env: test_env.Env = .init();
+    defer env.deinit();
+    const io = env.io();
+    const arena = env.arena();
+    const owner = try std.fmt.allocPrint(arena, "stuck-{s}", .{&env.tmp.sub_path});
+    const owner_dir = try std.fmt.allocPrint(arena, "{s}/{s}", .{ replica_root, owner });
+    defer std.Io.Dir.cwd().deleteTree(io, owner_dir) catch {};
+    const sessions_dir = try std.fmt.allocPrint(arena, "{s}/sessions", .{owner_dir});
+    try std.Io.Dir.cwd().createDirPath(io, sessions_dir);
+    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = try std.fmt.allocPrint(arena, "{s}/sess-1.db", .{sessions_dir}), .data = "replica" });
+    try std.Io.Dir.cwd().createDir(io, try std.fmt.allocPrint(arena, "{s}/sess-1.db-wal", .{sessions_dir}), .default_dir);
+
+    try std.testing.expectError(error.IsDir, eraseReplica(io, arena, owner, "sess-1"));
+    try std.testing.expectError(error.FileNotFound, std.Io.Dir.cwd().openFile(io, try std.fmt.allocPrint(arena, "{s}/sess-1.db", .{sessions_dir}), .{}));
+}
+
+test "replicaStore propagates a directory it cannot create instead of a bare sqlite open error" {
+    // A plain file where the replica root belongs makes the sessions dir
+    // uncreatable. The mkdir cause (NotDir) must reach the caller; the old
+    // swallowed createDirPath let SQLite report a contentless open failure.
+    var env: test_env.Env = .init();
+    defer env.deinit();
+    const io = env.io();
+    const arena = env.arena();
+    const owner = try std.fmt.allocPrint(arena, "blocked-{s}", .{&env.tmp.sub_path});
+    const owner_path = try std.fmt.allocPrint(arena, "{s}/{s}", .{ replica_root, owner });
+    defer std.Io.Dir.cwd().deleteFile(io, owner_path) catch {};
+    try std.Io.Dir.cwd().createDirPath(io, replica_root);
+    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = owner_path, .data = "not a directory" });
+
+    try std.testing.expectError(error.NotDir, replicaStore(io, arena, owner, "sess-1"));
 }
 
 test "receive reports the committed cursor after rolling back a gapped batch" {

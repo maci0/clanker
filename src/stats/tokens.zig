@@ -245,9 +245,12 @@ fn parseRecords(base: std.Io.Dir, io: std.Io, arena: std.mem.Allocator, path: []
 }
 
 /// Parses the whole log (arena-owned Records). Empty/missing log -> empty.
+/// An alloc failure building the path propagates like `aggregate`'s: it is
+/// not the same fact as an empty log, and every caller here already handles
+/// the error union.
 pub fn loadAll(base: std.Io.Dir, io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, state_dir: []const u8) ![]Record {
     _ = gpa;
-    const path = subPath(arena, state_dir) catch return &[_]Record{};
+    const path = try subPath(arena, state_dir);
     return parseRecords(base, io, arena, path);
 }
 
@@ -392,7 +395,10 @@ fn cachedEntryPtr() ?[*]const Stat {
 /// immediately; only a group's first sighting copies its names into the cache
 /// allocator.
 pub fn aggregate(base: std.Io.Dir, io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, state_dir: []const u8) ![]Stat {
-    const path = subPath(arena, state_dir) catch return &.{};
+    // An alloc failure here is not "no usage recorded": the one caller
+    // (ck_stats) already turns an aggregate error into a visible invalid-arg
+    // reply, while an empty slice reads as a harness that never ran. Propagate.
+    const path = try subPath(arena, state_dir);
     const st = base.statFile(io, path, .{}) catch |err| {
         // Missing is the ordinary case (nothing has run yet) and stays quiet.
         // Anything else -- unreadable, or past the cap plus its slack -- would

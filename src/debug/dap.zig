@@ -141,7 +141,13 @@ pub const Session = struct {
 
     pub fn takeEvents(self: *Session, arena: std.mem.Allocator) ![][]const u8 {
         self.fillAvailable(arena);
-        self.drainAvailable(arena) catch {};
+        // A drain failure here only means a frame could not be queued this
+        // round; the buffered bytes stay for the next read, whose error path
+        // reports the cause. Log it so a persistently failing drain is
+        // visible instead of reading as an event-free adapter forever.
+        self.drainAvailable(arena) catch |err| {
+            log.log(.warn, "dap: draining buffered adapter frames failed ({s}); {d} bytes retained", .{ @errorName(err), self.buf.items.len });
+        };
         const out = try arena.alloc([]const u8, self.events.items.len);
         for (self.events.items, 0..) |e, i| {
             out[i] = try arena.dupe(u8, e);
@@ -383,8 +389,12 @@ pub const Session = struct {
         }
         var resp: ?[]const u8 = null;
         var spins: usize = 0;
+        var read_err: ?anyerror = null;
         while (spins < 64 and (resp == null or !saw_init)) : (spins += 1) {
-            const frame = self.readFrame(arena) catch break;
+            const frame = self.readFrame(arena) catch |err| {
+                read_err = err;
+                break;
+            };
             if (frameIs(frame, "event", "initialized") or frameIs(frame, "type", "event")) {
                 try self.queueEvent(frame);
                 if (frameIs(frame, "event", "initialized")) saw_init = true;
@@ -396,13 +406,31 @@ pub const Session = struct {
             _ = self.setBreakpoints(arena, bp.source, bp.lines, bp.condition, bp.hit_condition) catch {};
             self.clearPendingBreakpoints();
         }
-        return resp orelse "{\"ok\":true}";
+        // A launch with no response frame never launched: the adapter died,
+        // the pipe broke, or it answered with unrelated frames for 64 spins.
+        // Handing back a success literal here (the old fallback) read to the
+        // model as a launched debuggee with nothing behind it, and every
+        // later op then failed against a dead pipe with no connect back to
+        // the launch. The read error, when there is one, is the cause.
+        if (resp) |r| return r;
+        if (read_err) |err| {
+            log.log(.warn, "dap: launch read from adapter failed ({s}); no launch response", .{@errorName(err)});
+            return err;
+        }
+        log.log(.warn, "dap: launch got no response frame within 64 frames (initialized={}); adapter misbehaved", .{saw_init});
+        return error.Timeout;
     }
 
     pub fn attach(self: *Session, arena: std.mem.Allocator, args_json: []const u8) ![]const u8 {
         const id = try self.sendRequest(arena, "attach", args_json);
-        self.waitEvent(arena, "initialized") catch {};
-        return self.waitResponse(arena, id) catch "{\"ok\":true}";
+        // `initialized` is best-effort here (unlike launch, an attaching
+        // adapter may legitimately never emit it), but the response is not:
+        // a missing one is a failed attach, and the old `{"ok":true}`
+        // fallback fabricated a success the debuggee never confirmed.
+        self.waitEvent(arena, "initialized") catch |err| {
+            log.log(.info, "dap: attach saw no initialized event ({s}); waiting for the response", .{@errorName(err)});
+        };
+        return self.waitResponse(arena, id);
     }
 
     pub fn setBreakpoints(
@@ -1848,6 +1876,130 @@ test "silent adapter: launch is bounded by launch_timeout_ms and reaped" {
     }
     // The expired launch reaped the adapter and dropped the registry row.
     try std.testing.expect(reg.get("dbg-silent", "dap") == null);
+}
+
+/// initialize-only adapter: answers `initialize`, then goes quiet, so the
+/// `launch`/`attach` method is the arm that must report the silence.
+const init_only_adapter_src =
+    \\import json, sys
+    \\
+    \\def rf():
+    \\    h = {}
+    \\    while True:
+    \\        line = sys.stdin.buffer.readline()
+    \\        if not line:
+    \\            return None
+    \\        if b":" in line:
+    \\            k, v = line.decode().split(":", 1)
+    \\            h[k.strip().lower()] = v.strip()
+    \\    return json.loads(sys.stdin.buffer.read(int(h.get("content-length", "0"))).decode())
+    \\
+    \\def send(o):
+    \\    raw = json.dumps(o).encode()
+    \\    sys.stdout.buffer.write(f"Content-Length: {len(raw)}\r\n\r\n".encode() + raw)
+    \\    sys.stdout.buffer.flush()
+    \\
+    \\seq = 1
+    \\while True:
+    \\    req = rf()
+    \\    if req is None:
+    \\        break
+    \\    if req.get("command") == "initialize":
+    \\        seq += 1
+    \\        send({"seq": seq, "type": "response", "request_seq": req.get("seq", 0), "command": "initialize", "success": True, "body": {}})
+    \\    # launch/attach: never answered on purpose.
+;
+
+test "an adapter silent on launch fails the launch instead of reporting ok" {
+    // The launch loop breaks out of its spin on the first read error and
+    // handed back `{"ok":true}` -- a dead or mute adapter read to the model
+    // as a successful launch, and the session then pointed at a pipe with
+    // nobody home. A launch with no response frame is an error, never a
+    // fabricated success; the handle layer reaps the adapter on the way out.
+    var threaded = testIo();
+    defer threaded.deinit();
+    const io = threaded.io();
+    var reg = subprocess.Registry.init(std.testing.allocator, io);
+    defer reg.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    tmp.dir.writeFile(io, .{ .sub_path = "init_only_dap.py", .data = init_only_adapter_src }) catch return error.SkipZigTest;
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    var sess = Session{ .io = io, .gpa = std.testing.allocator, .reg = &reg, .session_id = "dbg-mute-launch" };
+    defer sess.deinit();
+
+    const argv = [_][]const u8{ "python3", "init_only_dap.py" };
+    const got = handle(&sess, .{
+        .io = io,
+        .gpa = std.testing.allocator,
+        .arena = arena_state.allocator(),
+        .reg = &reg,
+        .session_id = "dbg-mute-launch",
+        .enabled = true,
+        .adapters = &.{},
+        .launch_timeout_ms = 300,
+        .override_argv = &argv,
+        .override_cwd = .{ .dir = tmp.dir },
+    }, "{\"op\":\"launch\",\"adapter\":\"fake\",\"program\":\"./myapp\"}");
+    // The watchdog fires first (300 ms) or the read loop exhausts its spins:
+    // either way the caller sees a launch error, never a success body. The
+    // fabricated `{"ok":true}` this replaces would have arrived here as a
+    // value, failing the `error.TestExpectedEqual` arm.
+    if (got) |body| {
+        std.debug.print("mute launch unexpectedly succeeded: {s}\n", .{body});
+        return error.TestExpectedEqual;
+    } else |err| switch (err) {
+        error.LaunchTimeout, error.Timeout, error.EndOfStream => {},
+        error.AdapterNotFound, error.FileNotFound => return error.SkipZigTest,
+        else => return err,
+    }
+    try std.testing.expect(reg.get("dbg-mute-launch", "dap") == null);
+}
+
+test "an adapter silent on attach fails the attach instead of reporting ok" {
+    // attach swallowed its waitResponse error the same way: a mute adapter
+    // read as attached. The `initialized` wait may still miss (an adapter
+    // that attaches without emitting it), but a missing response is fatal.
+    var threaded = testIo();
+    defer threaded.deinit();
+    const io = threaded.io();
+    var reg = subprocess.Registry.init(std.testing.allocator, io);
+    defer reg.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    tmp.dir.writeFile(io, .{ .sub_path = "init_only_dap.py", .data = init_only_adapter_src }) catch return error.SkipZigTest;
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    var sess = Session{ .io = io, .gpa = std.testing.allocator, .reg = &reg, .session_id = "dbg-mute-attach" };
+    defer sess.deinit();
+
+    const argv = [_][]const u8{ "python3", "init_only_dap.py" };
+    const got = handle(&sess, .{
+        .io = io,
+        .gpa = std.testing.allocator,
+        .arena = arena_state.allocator(),
+        .reg = &reg,
+        .session_id = "dbg-mute-attach",
+        .enabled = true,
+        .adapters = &.{},
+        .launch_timeout_ms = 300,
+        .override_argv = &argv,
+        .override_cwd = .{ .dir = tmp.dir },
+    }, "{\"op\":\"attach\",\"adapter\":\"fake\"}");
+    if (got) |body| {
+        std.debug.print("mute attach unexpectedly succeeded: {s}\n", .{body});
+        return error.TestExpectedEqual;
+    } else |err| switch (err) {
+        error.LaunchTimeout, error.Timeout, error.EndOfStream => {},
+        error.AdapterNotFound, error.FileNotFound => return error.SkipZigTest,
+        else => return err,
+    }
+    try std.testing.expect(reg.get("dbg-mute-attach", "dap") == null);
 }
 
 test "mute-after-launch adapter: post-launch ops are bounded by request_timeout_ms" {

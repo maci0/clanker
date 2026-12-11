@@ -11,6 +11,7 @@ const sqlite = @import("../util/sqlite.zig");
 const session_events = @import("session_events.zig");
 const session_fts = @import("session_fts.zig");
 const ensure_dir = @import("../util/ensure_dir.zig");
+const log = @import("../util/log.zig");
 const test_env = @import("../util/test_env.zig");
 const utf8 = @import("../util/utf8.zig");
 
@@ -578,9 +579,20 @@ pub fn deleteSession(io: std.Io, arena: std.mem.Allocator, sessions_dir: []const
     try std.Io.Dir.cwd().deleteFile(io, path);
     // The journal/WAL sidecars of the deleted database are garbage once the
     // main file is gone; a fresh session reusing the id must not inherit them.
+    // A missing sidecar is the common case (the database was closed cleanly)
+    // and is fine; any other failure leaves transcript bytes behind under a
+    // session the caller would otherwise be told is deleted, so it fails the
+    // call (the main delete already happened -- the propagated error names
+    // that partial state, and the HTTP route answers 500, not a clean 200).
     for ([_][]const u8{ "-journal", "-wal", "-shm" }) |side_suffix| {
         const side = try std.fmt.allocPrint(arena, "{s}{s}", .{ path, side_suffix });
-        std.Io.Dir.cwd().deleteFile(io, side) catch {};
+        std.Io.Dir.cwd().deleteFile(io, side) catch |err| switch (err) {
+            error.FileNotFound => {},
+            else => {
+                log.log(.warn, "session: deleting sidecar '{s}' of session '{s}' failed ({s}); database file already deleted, transcript bytes may remain in the sidecar", .{ side, id, @errorName(err) });
+                return err;
+            },
+        };
     }
     session_fts.removeSession(arena, id);
 }
@@ -2213,6 +2225,33 @@ test "deleting a session removes its journal sidecars too" {
         const path = try std.fmt.allocPrint(arena, "{s}/{s}", .{ dir, name });
         try std.testing.expectError(error.FileNotFound, std.Io.Dir.cwd().statFile(io, path, .{}));
     }
+}
+
+test "deleteSession reports a sidecar it cannot remove instead of claiming a clean erase" {
+    // A sidecar that is a directory cannot be unlinked as a file, so the
+    // erase must fail loudly (the error propagates once the database file
+    // itself is gone) rather than leave transcript bytes behind a success
+    // reply. The main database is already deleted by construction -- that
+    // partial state is exactly what the caller needs to hear about.
+    var env: test_env.Env = .init();
+    defer env.deinit();
+    const io = env.io();
+    const arena = env.arena();
+    const dir = try testDir(arena, &env);
+
+    try saveSession(io, arena, dir, .{
+        .id = "stuck",
+        .title = "stuck",
+        .messages = &.{},
+        .created = 1,
+        .updated = 2,
+    });
+    // Replace the -wal sidecar with a directory: deleteFile on it fails.
+    try std.Io.Dir.cwd().createDir(io, try std.fmt.allocPrint(arena, "{s}/stuck.db-wal", .{dir}), .default_dir);
+
+    try std.testing.expectError(error.IsDir, deleteSession(io, arena, dir, "stuck"));
+    // The database file itself is gone; only the stuck sidecar remains.
+    try std.testing.expectError(error.FileNotFound, std.Io.Dir.cwd().statFile(io, try std.fmt.allocPrint(arena, "{s}/stuck.db", .{dir}), .{}));
 }
 
 test "mintSessionId produces a distinct id the store will accept each call" {

@@ -251,7 +251,16 @@ pub const Loop = struct {
             if (orig) |o| {
                 const staged_file = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ staging_path, ch.file });
                 defer gpa.free(staged_file);
-                if (std.mem.findScalarLast(u8, staged_file, '/')) |slash| std.Io.Dir.cwd().createDirPath(io, staged_file[0..slash]) catch {};
+                // A swallowed mkdir failure here surfaced one line later as a
+                // writeFile error with the real cause (a file in the way, no
+                // permission) stripped. Propagate it: the proposal is refused
+                // with the actual reason named, like the unreadable-target arm.
+                if (std.mem.findScalarLast(u8, staged_file, '/')) |slash| {
+                    std.Io.Dir.cwd().createDirPath(io, staged_file[0..slash]) catch |err| {
+                        log.log(.warn, "autoresearch: staging directory for {s} could not be created ({s}); refusing the proposal", .{ ch.file, @errorName(err) });
+                        return false;
+                    };
+                }
                 try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = staged_file, .data = o });
             }
         }
