@@ -79,7 +79,10 @@ units are symlinks into this checkout, so an edit to one under version control
 takes effect only after `systemctl --user daemon-reload`.
 
 Snapshots older than `CLANKER_BACKUP_RETENTION_DAYS` (default 30) are pruned
-on each successful backup; set it to `0` to keep every snapshot. Staging
+on each successful backup; set it to `0` to keep every snapshot. The newest
+`CLANKER_BACKUP_MIN_KEEP` snapshots (default 7) are kept however old they
+are, so a mistyped retention window cannot collapse the restore window.
+Staging
 directories from runs that died mid-backup are always cleaned up, and a
 snapshot whose entries did not materialize is refused rather than promoted.
 
@@ -91,7 +94,9 @@ that lives in the checkout rather than in the storage root and is written at
 runtime: `ui/plugins/`, `cli-plugins/`, `tui-plugins/`, `tools/manifests/`,
 `presets/`, `commands/`, `chains/`, `workflows/`, `hooks/`, `hooks.json`,
 `.cursor/workflows/`, `themes/`, `skills/`, `agency/`, the
-gitignored `.claude/` and `.grok/` rule directories, and `docs/ROADMAP.md`,
+gitignored `.claude/` and `.grok/` rule directories, `docs/ROADMAP.md`, and
+the record stores and runbooks (`docs/reports/`, `docs/rfcs/`, `docs/adrs/`,
+`docs/prds/`, `docs/research/`, `docs/runbooks/`),
 each at its checkout-relative path. Git only holds what a human committed, so
 without this entry a lost checkout brings the store back and leaves every addon
 and preset behind. `agency/` is the one entry git cannot hold at all: it is

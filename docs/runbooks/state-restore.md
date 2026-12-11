@@ -52,16 +52,24 @@ edit of `backups/`.
   `hooks.json`, `.cursor/workflows/`, `themes/`, `skills/`, `agency/` (the
   persona corpus `agency_sync` mirrors, gitignored as fetched data, so it is on
   no other disk), the gitignored
-  `.claude/` and `.grok/` rule directories, and `docs/ROADMAP.md`. Git holds
+  `.claude/` and `.grok/` rule directories, `docs/ROADMAP.md`, and the
+  record stores and runbooks (`docs/reports/`, `docs/rfcs/`, `docs/adrs/`,
+  `docs/prds/`, `docs/research/`, `docs/runbooks/` — written by the record
+  guests at run time, so an uncommitted record exists only on this disk
+  until the operator commits it). Git holds
   only the half of those trees a human committed, so this entry is what
   carries the addon or preset a run created. `*.lock` files are
   excluded by design; flock locks die with their process, so a restored tree
   never carries stale locks. `state/staging/` (the improve loop's checkout
   copies with build artifacts) is excluded too: regenerable, and it would
   dominate snapshot size and restore time.
-- Not covered: the rest of the checkout (`docs/` records, source — they live in
-  git, and the `checkout-data/` entry carries only the named trees, at their
-  default paths) and any provider credentials held outside those files. A
+- Not covered: the rest of the checkout (source and the rest of `docs/` —
+  they live in git, and the `checkout-data/` entry carries only the named
+  trees, at their default paths) and any provider credentials held outside
+  those files. Retention prunes by age
+  (`CLANKER_BACKUP_RETENTION_DAYS`, default 30) but never below
+  `CLANKER_BACKUP_MIN_KEEP` (default 7) newest snapshots, so a mistyped
+  window cannot collapse the point-in-time restore window. A
   non-default `agent.workflows_dir`/`agent.chains_dir`/`hooks.config_path`, a
   `tools_dir`/`skills_dir`/`system_prompt_file`/`learnings_file` pointing
   outside the named trees, and an absolute

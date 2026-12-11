@@ -103,6 +103,13 @@ snapshot="${1:-}"
 verify_newest=1
 if [ -n "$snapshot" ]; then
     verify_newest=0
+    # Naming `latest` explicitly still names the newest snapshot, so it is
+    # not a deliberately chosen older one: freshness applies. Only the
+    # `latest` spelling counts; naming the snapshot directory itself is a
+    # deliberate choice even when `latest` points at it.
+    case "$snapshot" in
+        */latest|latest) verify_newest=1 ;;
+    esac
 else
     snapshot="$backup_root/latest"
     if [ ! -e "$snapshot" ]; then

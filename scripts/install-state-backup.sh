@@ -177,6 +177,9 @@ if [ ! -e "$backup_env" ]; then
 # Delete snapshots older than this many days. 0 keeps every snapshot.
 #CLANKER_BACKUP_RETENTION_DAYS=30
 
+# Newest snapshots always kept, however old. Default 7; 0 disables the floor.
+#CLANKER_BACKUP_MIN_KEEP=7
+
 # How old the newest snapshot may be before the weekly restore drill fails.
 # Four missed 30-minute intervals. Default 7200.
 #CLANKER_BACKUP_MAX_AGE_SECONDS=7200

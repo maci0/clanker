@@ -473,6 +473,42 @@ class BackupStateTest(unittest.TestCase):
             (data / ".cursor" / "workflows" / "review.md").read_text(), "# review\n"
         )
 
+    def test_docs_record_stores_are_in_the_snapshot(self) -> None:
+        # Five record guests and runbooks write under docs/ at run time;
+        # uncommitted records exist only on this disk until committed.
+        for name in ("reports", "rfcs", "adrs", "prds", "research", "runbooks"):
+            tree = self.repo / "docs" / name
+            tree.mkdir(parents=True)
+            (tree / "record.md").write_text(f"{name}\n")
+        connection = self.open_db(self.session_db("s1"))
+        connection.close()
+        result = self.run_backup()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = self.latest() / "checkout-data" / "docs"
+        for name in ("reports", "rfcs", "adrs", "prds", "research", "runbooks"):
+            self.assertEqual((data / name / "record.md").read_text(), f"{name}\n")
+
+    def test_retention_floor_keeps_the_newest_snapshots(self) -> None:
+        # Age-only pruning with a mistyped window collapsed the restore
+        # window; the floor keeps the newest N however old.
+        self.backups.mkdir(parents=True)
+        for day in range(1, 10):
+            snap = self.backups / f"2026010{day}T000000Z"
+            (snap / "state").mkdir(parents=True)
+            (snap / "state" / "marker").write_text("old\n")
+        (self.backups / "latest").symlink_to("20260109T000000Z")
+        connection = self.open_db(self.session_db("s1"))
+        connection.close()
+        result = self.run_backup(CLANKER_BACKUP_RETENTION_DAYS="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        remaining = sorted(
+            p.name for p in self.backups.iterdir()
+            if p.is_dir() and len(p.name) == 16 and p.name[8] == "T"
+        )
+        self.assertEqual(len(remaining), 7, remaining)
+        self.assertIn("20260109T000000Z", remaining)
+        self.assertNotIn("20260101T000000Z", remaining)
+
     def test_absent_checkout_data_adds_no_entry(self) -> None:
         # A checkout with none of those trees must not carry a hollow
         # `checkout-data/` that every later check reads as coverage.

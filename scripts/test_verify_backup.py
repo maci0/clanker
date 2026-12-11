@@ -116,6 +116,14 @@ class VerifyBackupTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("is 0m old", result.stdout)
 
+    def test_explicit_latest_still_checks_freshness(self) -> None:
+        snap = self.snapshot("20260901T120000Z", self.healthy_db())
+        old = time.time() - 3 * DAY
+        os.utime(snap, (old, old))
+        result = self.run_verify(str(self.backup_root / "latest"))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("backups are not running", result.stderr)
+
     def test_chosen_old_snapshot_skips_the_age_check(self) -> None:
         snap = self.snapshot("20260901T120000Z", self.healthy_db())
         old = time.time() - 3 * DAY

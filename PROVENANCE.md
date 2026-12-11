@@ -209,3 +209,28 @@ no `/health/ready`. Both surfaces now count `accept_errors_total` and
 `/health/ready` degraded at the thread cap, and the resume read logs at
 error. Verified: `zig build proxy`, filtered metric tests, `zig build test`,
 `zig fmt --check` on the three files.
+
+## 2026-12-11: backup coverage gaps (records, retention floor, drill freshness)
+
+- `scripts/backup-state.sh`: the five record stores and runbooks under
+  `docs/` (`reports`, `rfcs`, `adrs`, `prds`, `research`, `runbooks`) are
+  now in `checkout-data`. The record guests write there at run time, so an
+  uncommitted record existed only on the checkout disk until committed --
+  the same case `skills/`/`themes/` already covered. Retention pruning
+  gains `CLANKER_BACKUP_MIN_KEEP` (default 7): the newest snapshots survive
+  the age cutoff however old, so a mistyped `RETENTION_DAYS` cannot
+  collapse the point-in-time window. `0` disables the floor.
+- `scripts/verify-backup.sh`: naming `latest` explicitly now still checks
+  freshness (it names the newest snapshot, not a chosen old one); naming
+  the snapshot directory itself remains a deliberate choice past the bound.
+- `src/doctor.zig`: a remote off-site mirror is now a warning, not an ok --
+  configured but unread from this host, so it is not a pass the check
+  earned. Its test expects one warning.
+- `scripts/install-state-backup.sh` templates `CLANKER_BACKUP_MIN_KEEP=7`;
+  `scripts/README.md` and `docs/runbooks/state-restore.md` list the new
+  coverage and floor. Tests: `test_docs_record_stores_are_in_the_snapshot`,
+  `test_retention_floor_keeps_the_newest_snapshots`,
+  `test_explicit_latest_still_checks_freshness`. Verified: backup test
+  suites (56 tests) pass under an rsync shim (no rsync on this host);
+  `zig build` and the remote-mirror doctor test pass; `zig fmt --check`
+  clean on `src/doctor.zig`.

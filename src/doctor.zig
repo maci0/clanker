@@ -420,8 +420,12 @@ fn reportOffsiteMirror(
         return;
     }
     if (isRemoteRsyncDest(offsite_dest)) {
+        // A warning, not an ok: the destination is configured but nothing
+        // here has read it, so counting it as a healthy second copy would
+        // report a pass the check never earned. The mirror run failing is
+        // the only signal, and it fires once.
         rep.line(
-            .ok,
+            .warn,
             "offsite mirror",
             try std.fmt.allocPrint(arena, "{s} is remote, so its freshness is not checked from here; a mirror run that fails fails the backup service loudly", .{offsite_dest}),
         );
@@ -1715,7 +1719,9 @@ test "doctor says a remote mirror cannot be read from here" {
     try checkStateBackups(io, arena, ck, "backup@nas:/vol/clanker-backups", backup_layout_now, &rep);
     const text = buf[0..w.end];
 
-    try std.testing.expectEqual(@as(usize, 0), rep.warnings);
+    // Exactly one warning: the remote mirror is configured but unread here,
+    // so it is not a pass this check earned.
+    try std.testing.expectEqual(@as(usize, 1), rep.warnings);
     try std.testing.expect(std.mem.find(u8, text, "is remote") != null);
 }
 

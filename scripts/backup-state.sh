@@ -340,7 +340,12 @@ copy_home_config
 # commands, chains, themes, skills, tool manifests, workflows and hooks
 # (`workflows/`, `hooks/` and the default `hooks.json` the loader reads, plus
 # the `.cursor/workflows/` fallback `workflows` reads), the per-project
-# `.claude` and `.grok` rule directories, the `agency/` persona corpus
+# `.claude` and `.grok` rule directories, the five record stores and
+# runbooks under `docs/` (`docs/reports`, `docs/rfcs`, `docs/adrs`,
+# `docs/prds`, `docs/research`, `docs/runbooks` -- the record guests write
+# there at run time, so an uncommitted record exists only on this disk
+# until the operator commits it, exactly the skills/themes case), the
+# `agency/` persona corpus
 # `agency_sync` mirrors, and the ROADMAP `autolearn` rewrites. A non-default
 # `agent.workflows_dir`/`agent.chains_dir`/`hooks.config_path` or an absolute
 # `agent.global_instructions_file` cannot be listed here (the list is a fixed
@@ -381,6 +386,12 @@ checkout_data_dirs=(
     agency
     .claude
     .grok
+    docs/reports
+    docs/rfcs
+    docs/adrs
+    docs/prds
+    docs/research
+    docs/runbooks
 )
 checkout_data_files=(docs/ROADMAP.md hooks.json)
 copy_checkout_data() {
@@ -481,7 +492,11 @@ ln -sfn "${snapshot##*/}" "$latest"
 # names under the backup root are ever removed; `latest` and anything else are
 # left alone. Runs last on purpose: a failed backup must not be made worse by
 # a failed prune. CLANKER_BACKUP_RETENTION_DAYS (default 30) is the age after
-# which a snapshot is deleted; 0 keeps every snapshot.
+# which a snapshot is deleted; 0 keeps every snapshot. Age alone is not the
+# whole bound: CLANKER_BACKUP_MIN_KEEP (default 7) newest snapshots are kept
+# however old they are, so a mistyped retention window cannot collapse the
+# point-in-time restore window to the last snapshots and leave a logical
+# corruption found days later with nowhere to restore to. 0 disables it.
 prune_old_snapshots() {
     # Depth-1 directories under the backup root matching a glob pattern. This
     # is the portable spelling of `find -maxdepth 1`: `-maxdepth` is a GNU
@@ -550,14 +565,31 @@ prune_old_snapshots() {
         return 0
     fi
 
-    local snapshot name
+    local min_keep=${CLANKER_BACKUP_MIN_KEEP:-7}
+    case "$min_keep" in
+        ''|*[!0-9]*)
+            printf 'warning: CLANKER_BACKUP_MIN_KEEP=%s is not a count; using the default 7\n' "$min_keep" >&2
+            min_keep=7
+            ;;
+    esac
+
+    # Newest-first: the first $min_keep names are the floor and survive
+    # whatever the cutoff says below; everything older than the cutoff and
+    # past the floor is pruned. Listing newest-first and counting avoids a
+    # second sort and keeps the floor a property of the newest snapshots,
+    # not of however many happen to fall inside the window.
+    local snapshot name kept=0
     while IFS= read -r snapshot; do
         name=${snapshot##*/}
+        kept=$((kept + 1))
+        if [ "$kept" -le "$min_keep" ]; then
+            continue
+        fi
         if [[ "$name" < "$cutoff" ]]; then
             rm -rf -- "$snapshot"
             printf 'pruned %s (older than %s days)\n' "$name" "$keep_days" >&2
         fi
-    done < <(depth1_dirs '[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z' | sort)
+    done < <(depth1_dirs '[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z' | sort -r)
 }
 
 prune_old_snapshots || printf 'warning: snapshot pruning failed; backups are intact\n' >&2
