@@ -112,7 +112,16 @@ function renderRoster(container, status, a2a, cards) {
   container.textContent = "";
   container.className = ROSTER_CLASS;
   if (!status || !status.instance) {
-    container.appendChild(el("p", "run-empty", "No status yet."));
+    /* A missing status is a failed /api/status load, not "nothing has
+       happened yet": doRefresh routes its __err here only when the fetch
+       resolved without an instance, and the line offered no way to retry
+       it — the reader had to guess the page Refresh button was the undo. */
+    var noStatus = el("p", "run-empty", "No status yet. The roster could not be loaded. ");
+    var retryStatus = el("button", "secondary", "Try again");
+    retryStatus.type = "button";
+    retryStatus.addEventListener("click", function () { if (typeof _refreshAll === "function") _refreshAll(); });
+    noStatus.appendChild(retryStatus);
+    container.appendChild(noStatus);
     // still render self card if available even when status missing
     if (a2a) renderA2ACard(container, a2a);
     return;
@@ -248,7 +257,23 @@ function renderDMs(container, chatData) {
   container.textContent = "";
   container.className = DMS_CLASS;
   if (chatData === null) {
-    container.appendChild(el("p", "run-empty", "DMs unavailable. Enable the chat module to message peers from Fleet."));
+    /* The rooms fetch answers null for a disabled chat module and for a
+       failed load alike (doRefresh's catch), so "enable the module" told
+       the reader polling a transient failure to go edit config — and
+       offered no way back either way. Name both causes and give the two
+       next actions the sibling empties in this view already use: Config
+       for the toggle, Refresh for the retry. */
+    var off = el("p", "run-empty", "DMs unavailable. If the chat module is off, enable it in Config; otherwise the rooms list failed to load. ");
+    var goConfig = el("button", "primary", "Open Config");
+    goConfig.type = "button";
+    goConfig.addEventListener("click", navToSystemConfig);
+    off.appendChild(goConfig);
+    off.appendChild(document.createTextNode(" "));
+    var retry = el("button", "secondary", "Try again");
+    retry.type = "button";
+    retry.addEventListener("click", function () { if (typeof _refreshAll === "function") _refreshAll(); });
+    off.appendChild(retry);
+    container.appendChild(off);
     return;
   }
   var norm = normalizeChatData(chatData);
@@ -520,7 +545,24 @@ function renderSimpleGraph(container, g) {
   container.appendChild(head);
   var nodes = g.nodes || [];
   if (!nodes.length) {
-    container.appendChild(el("p", "run-empty", "No nodes recorded."));
+    /* The Runs view's own no-nodes line says the same thing and stops
+       there too, so this reads as "recorded, just empty" — but the reader
+       is looking at a run they opened expecting steps. Name the likely
+       cause (a run that stopped before its first step) and send them to
+       the Runs list, where the other runs are. */
+    var empty = el("p", "run-empty", "No nodes recorded. This run may have stopped before its first step. ");
+    var goRuns = el("button", "primary", "Open Runs");
+    goRuns.type = "button";
+    goRuns.addEventListener("click", function () {
+      try {
+        if (_navShowView) _navShowView("runs");
+        else if (typeof window.showView === "function") window.showView("runs");
+        else if (window.clankerApp && typeof window.clankerApp.showView === "function") window.clankerApp.showView("runs");
+        else window.location.hash = "#runs";
+      } catch (_) { window.location.hash = "#runs"; }
+    });
+    empty.appendChild(goRuns);
+    container.appendChild(empty);
     return;
   }
   var stages = [];

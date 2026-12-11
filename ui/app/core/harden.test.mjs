@@ -210,6 +210,41 @@ test("rail title-filter empty offers to clear the query", function () {
   assert.match(app, /clear the filter/);
 });
 
+test("rooms message-search empty offers to clear the query", function () {
+  const app = readFileSync(join(here, "../app.js"), "utf8");
+  assert.match(app, /No messages mention/);
+  assert.match(app, /"Clear search"/);
+  assert.match(app, /chatSearchInput\.value = ""/);
+});
+
+test("transcript filter empty offers to clear the query", function () {
+  const app = readFileSync(join(here, "../app.js"), "utf8");
+  assert.match(app, /No turns match/);
+  assert.match(app, /"Clear filter"/);
+});
+
+test("palette tool detail failure is said where the detail would open", function () {
+  const app = readFileSync(join(here, "../app.js"), "utf8");
+  assert.match(app, /Could not open .* detail/);
+  assert.match(app, /showLoadError\(el\.toolDetail,/);
+});
+
+test("fleet DMs-unavailable empty names both causes and offers Config and retry", function () {
+  const src = readFileSync(join(here, "../features/fleet.js"), "utf8");
+  assert.match(src, /If the chat module is off, enable it in Config/);
+  assert.match(src, /Open Config/);
+  assert.match(src, /Try again/);
+});
+
+test("a run with no nodes says why and offers the way back", function () {
+  const fleet = readFileSync(join(here, "../features/fleet.js"), "utf8");
+  assert.match(fleet, /No nodes recorded\. This run may have stopped/);
+  assert.match(fleet, /Open Runs/);
+  const runs = readFileSync(join(here, "../features/runs.js"), "utf8");
+  assert.match(runs, /This run recorded no nodes\. It may have stopped/);
+  assert.match(runs, /Back to run list/);
+});
+
 test("board filter empty offers to clear the filters", function () {
   assert.match(html, /id="board-filter-empty"/);
   assert.match(html, /id="board-filter-clear"/);

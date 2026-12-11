@@ -606,7 +606,16 @@ function drawRun(g) {
   if (!nodes.length) {
     var empty = document.createElement("p");
     empty.className = "run-empty";
-    empty.textContent = "This run recorded no nodes.";
+    empty.appendChild(document.createTextNode("This run recorded no nodes. It may have stopped before its first step. "));
+    var goList = document.createElement("button");
+    goList.type = "button";
+    goList.className = "secondary";
+    goList.textContent = "Back to run list";
+    goList.addEventListener("click", function () {
+      if (el.runFilter) { el.runFilter.value = ""; el.runFilter.dispatchEvent(new Event("input", { bubbles: true })); }
+      if (el.runSelect) el.runSelect.focus();
+    });
+    empty.appendChild(goList);
     el.runGraph.appendChild(empty);
     return;
   }

@@ -3962,10 +3962,14 @@ const drawChatSearchState = (state) => {
 
   if (state.hits.length === 0) {
     const empty = document.createElement("p");
-
-    empty.textContent = `No messages mention “${state.query}”.`;
+    empty.appendChild(document.createTextNode(`No messages mention “${state.query}”. `));
+    const cl = document.createElement("button");
+    cl.type = "button";
+    cl.className = "secondary";
+    cl.textContent = "Clear search";
+    cl.onclick = function () { el.chatSearchInput.value = ""; el.chatSearchInput.focus(); chatSearch.run(""); };
+    empty.appendChild(cl);
     el.chatSearchResults.append(empty);
-
     return;
   }
 
@@ -4269,7 +4273,10 @@ function loadToolsModule() {
 /* Reached from the command palette, which can fire before the Tools view has
    ever been opened; the module loads on demand and the detail opens after. */
 var showToolDetail = function (t) {
-  loadToolsModule().then(function (m) { m.showToolDetail(t); }).catch(function () {});
+  loadToolsModule().then(function (m) { m.showToolDetail(t); }).catch(function (err) {
+    if (!el.toolDetail) return;
+    showLoadError(el.toolDetail, "Could not open " + ((t && t.name) || "tool") + " detail" + (err && err.message ? ": " + err.message : ""), function () { showToolDetail(t); });
+  });
 };
 
 // ---- views: one section visible at a time -----------------------------
@@ -4875,9 +4882,17 @@ function applyTurnFilter() {
       hits += markMatches(t, q);
     }
   });
-  el.turnFilterCount.textContent = shown
-    ? plural(hits, { one: "match in", other: "matches in" }) + " " + shown + " " + plural(shown, { one: "turn", other: "turns" })
-    : "No turns match.";
+  if (shown) {
+    el.turnFilterCount.textContent = plural(hits, { one: "match in", other: "matches in" }) + " " + shown + " " + plural(shown, { one: "turn", other: "turns" });
+    return;
+  }
+  el.turnFilterCount.textContent = "No turns match. ";
+  var c = document.createElement("button");
+  c.type = "button";
+  c.className = "secondary";
+  c.textContent = "Clear filter";
+  c.onclick = function () { el.turnFilter.value = ""; el.turnFilter.focus(); applyTurnFilter(); };
+  el.turnFilterCount.appendChild(c);
 }
 
 el.turnFilter.addEventListener("input", applyTurnFilter);
