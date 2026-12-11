@@ -177,10 +177,6 @@ export function formatRunMetricsParts(m, now) {
   return parts;
 }
 
-export function formatRunMetrics(m, now) {
-  return formatRunMetricsParts(m, now).map(function (p) { return p.text; }).join(" | ");
-}
-
 export function applyDoneStats(m, evt) {
   var tool = m.liveToolMs;
   var wall = typeof evt.ms === "number" ? evt.ms : liveElapsedMs(m, m.now);

@@ -359,3 +359,30 @@ clock-pinned from here, and none was started.
   stand-in: snapshot carries both new entries, second run hardlinks,
   `verify-backup.sh` restores and byte-compares them, hostile env-file
   line does not execute.
+
+## 2026-12-11: minimalism — delete provably dead exports, fix gzip slot crash
+
+- `tools/zig/lib.zig`: deleted `httpLastFailure`/`HttpFailure` (zero
+  callers in `tools/zig`, `src`, `tests`; the last consumer moved to
+  `ck_http_ex`/`httpEx`, which parks status in its own result). The
+  `ck_http` collapse note now states the fact without naming the reader.
+- `ui/app/core/ui.js`: deleted `VIEW_CLASS` (no importer, no
+  `className` assignment; `makeViewShell` in `plugins.js` styles its
+  panel by attributes, plugin sections by their own CSS) and its
+  vestigial stub in `plugins.test.mjs`.
+- `ui/app/core/run-metrics.js`: deleted `formatRunMetrics`, a wrapper
+  whose only other caller was its own test; `app.js` already uses
+  `formatRunMetricsParts`. The test now composes Parts itself.
+- `src/serve/webui_assets.zig`: fixed a pre-existing crash in
+  "a gzip slot answers only the bytes it compressed" — `gzipAlloc`
+  sized its dest to `raw.len`, so the gzip envelope overflowed every
+  body shorter than the fixed overhead and fell back to identity
+  encoding. The dest is now bounded by input plus 64 bytes of framing
+  slack via an allocating writer. The
+  test now frees its two slots (it leaked under `std.testing`).
+- Verified: filtered `gzip slot` test passes (was a crash);
+  `zig build tools` clean; `zig fmt --check` clean on both Zig files;
+  `bun test ui/app/core/run-metrics.test.mjs ui/app/core/plugins.test.mjs`
+  26/26; full `zig build test` progressed through the JS suites with
+  no failures before the tool timeout. `bun run lint` could not run
+  (node_modules missing in this worktree; not installed per rules).

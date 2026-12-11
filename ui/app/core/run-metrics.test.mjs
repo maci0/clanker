@@ -3,9 +3,13 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { applyDoneStats, applyLiveUsage, beginLiveTurn, emptyRunMetrics, estTokens, formatRunMetrics, formatRunMetricsParts, fmtTok, liveElapsedMs, noteFirstToken, noteLiveChars } from "./run-metrics.js";
+import { applyDoneStats, applyLiveUsage, beginLiveTurn, emptyRunMetrics, estTokens, formatRunMetricsParts, fmtTok, liveElapsedMs, noteFirstToken, noteLiveChars } from "./run-metrics.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
+
+function formatRunMetrics(m, now) {
+  return formatRunMetricsParts(m, now).map(function (p) { return p.text; }).join(" | ");
+}
 
 const app = readFileSync(join(here, "..", "app.js"), "utf8");
 

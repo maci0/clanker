@@ -496,6 +496,7 @@ test "a gzip slot answers only the bytes it compressed" {
     // gzip under the second's ETag is a corrupt response, not a cache hit:
     // the slot must refuse, and the caller serves its own bytes instead.
     var cache: GzipCache = .{};
+    defer if (cache.state.load(.acquire) == .ready) std.testing.allocator.free(cache.body);
     const first = "untagged document";
     const second = "tagged document, rewritten";
     const got = gzipCached(std.testing.allocator, &cache, first).?;
@@ -504,11 +505,10 @@ test "a gzip slot answers only the bytes it compressed" {
     // Same bytes again still hit, and a fresh slot compresses the second
     // body on its own terms.
     try std.testing.expectEqualStrings(got, gzipCached(std.testing.allocator, &cache, first).?);
-    // The slot owns `got` for the process's life; hand it back so the
-    // testing allocator does not report the publish as a leak.
-    std.testing.allocator.free(cache.body);
+    // The defers above hand both slots back so the testing allocator
+    // does not report the publish as a leak.
     var other: GzipCache = .{};
+    defer if (other.state.load(.acquire) == .ready) std.testing.allocator.free(other.body);
     const got2 = gzipCached(std.testing.allocator, &other, second).?;
     try std.testing.expect(got2.len > 0);
-    std.testing.allocator.free(other.body);
 }
