@@ -16,6 +16,7 @@ list anywhere:
 - scripts/setup-python-wasi.sh — optional kernel CPython interpreter
 - grammars/build.sh        — optional ast-grep Zig grammar (commit-pinned)
 - src/acp/vendor.zig       — runtime-fetched ACP adapters (bunx, version-pinned)
+- tools/zig/opencv.zig     — runtime-fetched OpenCV/numpy for the `opencv` tool (uv, range-capped)
 
 Every component is tied back to the exact in-tree artifact that pins it (the
 zig hash, the bun.lock registry digest, or the committed vendored file path), so
@@ -475,6 +476,37 @@ def acp_adapters() -> list:
     return out
 
 
+# --- runtime-fetched OpenCV helper (tools/zig/opencv.zig) --------------------
+
+# The `opencv` guest shells out to `uv run --with <spec> ... tools/py/opencv.py`,
+# so uv resolves and executes whatever the index serves for those specs at
+# tool-run time: network plus exec the descriptor never granted, in the same
+# shape as the bunx adapters above. Unlike them the specs are ranges, not
+# exact pins -- `uv run --with` has no lockfile to carry hashes in -- so the
+# control available is to cap them (`>=4.14,<4.15`, `>=1.26,<2`: a new minor
+# or major cannot enter unreviewed, a new patch still can) and to inventory
+# the result. The host pins the same specs byte-for-byte in `uvVerbAllowed`
+# (`src/sandbox/host.zig`), so a guest cannot widen them on the exec line;
+# this reader is what keeps the document naming them when they change.
+# OpenCV and numpy are both BSD-3-Clause, the license the wheels themselves
+# declare, recorded here because a range has no release whose metadata
+# could be read instead.
+OPENCV_SPEC = re.compile(
+    r'"--with", "([A-Za-z0-9_.-]+)(>=.*?)", "--with", "([A-Za-z0-9_.-]+)(>=.*?)"'
+)
+
+
+def opencv_packages() -> list:
+    """(name, spec) pairs the `opencv` guest passes to `uv run --with`."""
+    m = OPENCV_SPEC.search(read("tools/zig/opencv.zig"))
+    if not m:
+        die("tools/zig/opencv.zig names no `--with` specs for uv")
+    return [
+        {"name": m.group(1), "spec": m.group(1) + m.group(2)},
+        {"name": m.group(3), "spec": m.group(3) + m.group(4)},
+    ]
+
+
 # --- optional ast-grep grammar (grammars/build.sh) ---------------------------
 
 # ast-grep ships no Zig parser, so structural search over this project's own
@@ -796,6 +828,23 @@ def build() -> dict:
                                 "url": "https://www.npmjs.com/package/" + a["name"]}],
         "properties": [{"name": "clanker:pin", "value": "src/acp/vendor.zig:" + a["spec"]}],
     }) for a in acp_adapters())
+
+    # Runtime-fetched OpenCV helper packages (uv at tool-run time; not
+    # shipped, so optional, and range-capped rather than exact-pinned --
+    # see opencv_packages() for why no tighter pin is available here). The
+    # version is the full spec: a range resolves to whichever release the
+    # index serves inside it, so naming one release would invent a pin the
+    # run does not honour.
+    comps.extend(component({
+        "name": a["name"],
+        "version": a["spec"][len(a["name"]):],
+        "license": "BSD-3-Clause",
+        "purl": f"pkg:pypi/{a['name']}@{a['spec'][len(a['name']):]}",
+        "scope": "optional",
+        "externalReferences": [{"type": "distribution",
+                                "url": "https://pypi.org/project/" + a["name"]}],
+        "properties": [{"name": "clanker:pin", "value": "tools/zig/opencv.zig:" + a["spec"]}],
+    }) for a in opencv_packages())
 
     comps.sort(key=lambda c: c["purl"])
     for c in comps:

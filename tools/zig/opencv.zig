@@ -45,7 +45,15 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
 
     var args: std.ArrayList([]const u8) = .empty;
     // `uv run --with` builds a throwaway env: no host package is touched.
-    for ([_][]const u8{ "run", "--quiet", "--with", "opencv-python-headless~=4.14", "--with", "numpy>=1.26,<3", "python3", script, req.op, req.path }) |a| {
+    // The ranges cap the minor/major rather than naming one patch release:
+    // `~=4.14` admitted 4.15 and `numpy<3` admitted a future major whose API
+    // the helper has never run against. A new 4.14.x patch can still enter
+    // unreviewed — bounding that needs a hashed lockfile `uv run --with`
+    // cannot carry, so the residual is recorded in THIRD_PARTY_LICENSES.md
+    // rather than dressed up as a pin.
+    // `uvVerbAllowed` in `src/sandbox/host.zig` pins the same specs, so a
+    // guest cannot widen them on the exec line.
+    for ([_][]const u8{ "run", "--quiet", "--with", "opencv-python-headless>=4.14,<4.15", "--with", "numpy>=1.26,<2", "python3", script, req.op, req.path }) |a| {
         try args.append(alloc, a);
     }
     try args.append(alloc, opts);

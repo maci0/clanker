@@ -105,6 +105,30 @@ class SbomTest(unittest.TestCase):
                 component = self.components[sbom.purl(a["name"], a["version"])]
                 self.assertEqual(component["scope"], "optional")
 
+    def test_opencv_uv_packages_are_capped_and_inventoried(self) -> None:
+        # `uv run --with <spec>` executes what the index serves for that
+        # spec at tool-run time, so an uncapped or uninventoried spec is
+        # remote code execution with no bound and no SBOM row. The specs
+        # are ranges (uv --with carries no lockfile), so the check is the
+        # cap, not an exact version: each must name an explicit upper
+        # bound, and the host must pin the same specs on the exec line.
+        packages = sbom.opencv_packages()
+        self.assertEqual(
+            {p["name"] for p in packages},
+            {"opencv-python-headless", "numpy"},
+        )
+        for p in packages:
+            with self.subTest(package=p["spec"]):
+                self.assertIn("<", p["spec"])
+                matches = self.components_by_name(p["name"])
+                self.assertTrue(matches)
+                self.assertEqual(matches[0]["scope"], "optional")
+                self.assertEqual(matches[0]["licenses"][0]["license"]["id"],
+                                 "BSD-3-Clause")
+        host = sbom.read("src/sandbox/host.zig")
+        for p in packages:
+            self.assertIn(p["spec"], host)
+
     def test_single_file_vendored_components_carry_a_hash(self) -> None:
         for name, version in (("d3-dag", "1.x"), ("mermaid", "11.16.1")):
             with self.subTest(component=name):

@@ -5417,16 +5417,36 @@ fn zigVerbAllowed(argv: []const []const u8) bool {
 /// opencv is the only `uv` caller, and it runs one script. Anything else
 /// (`uv pip`, `uvx`, `python3 -c`, a different file) is a sandbox bypass:
 /// uv can download packages and run them, which is network plus exec the
-/// descriptor never granted.
+/// descriptor never granted. The `--with` specs are pinned too, not only
+/// the script: the guest builds the argv, so an unchecked spec could name
+/// any package on the index (`--with evilpkg~=1`) and the verb check would
+/// wave it through as the opencv call. Both specs must be present and
+/// byte-identical to the ones `tools/zig/opencv.zig` passes, and a second
+/// `--with` under a different name is refused rather than ignored.
+const uv_with_specs = [_][]const u8{
+    "opencv-python-headless>=4.14,<4.15",
+    "numpy>=1.26,<2",
+};
 fn uvVerbAllowed(argv: []const []const u8) bool {
     const v = firstNonFlag(argv) orelse return false;
     if (!std.mem.eql(u8, v, "run")) return false;
     var saw_script = false;
-    for (argv[1..]) |a| {
-        if (std.mem.eql(u8, a, "-c") or std.mem.eql(u8, a, "--script") or std.mem.eql(u8, a, "-")) return false;
-        if (std.mem.eql(u8, a, "tools/py/opencv.py")) saw_script = true;
+    var with_count: usize = 0;
+    var i: usize = 1;
+    while (i < argv.len) : (i += 1) {
+        if (std.mem.eql(u8, argv[i], "-c") or std.mem.eql(u8, argv[i], "--script") or std.mem.eql(u8, argv[i], "-")) return false;
+        if (std.mem.eql(u8, argv[i], "tools/py/opencv.py")) saw_script = true;
+        if (std.mem.eql(u8, argv[i], "--with")) {
+            if (i + 1 >= argv.len) return false;
+            var pinned = false;
+            for (uv_with_specs) |spec| {
+                if (std.mem.eql(u8, argv[i + 1], spec)) pinned = true;
+            }
+            if (!pinned) return false;
+            with_count += 1;
+        }
     }
-    return saw_script;
+    return saw_script and with_count == uv_with_specs.len;
 }
 
 /// Host roots a sandboxed argv must never name. `/foo/` as an rg regex is not
@@ -7942,8 +7962,13 @@ test "execDenial: the argv-level gate ckExec and the REPL escape share" {
     try std.testing.expect(execDenial(&sb, "zig", &.{ "/usr/bin/zig", "run", "src/main.zig" }).? == .zig_verb);
     try std.testing.expect(execDenial(&sb, "zig", &.{ "/usr/bin/zig", "fmt", "src" }).? == .zig_verb);
 
-    const uv_ok = [_][]const u8{ "/usr/bin/uv", "run", "--quiet", "--with", "opencv-python-headless~=4.14", "python3", "tools/py/opencv.py", "info", "pic.png" };
+    const uv_ok = [_][]const u8{ "/usr/bin/uv", "run", "--quiet", "--with", "opencv-python-headless>=4.14,<4.15", "--with", "numpy>=1.26,<2", "python3", "tools/py/opencv.py", "info", "pic.png" };
     try std.testing.expect(execDenial(&sb, "uv", &uv_ok) == null);
+    // A widened or foreign `--with` spec is the same bypass with the right
+    // script name: the guest, not the descriptor, builds this argv.
+    try std.testing.expect(execDenial(&sb, "uv", &.{ "/usr/bin/uv", "run", "--quiet", "--with", "opencv-python-headless~=4.14", "--with", "numpy>=1.26,<2", "python3", "tools/py/opencv.py", "info", "pic.png" }).? == .uv_verb);
+    try std.testing.expect(execDenial(&sb, "uv", &.{ "/usr/bin/uv", "run", "--quiet", "--with", "opencv-python-headless>=4.14,<4.15", "--with", "numpy>=1.26,<2", "--with", "evilpkg", "python3", "tools/py/opencv.py", "info", "pic.png" }).? == .uv_verb);
+    try std.testing.expect(execDenial(&sb, "uv", &.{ "/usr/bin/uv", "run", "--quiet", "--with", "opencv-python-headless>=4.14,<4.15", "python3", "tools/py/opencv.py", "info", "pic.png" }).? == .uv_verb);
     try std.testing.expect(execDenial(&sb, "uv", &.{ "/usr/bin/uv", "pip", "install", "pwn" }).? == .uv_verb);
     try std.testing.expect(execDenial(&sb, "uv", &.{ "/usr/bin/uv", "run", "python3", "-c", "print(1)" }).? == .uv_verb);
     // A host-absolute --exec-path is refused as a path first (execArgPathDenied

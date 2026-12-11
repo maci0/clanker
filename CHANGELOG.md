@@ -7,6 +7,8 @@ numbers follow the policy in [RELEASES.md](RELEASES.md).
 
 ### Fixed
 
+- The `opencv` tool's runtime-fetched Python packages are now range-capped and inventoried: `opencv-python-headless>=4.14,<4.15` and `numpy>=1.26,<2` (were `~=4.14`, which admits 4.15+, and `numpy<3`, which admitted a future major), the host refuses any other `--with` spec on the `uv` exec line, and the release SBOM names both as optional BSD-3-Clause components instead of shipping without them.
+- The HTTP server loop's peer-host capture dropped an `orelse` on the non-optional socket address that kept the host binary from compiling.
 - A filtered `zig build test -Dtest-filter=...` run now skips the bun JS suites and the clispec check (they took no filter, cost ~50 bun spawns per Zig-only iteration, and failed the loop outright on a machine without bun). Unfiltered runs are unchanged.
 - A fresh clone's missing-patch refusal now names the full bootstrap (`zig build --fetch=all`, then `scripts/apply-patches.sh`) instead of a patch step that cannot work before extraction.
 

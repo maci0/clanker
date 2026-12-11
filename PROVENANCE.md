@@ -2,6 +2,29 @@
 
 Append dated changes with their request, evidence, and verification.
 
+## 2026-12-11: cap and inventory the opencv tool's runtime-fetched packages
+
+- `tools/zig/opencv.zig`: `uv run --with` specs narrowed from
+  `opencv-python-headless~=4.14` / `numpy>=1.26,<3` to
+  `>=4.14,<4.15` / `>=1.26,<2`. `uv run --with` carries no lockfile, so
+  an exact pin with hashes is not expressible there; the caps keep a
+  new minor/major out and a new patch inside the range still enters
+  unreviewed, recorded in `THIRD_PARTY_LICENSES.md`.
+- `src/sandbox/host.zig` `uvVerbAllowed`: previously checked only the
+  verb and script name, so a guest could add `--with <any-package>` on
+  the same line. Both specs must now be present byte-identical and no
+  third `--with` is admitted; `execDenial` test covers the widened,
+  foreign, and missing-spec shapes.
+- `scripts/sbom.py` / `scripts/test_sbom.py`: `opencv_packages()` reads
+  the specs out of the guest (same pattern as the ACP adapters) and
+  inventories both as optional BSD-3-Clause PyPI components; the test
+  asserts the caps and that the host pins the same bytes.
+- Verified: `scripts/test_sbom.py` 26/26; `zig build tools` rebuilds
+  `opencv.wasm` carrying the new specs; filtered `execDenial` tests
+  2/2 via the built test binary; `zig fmt --check` clean on both Zig
+  files. No advisory scanner was run (none installed, and none may be
+  installed); lockfiles were read in-tree instead.
+
 ## 2026-12-11: trim unreachable work from the REPL draw loop
 
 - `src/tui/repl.zig` `typeErasedDrawFn`: reuse the full-width

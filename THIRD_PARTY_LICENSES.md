@@ -153,6 +153,22 @@ equal its lockfile's workspace block, so a manifest edited without re-locking
 fails `scripts/test_sbom.py` instead of resolving a different tree at the
 next install.
 
+The `opencv` tool fetches two more packages at tool-run time, and neither is
+in any lockfile: `tools/zig/opencv.zig` shells out to
+`uv run --with <spec> ... tools/py/opencv.py`, so uv resolves and executes
+whatever the index serves for `opencv-python-headless>=4.14,<4.15` and
+`numpy>=1.26,<2` when the tool runs. Both are BSD-3-Clause. The specs are
+ranges rather than exact pins because `uv run --with` cannot carry a
+lockfile with hashes, so a new patch release inside the volunteered range
+enters the environment unreviewed; the caps keep a new minor (OpenCV) or
+major (numpy) out, and `uvVerbAllowed` in `src/sandbox/host.zig` pins the
+same specs byte-for-byte so a guest cannot widen them on the exec line.
+`scripts/sbom.py` reads the specs out of the guest and inventories both as
+optional components. Nothing else is fetched at run time beyond the pinned
+`bunx` ACP adapters inventoried above; the `kernel` tool's `%pip install`
+runs in the operator's own cell, outside the sandbox, which its manifest
+says in so many words.
+
 One entry there is a pre-release build: `tools/ts/bun.lock` pins
 `binaryen@131.0.0-nightly.20260721`, the exact transitive version
 `assemblyscript@0.28.20` asks for. It only reaches `tools/ts/dist/`, and
