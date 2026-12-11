@@ -2407,6 +2407,28 @@ fn dockerRequestAllowed(method: []const u8, path: []const u8) bool {
     }
     if (std.mem.startsWith(u8, rest, "images/")) {
         const after = rest["images/".len..];
+        // `GET /images/<name>/json` inspects one image by name, and `name`
+        // may itself carry slashes (`library/nginx:1.25`). The segment is
+        // the text up to the `/json` closer, so a `..` segment anywhere in
+        // it (`../containers/json`, or `..%2fcontainers/json` once the
+        // daemon normalizes) must refuse here rather than rely on the
+        // daemon's path handling: the method is GET, the response is the
+        // daemon's body, and the boundary this allowlist draws is "inspect
+        // one object", never "walk to a sibling collection". The query is
+        // already stripped above; a literal `..` segment is the only route
+        // a name can take out of its own collection now.
+        {
+            const name_end = std.mem.indexOf(u8, after, "/json") orelse after.len;
+            const name = after[0..name_end];
+            var seg_start: usize = 0;
+            while (seg_start <= name.len) {
+                const seg_end = std.mem.indexOfScalarPos(u8, name, seg_start, '/') orelse name.len;
+                const seg = name[seg_start..seg_end];
+                if (std.mem.eql(u8, seg, "..")) return false;
+                if (seg_end == name.len) break;
+                seg_start = seg_end + 1;
+            }
+        }
         const last = std.mem.findScalarLast(u8, after, '/') orelse return false;
         if (last == 0 or last + 1 >= after.len) return false;
         const action = after[last + 1 ..];
@@ -2441,6 +2463,13 @@ test "docker request policy is query only" {
     try std.testing.expect(!dockerRequestAllowed("GET", "/v1.41/containers/abc/archive?path=/etc/passwd"));
     try std.testing.expect(!dockerRequestAllowed("GET", "/v1.41/containers/abc/export"));
     try std.testing.expect(!dockerRequestAllowed("GET", "/v1.41/images/nginx/get"));
+    // A name may carry slashes, but a `..` segment walks out of the images
+    // collection into a sibling one; refusing it here is what keeps
+    // "inspect one image" from becoming "read the collection".
+    try std.testing.expect(!dockerRequestAllowed("GET", "/v1.41/images/../containers/json"));
+    try std.testing.expect(!dockerRequestAllowed("GET", "/v1.41/images/library/../../containers/json"));
+    try std.testing.expect(!dockerRequestAllowed("GET", "/v1.41/images/.."));
+    try std.testing.expect(dockerRequestAllowed("GET", "/v1.41/images/library/nginx:1.25/json"));
     try std.testing.expect(!dockerRequestAllowed("GET", "/v1.41/secrets"));
     try std.testing.expect(!dockerRequestAllowed("GET", "/v1.41/secrets/foo"));
     try std.testing.expect(!dockerRequestAllowed("GET", "/v1.41/configs"));

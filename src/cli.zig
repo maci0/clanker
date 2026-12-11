@@ -8902,6 +8902,21 @@ fn handleConnectionGuarded(io: std.Io, gpa: std.mem.Allocator, cfg: *const confi
 }
 
 fn handleConnection(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config, environ_map: *std.process.Environ.Map, port: u16, serve_as_hosts: []const []const u8, stream: std.Io.net.Stream, surface: proxy.Surface) void {
+    // Who is speaking, for the mesh HTTP routes: the remote address of this
+    // connection, never a header the caller can spell. A peer clone dials
+    // from its configured host, so admission is that host (or loopback for
+    // this machine), checked in `handleChatMessage` and the session-events
+    // pair. Captured before the keep-alive loop, where `stream` is closed
+    // and reopened per request on the same fd.
+    var peer_buf: [64]u8 = undefined;
+    const peer_host: []const u8 = blk: {
+        const addr = stream.socket.address orelse break :blk "";
+        // `{f}` on an IpAddress renders `host:port`; the admission check
+        // compares hosts, so keep only the part before the port separator.
+        const rendered = std.fmt.bufPrint(&peer_buf, "{f}", .{addr}) catch break :blk "";
+        const colon = std.mem.lastIndexOfScalar(u8, rendered, ':') orelse rendered.len;
+        break :blk rendered[0..colon];
+    };
     var request_id_buf: [24]u8 = undefined;
     const request_id = std.fmt.bufPrint(&request_id_buf, "http-{d}", .{request_sequence.fetchAdd(1, .monotonic)}) catch "http-unknown";
     log.setContext(request_id);
@@ -9266,11 +9281,11 @@ fn handleConnection(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Confi
         } else if (routePrefix(path, "/api/sessions") and
             (std.mem.eql(u8, method, "GET") or std.mem.eql(u8, method, "POST") or std.mem.eql(u8, method, "DELETE")))
         {
-            handleSessions(io, gpa, cfg, environ_map, method, target, body, acceptsGzip(headers_raw), stream);
+            handleSessions(io, gpa, cfg, environ_map, method, target, body, acceptsGzip(headers_raw), stream, peer_host);
         } else if (std.mem.eql(u8, method, "POST") and std.mem.eql(u8, path, "/api/notify")) {
             handleNotify(io, gpa, cfg, environ_map, body, stream);
         } else if (is_chat_message) {
-            handleChatMessage(io, gpa, cfg, body, stream);
+            handleChatMessage(io, gpa, cfg, body, stream, peer_host);
         } else if (is_chat_messages) {
             handleChatMessages(io, gpa, cfg, target, stream);
         } else if (is_chat_rooms) {
@@ -9593,7 +9608,7 @@ const ChatMessageBody = struct {
 /// POST /api/chat/message, a peer clanker delivering a chatroom message.
 /// Appends it only when this instance subscribes to the room and answers
 /// {"ok":true,"subscribed":bool} so the sender knows delivery succeeded.
-fn handleChatMessage(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config, body: []const u8, stream: std.Io.net.Stream) void {
+fn handleChatMessage(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config, body: []const u8, stream: std.Io.net.Stream, peer_host: []const u8) void {
     var arena_state = std.heap.ArenaAllocator.init(gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -9605,9 +9620,29 @@ fn handleChatMessage(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Conf
         respond(stream, 400, "Bad Request", "{\"ok\":false,\"error\":\"text too long\"}");
         return;
     }
+    // Admission and authorship are decided by the connection's remote
+    // host, never by the body's `from`: the fan-out this route receives
+    // carries this instance's name stamped by the sender, and any host
+    // that can route to a `--host 0.0.0.0` listener could otherwise post
+    // as any peer (or as this instance) by spelling the name. A configured
+    // peer is admitted from its configured host and speaks under its
+    // configured name; loopback speaks as this instance; everyone else is
+    // refused before the log is touched.
+    const author = mesh.meshHttpAuthor(cfg, peer_host) orelse {
+        log.log(.warn, "POST /api/chat/message refused: unconfigured source host '{s}'", .{peer_host});
+        respond(stream, 403, "Forbidden", "{\"ok\":false,\"error\":\"unknown peer\"}");
+        return;
+    };
+    if (parsed.from) |claimed| {
+        if (!std.mem.eql(u8, claimed, author)) {
+            log.log(.warn, "POST /api/chat/message refused: host '{s}' claimed author '{s}'", .{ peer_host, claimed });
+            respond(stream, 403, "Forbidden", "{\"ok\":false,\"error\":\"author mismatch\"}");
+            return;
+        }
+    }
     const msg = chatrooms.Message{
         .room = room,
-        .from = parsed.from orelse "unknown",
+        .from = author,
         .text = text,
         .ts = parsed.ts orelse 0,
         // Empty, not a shared sentinel: a fixed placeholder for every id-less
@@ -14627,6 +14662,8 @@ fn handleSessionEventsPost(
     id: []const u8,
     body: []const u8,
     stream: std.Io.net.Stream,
+    cfg: *const config.Config,
+    peer_host: []const u8,
 ) void {
     _ = gpa;
     if (!session.validSessionId(id)) {
@@ -14642,6 +14679,18 @@ fn handleSessionEventsPost(
     // owner no longer has has no stream to append to, and the events array is
     // empty by construction.
     if (parsed.erase) {
+        // Erase is the destructive half of this route: it deletes a whole
+        // replica tree. The append half is admission-gated by source host
+        // in `handleSessions`; the erase half additionally requires the
+        // claimed owner to be this instance, spoken for from loopback or a
+        // configured peer host, so a caller cannot delete another owner's
+        // replica by naming it.
+        const is_self = std.mem.eql(u8, parsed.owner, "self") or std.mem.eql(u8, parsed.owner, cfg.instance.id) or std.mem.eql(u8, parsed.owner, cfg.instance.name);
+        if (!is_self or !mesh.meshHttpAllowed(cfg, peer_host)) {
+            log.log(.warn, "session-events erase refused: owner '{s}' from host '{s}'", .{ parsed.owner, peer_host });
+            respond(stream, 403, "Forbidden", "{\"ok\":false,\"error\":\"erase refused\"}");
+            return;
+        }
         session_sync.eraseReplica(io, arena, parsed.owner, id) catch |err| {
             log.log(.error_, "mesh session sync: could not erase replica owner={s} session={s} err={s}", .{ parsed.owner, id, @errorName(err) });
             respond(stream, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"could not erase replica\"}");
@@ -14694,6 +14743,7 @@ fn handleSessions(
     body: []const u8,
     accepts_gzip: bool,
     stream: std.Io.net.Stream,
+    peer_host: []const u8,
 ) void {
     if (!cfg.modules.sessions) {
         respond(stream, 404, "Not Found", "{\"ok\":false,\"error\":\"sessions module disabled\"}");
@@ -14715,12 +14765,22 @@ fn handleSessions(
     // `GET|POST /api/sessions/<id>/events` — the mesh event stream: the
     // owner serves its append-only tail for backfill, replicas push appends.
     if (eventsSuffix(rest)) |sid| {
+        // The event tail is a whole transcript and the POST writes (or, with
+        // `erase`, deletes) a replica: admitting by source host is the only
+        // check this unauthenticated-by-design surface has, the same one
+        // `/api/chat/message` earns. A host that merely routes here gets
+        // neither the read nor the write.
+        if (!mesh.meshHttpAllowed(cfg, peer_host)) {
+            log.log(.warn, "session events refused: unconfigured source host '{s}'", .{peer_host});
+            respond(stream, 403, "Forbidden", "{\"ok\":false,\"error\":\"unknown peer\"}");
+            return;
+        }
         if (std.mem.eql(u8, method, "GET")) {
             handleSessionEvents(io, gpa, arena, sid, target, stream);
             return;
         }
         if (std.mem.eql(u8, method, "POST")) {
-            handleSessionEventsPost(io, gpa, arena, sid, body, stream);
+            handleSessionEventsPost(io, gpa, arena, sid, body, stream, cfg, peer_host);
             return;
         }
         respondMethodNotAllowed(stream, "GET, POST");

@@ -6,6 +6,7 @@
 const std = @import("std");
 const fuzz_corpus = @import("../util/fuzz_corpus.zig");
 const dm_room = @import("dm_room.zig");
+const config_mod = @import("../config.zig");
 
 pub const protocol_version = "1.0";
 pub const default_max_frame_bytes: u32 = 1 << 20;
@@ -249,6 +250,58 @@ fn addLink(alloc: std.mem.Allocator, links: *std.ArrayList(MapLink), from: []con
         return;
     }
     try links.append(alloc, .{ .from = from, .to = to, .count = if (count == 0) 1 else count, .last_ts = last_ts });
+}
+
+/// The hostname of a configured peer URL, or null when the URL does not
+/// parse or carries no host. One spelling for the HTTP mesh routes
+/// (`cli.zig`) and the host tests: a peer is admitted by the host its URL
+/// names, never by a name the request itself supplies.
+pub fn peerUrlHost(url: []const u8) ?[]const u8 {
+    const uri = std.Uri.parse(url) catch return null;
+    return switch (uri.host orelse return null) {
+        .raw => |h| h,
+        .percent_encoded => |h| h,
+    };
+}
+
+/// Whether `hostname` is the local machine (`localhost` or a loopback IP
+/// literal), so a request arriving via loopback is the operator's own, not a
+/// peer's impersonation. Same loopback set `serve/proxy.zig` earns for a
+/// bind host, plus the 127.0.0.0/8 block a same-host client may use.
+pub fn isLoopbackHostname(hostname: []const u8) bool {
+    if (std.ascii.eqlIgnoreCase(hostname, "localhost")) return true;
+    _ = std.Io.net.IpAddress.parseIp4(hostname, 0) catch return false;
+    return std.mem.startsWith(u8, hostname, "127.");
+}
+
+/// Whether a request naming `hostname` may speak for a configured mesh
+/// peer: it is loopback (this machine), or it is the host of a configured
+/// `[[peers]]` URL. The HTTP mesh routes (`POST /api/chat/message`, the
+/// session-events pair) carry no credential of their own, so admission is
+/// the configured peer list the fan-out already targets; a host that is
+/// neither loopback nor configured is refused even when it can route to a
+/// `--host 0.0.0.0` listener.
+pub fn meshHttpAllowed(cfg: *const config_mod.Config, hostname: []const u8) bool {
+    if (isLoopbackHostname(hostname)) return true;
+    for (cfg.peers) |peer| {
+        const allowed = peerUrlHost(peer.url) orelse continue;
+        if (std.ascii.eqlIgnoreCase(allowed, hostname)) return true;
+    }
+    return false;
+}
+
+/// The `from` a mesh HTTP message may carry: the configured peer whose URL
+/// host is `hostname`, else this instance's own name for a loopback caller.
+/// A caller-supplied author outside that set is the impersonation this
+/// check exists to refuse, including a caller naming this instance itself
+/// from the network.
+pub fn meshHttpAuthor(cfg: *const config_mod.Config, hostname: []const u8) ?[]const u8 {
+    if (isLoopbackHostname(hostname)) return cfg.instance.name;
+    for (cfg.peers) |peer| {
+        const allowed = peerUrlHost(peer.url) orelse continue;
+        if (std.ascii.eqlIgnoreCase(allowed, hostname)) return peer.name;
+    }
+    return null;
 }
 
 /// Builds the Fleet mesh map: self + configured/admitted peers, wires from
@@ -542,4 +595,38 @@ test "a room stamped ahead of now does not pulse or mark the speaker working" {
     for (map.nodes) |n| {
         if (std.mem.eql(u8, n.id, "aaa")) try std.testing.expect(!n.working);
     }
+}
+
+test "mesh HTTP admission is loopback or a configured peer host" {
+    var cfg = config_mod.Config{};
+    cfg.peers = &.{
+        .{ .name = "alice", .url = "http://192.168.1.10:17921" },
+        .{ .name = "bob", .url = "http://box.tailnet.ts.net:17921" },
+    };
+    try std.testing.expect(meshHttpAllowed(&cfg, "127.0.0.1"));
+    try std.testing.expect(meshHttpAllowed(&cfg, "127.9.9.9"));
+    try std.testing.expect(meshHttpAllowed(&cfg, "localhost"));
+    try std.testing.expect(meshHttpAllowed(&cfg, "LOCALHOST"));
+    try std.testing.expect(meshHttpAllowed(&cfg, "192.168.1.10"));
+    try std.testing.expect(meshHttpAllowed(&cfg, "Box.Tailnet.Ts.Net"));
+    // A host that merely routes to a 0.0.0.0 listener is not a peer.
+    try std.testing.expect(!meshHttpAllowed(&cfg, "192.168.1.11"));
+    try std.testing.expect(!meshHttpAllowed(&cfg, "evil.example"));
+    try std.testing.expect(!meshHttpAllowed(&cfg, ""));
+    // A name the URL does not carry is not admitted by spelling it here.
+    try std.testing.expect(!meshHttpAllowed(&cfg, "alice"));
+}
+
+test "mesh HTTP author is the configured peer for that host, never a claimed name" {
+    var cfg = config_mod.Config{};
+    cfg.instance.name = "self";
+    cfg.peers = &.{
+        .{ .name = "alice", .url = "http://192.168.1.10:17921" },
+    };
+    try std.testing.expectEqualStrings("self", meshHttpAuthor(&cfg, "127.0.0.1").?);
+    try std.testing.expectEqualStrings("alice", meshHttpAuthor(&cfg, "192.168.1.10").?);
+    try std.testing.expect(meshHttpAuthor(&cfg, "192.168.1.11") == null);
+    try std.testing.expectEqualStrings("192.168.1.10", peerUrlHost("http://192.168.1.10:17921/api/chat/message").?);
+    try std.testing.expect(peerUrlHost("not a url") == null);
+    try std.testing.expect(peerUrlHost("/relative/path") == null);
 }
