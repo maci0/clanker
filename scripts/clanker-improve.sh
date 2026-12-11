@@ -318,8 +318,8 @@ if [ -z "$RUN_LOG" ]; then
   trap 'rm -f "$RUN_LOG"' EXIT
 fi
 if [ -n "$LOG_FILE" ]; then info "logging to $LOG_FILE"; fi
-zig-out/bin/clanker "${CLANKER_ARGS[@]}" "$INSTRUCTION" 2>&1 | tee "$RUN_LOG"
-CLANKER_RC=${PIPESTATUS[0]}
+CLANKER_RC=0
+zig-out/bin/clanker "${CLANKER_ARGS[@]}" "$INSTRUCTION" 2>&1 | tee "$RUN_LOG" || CLANKER_RC=$?
 
 # One machine-readable line at the end: a loop driving this script should not
 # have to grep the whole log to find out whether anything landed.

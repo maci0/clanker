@@ -31,6 +31,11 @@
 # backup starts writing is drilled the day it starts. `staging/` and `*.lock`
 # are absent by design (see backup-state.sh).
 set -euo pipefail
+# Snapshot order is content: `find | sort` below names the order the
+# restore and verify halves walk, and an ambient locale reorders paths
+# with case/punctuation differently per machine. Pin byte order here
+# (and in the matching verify half) so backup and verify agree.
+export LC_ALL=C
 
 # rsync is required, not optional, and for the same reason
 # backup-state.sh says so: the drill's whole restore is one rsync out of the

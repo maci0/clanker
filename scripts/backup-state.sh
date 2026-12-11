@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Snapshot order is content: `find | sort` below names the order the
+# restore and verify halves walk, and an ambient locale reorders paths
+# with case/punctuation differently per machine. Pin byte order here
+# (and in the matching verify half) so backup and verify agree.
+export LC_ALL=C
 
 # rsync is required, not optional. Every copy in this script is an rsync
 # (`-a --link-dest` for the incremental snapshots, a plain `-a` for the
