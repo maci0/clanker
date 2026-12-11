@@ -74,5 +74,38 @@ test("avatar rebuilds dispose the outgoing subtree and its label textures", () =
 
 test("the renderer asks for a low-power GPU and no preserved buffer", () => {
   assert.match(js, /powerPreference: "low-power"/);
-  assert.match(js, /preserveDrawingBuffer: false/);
+  assert.match(js, /preserveDrawingBuffer: false/); // low-power, no readback
+});
+
+test("a lost WebGL context unmounts the stage instead of rendering into it forever", () => {
+  // three only logs "Context Lost" and sets its internal flag; it keeps
+  // accepting render() calls, so without this the tick loop burns rAFs
+  // presenting a dead context (and on the web a lost context is routine:
+  // GPU reset, too many live contexts). The stage must tear down to the
+  // 2D fallback the host already owns, and not render after the loss.
+  const mount = js.indexOf("export function mountArena3D(");
+  const body = js.slice(mount, js.indexOf("/* Re-measure the host", mount));
+  assert.match(body, /addEventListener\("webglcontextlost"/);
+  assert.match(body, /unmountArena3D\(\)/);
+  const unmountBody = js.slice(js.indexOf("export function unmountArena3D("));
+  assert.match(unmountBody, /removeEventListener\("webglcontextlost"/);
+
+  const tickBody = js.slice(js.indexOf("function tick("), js.indexOf("function stepScene("));
+  assert.match(tickBody, /if \(!S\) return;/, "a tick queued before the loss is a no-op");
+});
+
+test("zero-size resizes and non-finite HP cannot reach the renderer", () => {
+  // A zero-width host (display:none mid-transition) used to size the
+  // drawing buffer 0x240 and the projection aspect to 0, freezing that
+  // degenerate view in place: the next real size compare saw equal
+  // w/h against a same-sized collapse and never rebuilt.
+  const resizeBody = js.slice(js.indexOf("function resize()"), js.indexOf("function track("));
+  assert.match(resizeBody, /Math\.max\(1, /);
+  assert.match(resizeBody, /if \(w === S\.sizeW && h === S\.sizeH\) return;/);
+
+  // hp/max_hp is model-supplied JSON: NaN or a negative max turned the
+  // frac into NaN/Infinity, and RingGeometry(thetaLength=NaN) uploads
+  // NaN vertices into the float target for every later pass to read.
+  assert.doesNotMatch(js, /c\.max_hp \? Math\.max\(0, c\.hp \/ c\.max_hp\) : 0/);
+  assert.match(js, /Number\.isFinite\(frac\)/);
 });

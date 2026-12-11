@@ -107,56 +107,80 @@ function avatarGeometry(i) {
 export function mountArena3D(host) {
   if (S) return Promise.resolve();
   return loadThree().then(function () {
-    var w = host.clientWidth || 640;
-    var h = Math.max(240, Math.round(w * 0.45));
-    /* Low-power preference, no preserved drawing buffer: the stage redraws
-       every rAF while visible and nothing reads the buffer back, so both
-       defaults (desktop GPU, preserved buffer) only cost power and memory. */
-    var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "low-power", preserveDrawingBuffer: false });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(w, h);
-    renderer.domElement.style.width = "100%";
-    renderer.domElement.style.height = "auto";
-    renderer.domElement.style.borderRadius = "var(--radius)";
-    renderer.domElement.style.border = "1px solid var(--rule)";
-    host.appendChild(renderer.domElement);
-
-    var scene = new THREE.Scene();
-    var camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 100);
-
-    S = {
-      host, renderer, scene, camera,
-      avatars: [], effects: [], raf: null, clock: 0, last: 0,
-      orbit: { az: 0.9, el: 0.42, r: 9, drag: null, auto: true },
-      match: null, lastMoveKey: "", shattered: {}, disposables: [],
-      labelTex: new Map(), fxLights: [],
-      sizeW: w, sizeH: h, observer: null, onResize: null
-    };
-
-    /* The canvas element is CSS width:100%, so it already follows the host;
-       the backing store, the camera aspect and the projection were measured
-       once at mount and never after, which stretched the whole stage the
-       moment the window narrowed or the phone was turned sideways. Watch the
-       host and re-measure. */
-    if (typeof ResizeObserver === "function") {
-      S.observer = new ResizeObserver(function () { resize(); });
-      S.observer.observe(host);
-    } else if (window.addEventListener) {
-      S.onResize = function () { resize(); };
-      window.addEventListener("resize", S.onResize);
+    try {
+      return mountStage(host);
+    } catch (err) {
+      // No WebGL context (old browser, GPU blocklist): reject by name so
+      // ensure3d's catch falls back to the 2D stage, and leave no
+      // half-built scene state referencing a renderer that never existed.
+      S = null;
+      throw new Error("WebGL unavailable: " + (err && err.message ? err.message : String(err)));
     }
-
-    buildStage();
-    bindPointer();
-    applyTheme();
-    return S;
   });
+}
+
+function mountStage(host) {
+  var w = Math.max(1, host.clientWidth || 640);
+  var h = Math.max(240, Math.round(w * 0.45));
+  /* Low-power preference, no preserved drawing buffer: the stage redraws
+     every rAF while visible and nothing reads the buffer back, so both
+     defaults (desktop GPU, preserved buffer) only cost power and memory. */
+  var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "low-power", preserveDrawingBuffer: false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(w, h);
+  renderer.domElement.style.width = "100%";
+  renderer.domElement.style.height = "auto";
+  renderer.domElement.style.borderRadius = "var(--radius)";
+  renderer.domElement.style.border = "1px solid var(--rule)";
+  host.appendChild(renderer.domElement);
+
+  var scene = new THREE.Scene();
+  var camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 100);
+
+  S = {
+    host, renderer, scene, camera,
+    avatars: [], effects: [], raf: null, clock: 0, last: 0,
+    orbit: { az: 0.9, el: 0.42, r: 9, drag: null, auto: true },
+    match: null, lastMoveKey: "", shattered: {}, disposables: [],
+    labelTex: new Map(), fxLights: [],
+    sizeW: w, sizeH: h, observer: null, onResize: null, onContextLost: null
+  };
+
+  /* three only logs a lost context and keeps accepting render() calls,
+     so an unhandled loss left the tick loop presenting into a dead
+     context forever. A lost context is routine on the web (GPU reset,
+     too many live contexts); tear down to the host's 2D fallback
+     instead of a black stage that never recovers. */
+  S.onContextLost = function () { unmountArena3D(); };
+  renderer.domElement.addEventListener("webglcontextlost", S.onContextLost);
+
+  /* The canvas element is CSS width:100%, so it already follows the host;
+     the backing store, the camera aspect and the projection were measured
+     once at mount and never after, which stretched the whole stage the
+     moment the window narrowed or the phone was turned sideways. Watch the
+     host and re-measure. */
+  if (typeof ResizeObserver === "function") {
+    S.observer = new ResizeObserver(function () { resize(); });
+    S.observer.observe(host);
+  } else if (window.addEventListener) {
+    S.onResize = function () { resize(); };
+    window.addEventListener("resize", S.onResize);
+  }
+
+  buildStage();
+  bindPointer();
+  applyTheme();
+  return S;
 }
 
 /* Re-measure the host and re-derive everything that was sized from it. */
 function resize() {
   if (!S) return;
-  var w = S.host.clientWidth || 640;
+  /* A zero-width host (hidden mid-transition) must keep the old targets:
+     sizing the drawing buffer to 0 and the projection aspect to 0 froze
+     a degenerate view in place. */
+  if (!S.host.clientWidth) return;
+  var w = Math.max(1, S.host.clientWidth);
   var h = Math.max(240, Math.round(w * 0.45));
   if (w === S.sizeW && h === S.sizeH) return;
   S.sizeW = w; S.sizeH = h;
@@ -280,7 +304,10 @@ function buildAvatars(m) {
 }
 
 function hpGeometry(frac) {
-  return new THREE.RingGeometry(0.62, 0.78, 40, 1, Math.PI / 2, Math.max(0.02, frac) * Math.PI * 2);
+  /* frac is clamped here, at the geometry sink: a non-finite thetaLength
+     uploads NaN vertices every later frame reads. */
+  var f = Math.min(1, Math.max(0, Number.isFinite(frac) ? frac : 0));
+  return new THREE.RingGeometry(0.62, 0.78, 40, 1, Math.PI / 2, Math.max(0.02, f) * Math.PI * 2);
 }
 
 function hpColorOf(frac, p) {
@@ -455,7 +482,9 @@ export function updateArena3D(m) {
   (m.combatants || []).forEach(function (c, i) {
     var a = S.avatars[i];
     if (!a) return;
-    var frac = c.max_hp ? Math.max(0, c.hp / c.max_hp) : 0;
+    var frac = c.max_hp > 0 ? c.hp / c.max_hp : 0;
+    if (!Number.isFinite(frac)) frac = 0;
+    frac = Math.min(1, Math.max(0, frac));
     if (frac !== a.hpFrac) {
       a.hpFrac = frac;
       a.hp.geometry.dispose();
@@ -603,6 +632,10 @@ export function unmountArena3D() {
   stopLoop();
   if (S.observer) { S.observer.disconnect(); S.observer = null; }
   if (S.onResize) { window.removeEventListener("resize", S.onResize); S.onResize = null; }
+  if (S.onContextLost) {
+    S.renderer.domElement.removeEventListener("webglcontextlost", S.onContextLost);
+    S.onContextLost = null;
+  }
   // Dispose GPU resources, not just the DOM node: a toggled-off stage must
   // not keep buffers alive for a view nobody is looking at.
   S.disposables.forEach(function (d) { if (d && d.dispose) d.dispose(); });

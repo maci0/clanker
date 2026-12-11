@@ -161,4 +161,8 @@ test("the arena3d plugin's mount is idempotent, which is what lets ensure3d call
   const plugin = readFileSync(join(dir, "..", "..", "plugins", "arena3d", "app.js"), "utf8");
   assert.match(plugin, /export function mountArena3D\(host\) \{\s*if \(S\) (?:\{ )?return Promise\.resolve\(\);/);
   assert.match(plugin, /export function unmountArena3D\(\)[\s\S]*?\n  S = null;\n\}/);
-});
+  // A WebGL context that cannot be created must surface as a named
+  // failure (ensure3d's catch falls back to 2D), not a half-built scene.
+  assert.match(plugin, /catch \(err\) \{[\s\S]*?WebGL/);
+  assert.match(plugin, /S = null;/);
+}); // idempotence pins above
