@@ -20,8 +20,6 @@
     "--on-accent": "#eff1f5",
     "--ok": "#29661b",
     "--ok-fill": "#29661b",
-    "--violet": "var(--accent)",
-    "--violet-text": "var(--accent-text)",
     "--danger": "#b30d31",
     "--on-danger": "#eff1f5",
     "--scrim": "rgba(76, 79, 105, 0.45)",

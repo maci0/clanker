@@ -152,7 +152,7 @@ export function applyTheme(theme, opts) {
    same base class list, its own direction, and the swatch's size. */
 var THEME_OPTION_CLASS = PICKER_OPTION_BASE + " flex-row items-center gap-1";
 
-var THEME_SWATCH_CLASS = "h-2.5 w-2.5 flex-none rounded-full border border-rule bg-transparent";
+var THEME_SWATCH_CLASS = "h-2.5 w-2.5 flex-none rounded-plate-sm border border-rule bg-transparent";
 
 function ensurePicker() {
   if (_picker) { return; }

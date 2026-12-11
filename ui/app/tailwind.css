@@ -1792,10 +1792,6 @@
 .opacity-95 {
   opacity: 95%;
 }
-.shadow {
-  --tw-shadow: 0 1px 3px 0 var(--tw-shadow-color, rgb(0 0 0 / 0.1)), 0 1px 2px -1px var(--tw-shadow-color, rgb(0 0 0 / 0.1));
-  box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
-}
 .shadow-\[var\(--bevel-raised\)\] {
   --tw-shadow: var(--bevel-raised);
   box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
@@ -4548,8 +4544,6 @@
   --on-accent: #ffffff;
   --ok: #107c10;
   --ok-fill: #107c10;
-  --violet: var(--accent);
-  --violet-text: var(--accent-text);
   --danger: #a4262c;
   --on-danger: #ffffff;
   --scrim: rgba(36, 36, 36, 0.32);
@@ -4682,8 +4676,6 @@
     --on-accent: #1f1f1f;
     --ok: #a0d8a7;
     --ok-fill: #a0d8a7;
-    --violet: var(--accent);
-    --violet-text: var(--accent-text);
     --danger: #e58079;
     --on-danger: #171916;
     --scrim: rgba(0, 0, 0, 0.56);

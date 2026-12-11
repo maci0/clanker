@@ -729,7 +729,7 @@ var POPUP_CLASS = "absolute z-[999] min-w-40 rounded-plate-lg border border-rule
 var POPUP_ANCHORED_CLASS = POPUP_CLASS + " left-0 top-full mt-1";
 var POPUP_TITLE_CLASS = "mb-1 border-b border-rule px-2 pb-2 pt-1 text-sm font-semibold text-fg-muted data-[plain=true]:border-b-0";
 var POPUP_ITEM_CLASS = "flex w-full cursor-pointer items-center gap-2 rounded-plate-lg border-0 bg-transparent px-2 py-2 text-left text-sm text-fg hover:bg-surface-hover data-[current=true]:bg-accent-dim data-[current=true]:font-bold data-[muted=true]:text-fg-muted";
-var POPUP_AVATAR_CLASS = "flex h-6 w-6 flex-none items-center justify-center rounded-full bg-accent text-2xs font-bold text-on-accent";
+var POPUP_AVATAR_CLASS = "flex h-6 w-6 flex-none items-center justify-center rounded-plate-sm bg-accent text-2xs font-bold text-on-accent";
 var BOARD_REL_CLASS = "relative";
 var LABELS_ROW_CLASS = "mb-3 flex flex-wrap gap-1";
 var LABEL_ADD_BTN_CLASS = "cursor-pointer rounded-capsule border border-dashed border-rule bg-transparent px-2 py-0.5 text-xs text-fg-muted";
@@ -742,7 +742,7 @@ var DETAIL_META_VALUE_CLASS = "inline-flex items-center gap-1 rounded-plate-lg b
 var DETAIL_DESC_AREA_CLASS = "max-h-[300px] min-h-20 w-full resize-y rounded-plate-lg border border-rule bg-surface px-3 py-3 font-sans text-sm leading-normal transition-colors focus-visible:border-accent focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-1 focus-visible:shadow-[var(--ring)]";
 var ACTIVITY_CLASS = "flex flex-col gap-0";
 var ACTIVITY_ITEM_CLASS = "flex gap-3 border-b border-rule py-2 last:border-b-0";
-var ACTIVITY_AVATAR_CLASS = "mr-0 mt-px flex h-8 w-8 flex-none select-none items-center justify-center rounded-full text-xs font-bold tracking-wide";
+var ACTIVITY_AVATAR_CLASS = "mr-0 mt-px flex h-8 w-8 flex-none select-none items-center justify-center rounded-plate-sm text-xs font-bold tracking-wide";
 var ACTIVITY_CONTENT_CLASS = "min-w-0 flex-1";
 var ACTIVITY_WHO_CLASS = "mr-2 text-sm font-semibold text-fg";
 var ACTIVITY_WHEN_CLASS = "text-sm tabular-nums text-fg-muted";
@@ -957,7 +957,7 @@ function cardNode(c) {
     // the actuator lights up, so the closed card shows the live run state.
     var sw = document.createElement("span");
     sw.className = CARD_BADGE_CLASS;
-    sw.appendChild(icon("rocket", 14));
+    sw.appendChild(icon("actuator", 14));
     sw.title = "Goal: Start work (opens a run)";
     if (_goals.isGoalRunning(c.goal)) {
       sw.dataset.goalRun = "true";
@@ -1948,7 +1948,7 @@ function showCardDetail(id) {
   var asGoal = document.createElement("button");
   asGoal.type = "button";
   asGoal.className = "secondary";
-  asGoal.appendChild(icon(c.goal ? "rocket" : "goal", 14));
+  asGoal.appendChild(icon(c.goal ? "actuator" : "goal", 14));
   asGoal.appendChild(document.createTextNode(c.goal ? " Start work" : " Convert to goal"));
   asGoal.title = c.goal
     ? "Start a run for this goal. The card moves to Doing, then Review when the run finishes."

@@ -53,11 +53,10 @@
   --on-accent: #ffffff;
   --ok: #107c10;
   --ok-fill: #107c10;
-  /* Goals and jumps are operator action: same blue as the actuators. Every
-     theme/ file carries its own blue reading of that role, so this is the day
-     face's value and not the value a theme may borrow. */
-  --violet: var(--accent);
-  --violet-text: var(--accent-text);
+  /* Goals and jumps are operator action and ride --accent directly. There is
+     no --violet alias: the name survived as a stock palette colour a pasted
+     snippet could ask for, and a role named for a hue nobody chose is how
+     the cabinet grew a second blue in every theme but two. */
   --danger: #a4262c;
   --on-danger: #ffffff;
   --scrim: rgba(36, 36, 36, 0.32);
@@ -289,8 +288,6 @@
     --on-accent: #1f1f1f;
     --ok: #a0d8a7;      /* RAL 6002 leaf green, tinted */
     --ok-fill: #a0d8a7;
-    --violet: var(--accent);
-    --violet-text: var(--accent-text);
     --danger: #e58079;  /* RAL 3001 signal red, tinted */
     --on-danger: #171916;
     --scrim: rgba(0, 0, 0, 0.56);
@@ -1792,8 +1789,6 @@
   --color-on-accent: var(--on-accent);
   --color-ok: var(--ok);
   --color-ok-fill: var(--ok-fill);
-  --color-violet: var(--violet);
-  --color-violet-text: var(--violet-text);
   --color-danger: var(--danger);
   --color-on-danger: var(--on-danger);
   --color-warn: var(--warn);
@@ -1983,6 +1978,17 @@
     50% { opacity: 1; }
   }
 
+  /* Shadows, closed like the radius scale. The cabinet rungs below are the
+     whole namespace: a pasted shadow-sm or shadow-lg now resolves to the
+     machined rung of that size instead of Tailwind's stock smudge. */
+  --shadow-*: initial;
+  --shadow-none: 0 0 #0000;
+  --shadow-sm: var(--lift-low);
+  --shadow-md: var(--lift);
+  --shadow-lg: var(--lift-high);
+  --shadow-xl: var(--lift-high);
+  --shadow-2xl: var(--lift-high);
+  --shadow-inner: var(--bevel-inset);
   --shadow-low: var(--lift-low);
   --shadow-lift: var(--lift);
   --shadow-high: var(--lift-high);

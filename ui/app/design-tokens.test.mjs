@@ -659,27 +659,27 @@ test("every theme declares all three elevation rungs", () => {
   }
 });
 
-// Violet is the axis that kept its name while losing its meaning. app.css
-// re-points --violet at --accent twice (the day root and the night block):
-// goals and jumps are operator action, and "a cabinet whose whole argument is
-// that one blue means one thing cannot carry two blues". The themes shipped the
-// palette's own pink/magenta as violet -- frappe's #f4b8e4, tokyonight's
-// #bb9af7 -- so a goal chip and a button were two different colours on one
-// screen, and a mauve --accent meant the aliases below could not have fixed
-// it: the interactive role itself needed re-deriving, which the next test
-// pins. Both halves are the same rule, so the theme rides the token rather
-// than forking it.
-test("violet is the interactive accent in every theme", () => {
-  const appCss = readFileSync(join(here, "tailwind.src.css"), "utf8");
-  assert.match(
-    appCss,
-    /\n\s*--violet\s*:\s*var\(--accent\)\s*;/,
-    "app.css must re-point --violet at --accent (goals are operator action)",
-  );
+// Violet was the axis that kept its name while losing its meaning. The alias
+// re-pointed --violet at --accent because goals and jumps are operator
+// action, and "a cabinet whose whole argument is that one blue means one
+// thing cannot carry two blues". But an alias named for a stock palette
+// colour is still the palette asking to be used: --color-violet emitted
+// text-violet / bg-violet utilities no view wrote, a standing invitation to
+// spend the AI-startup purple on one screen. The role reads --accent
+// directly now, and the name is gone from sheet, theme keys and utilities
+// alike; the next test pins the interactive role itself.
+test("there is no violet alias token or utility", () => {
+  assert.doesNotMatch(readFileSync(join(here, "tailwind.src.css"), "utf8"), /\n\s*--violet(?:-text)?\s*:/u, "the sheet must not declare a --violet alias");
+  assert.doesNotMatch(readFileSync(join(here, "tailwind.src.css"), "utf8"), /--color-violet/u, "the sheet must not emit a violet utility");
   for (const [file, tokens] of themeTokens()) {
-    assert.equal(tokens["--violet"], "var(--accent)", `themes/${file} --violet must ride --accent`);
-    assert.equal(tokens["--violet-text"], "var(--accent-text)", `themes/${file} --violet-text must ride --accent-text`);
+    assert.equal(tokens["--violet"], undefined, `themes/${file} must not carry a --violet alias`);
+    assert.equal(tokens["--violet-text"], undefined, `themes/${file} must not carry a --violet-text alias`);
   }
+});
+
+test("the start actuator is drawn under its cabinet name, not a rocket", () => {
+  assert.doesNotMatch(readFileSync(join(here, "core", "icons.js"), "utf8"), /\n\s*rocket\s*:/u, "ICON_PATHS must not name an icon rocket");
+  assert.match(readFileSync(join(here, "core", "icons.js"), "utf8"), /\n\s*actuator\s*:\s*\[/u, "ICON_PATHS.actuator is the start actuator the board draws");
 });
 
 // The accent is the one role no theme may colour for its own sake. The chat
