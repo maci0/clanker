@@ -14,6 +14,7 @@ const log = @import("../util/log.zig");
 const redact = @import("../util/redact.zig");
 const atomic_write = @import("../util/atomic_write.zig");
 const file_lock = @import("../util/file_lock.zig");
+const ensure_dir = @import("../util/ensure_dir.zig");
 pub const Options = struct { targets: []const []const u8 = &.{}, harness_argv: []const []const u8 = &.{}, metric_name: []const u8 = "score", metric_pattern: []const u8 = "", direction: []const u8 = "min", iters: u32 = 3, dry_run: bool = false, research_dir: []const u8 = "state/autoresearch", budget_seconds: u32 = 300 };
 
 /// The per-experiment wall budget in milliseconds, the unit the harness
@@ -55,7 +56,14 @@ pub const Loop = struct {
         }
         const gpa = self.ctx.gpa;
         const io = self.ctx.io;
-        std.Io.Dir.cwd().createDirPath(io, opts.research_dir) catch {};
+        // `ensureDir`, not a swallowed `createDirPath`: a symlinked `state/`
+        // (isolated run) reads NotDir to the plain call, and the lock below
+        // then fails with a misleading name. A real failure refuses the run
+        // here, naming the directory, rather than downstream.
+        ensure_dir.ensureDir(std.Io.Dir.cwd(), io, opts.research_dir) catch |err| {
+            log.log(.error_, "autoresearch: could not create research directory '{s}': {s}", .{ opts.research_dir, @errorName(err) });
+            return err;
+        };
         const lock_path = try std.fmt.allocPrint(gpa, "{s}/run.lock", .{opts.research_dir});
         defer gpa.free(lock_path);
         const run_lock = file_lock.createFileRetry(io, std.Io.Dir.cwd(), lock_path, .{

@@ -2,6 +2,43 @@
 
 Append dated changes with their request, evidence, and verification.
 
+## 2026-12-11: error-handling hardening (silent discards, gate timeouts)
+
+- `src/toolhost/usage.zig`: pre-existing compile break (`keyIterator` removed
+  in Zig 0.16's `ArrayHashMap`); switched to `iterator()`/`key_ptr`, and
+  dropped `try` on the infallible `record` wrapper in the sort test. The host
+  and both test files could not compile before this.
+- `src/sandbox/host.zig`: `ck_fs_write`/`ck_fs_write_if`/`ck_fs_copy` parent-dir
+  creation swallowed `createDirPath` errors (`catch {}`) — now `ensureDir`
+  (symlinked `state/` included) with the cause logged and `Err.invalid`/
+  `Err.too_large` returned. `ck_exec` main path had no timeout while its
+  stdin sibling had 60s — same 60s ceiling via `process.run`'s deadline,
+  `error.Timeout` returns the conventional 124 with a note instead of hanging
+  a tool worker forever. `childSandbox`'s network-host merge dropped the
+  merged grant silently on OOM — now falls back to the descriptor list with a
+  warn naming the tool.
+- `src/gate/checks.zig` + `src/toolhost/builder.zig`: every gate child
+  (`zig build`/`test`/`tools`/`fmt`) ran with no timeout, so a wedged
+  compiler pinned the improve engine for the life of the process. Both now
+  carry a 15-minute deadline; `error.Timeout` surfaces as a failed gate
+  naming the label (`process.run` kills the child). `builder.runZig`'s
+  failure log raised from debug to warn with the exit term.
+- `src/autoresearch/loop.zig`, `src/improve/worktree.zig`: research-dir and
+  `.clanker-worktrees`/`state/history` creation used swallowed plain
+  `createDirPath` (fails on symlinked `state/`); now `ensureDir` with the
+  cause logged and surfaced (`error.WorktreeCreateFailed` for the worktrees
+  dir, which `git worktree add` would otherwise fail on downstream).
+- `src/improve/engine.zig`: gate needle/shape tables updated to the timed
+  `runZigArgs(..., gate_timeout_ms)` call text (fixtures included); the
+  `lintGate` entry now allows its honest `zig_count == 0` no-work return,
+  which the live-shape test had been failing on HEAD — verified by stashing
+  this pass's diff and re-running `live checks.zig`, which failed identically.
+- Tests: `runZigArgs kills a child that overruns its deadline` (200ms vs 5s
+  sleep, label + budget in detail), `fsWriteIfImpl refuses when a parent
+  component is a plain file`. Verified: filtered runs for `runZigArgs kills`,
+  `fsWrite`, `Usage`, `gate`, `live checks.zig`, `every gate` green;
+  `zig build quick-check` green.
+
 ## 2026-12-11: ck_tool callee sandbox enrichment parity
 
 `childSandbox` (`src/sandbox/host.zig`) copied the caller's sandbox and

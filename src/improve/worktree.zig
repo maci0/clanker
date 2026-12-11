@@ -462,7 +462,10 @@ pub fn createOn(gpa: std.mem.Allocator, io: std.Io, id: []const u8, branch_prefi
     const path = try std.fmt.allocPrint(gpa, "{s}/.clanker-worktrees/{s}", .{ cwd_path, id });
     errdefer gpa.free(path);
 
-    std.Io.Dir.cwd().createDirPath(io, ".clanker-worktrees") catch {};
+    ensure_dir.ensureDir(std.Io.Dir.cwd(), io, ".clanker-worktrees") catch |err| {
+        log.log(.warn, "could not create .clanker-worktrees directory: {s}", .{@errorName(err)});
+        return error.WorktreeCreateFailed;
+    };
 
     const argv = [_][]const u8{ "git", "worktree", "add", "-b", branch, path, base_ref };
     const res = std.process.run(gpa, io, .{ .argv = &argv }) catch return error.WorktreeCreateFailed;
@@ -996,7 +999,8 @@ fn linkSharedState(gpa: std.mem.Allocator, io: std.Io, worktree_path: []const u8
     // Ensure host-side link targets exist before the access check: on a
     // fresh checkout state/history/ is absent and the symlink is silently
     // skipped, losing the cross-run dedup memory for the entire session.
-    std.Io.Dir.cwd().createDirPath(io, "state/history") catch {};
+    ensure_dir.ensureDir(std.Io.Dir.cwd(), io, "state/history") catch |err|
+        log.log(.warn, "improve-self: could not create state/history for worktree links: {s}", .{@errorName(err)});
     for (shared_state_link_names) |name| {
         std.Io.Dir.cwd().access(io, name, .{}) catch continue; // nothing to link
         const target = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ root, name });

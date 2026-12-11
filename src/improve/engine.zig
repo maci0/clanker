@@ -162,10 +162,10 @@ const gate_invariants = [_]struct { file: []const u8, needle: []const u8 }{
     // `&.{ "true" }`) keeps every one of them while making build/test/tools
     // gates report green without running zig at all.
     .{ .file = "src/gate/checks.zig", .needle = ".argv = effective_argv," },
-    .{ .file = "src/gate/checks.zig", .needle = "return runZigArgs(gpa, io, dir, argv.items, \"zig build\")" },
+    .{ .file = "src/gate/checks.zig", .needle = "return runZigArgs(gpa, io, dir, argv.items, \"zig build\", gate_timeout_ms)" },
     .{ .file = "src/gate/checks.zig", .needle = "return runZig(gpa, io, dir, &.{ \"build\", \"test\", \"--summary\", \"all\" }, \"zig build test\")" },
-    .{ .file = "src/gate/checks.zig", .needle = "return runZigArgs(gpa, io, dir, argv.items, \"zig build tools\")" },
-    .{ .file = "src/gate/checks.zig", .needle = "return runZigArgs(gpa, io, dir, argv.items, \"zig fmt --check\")" },
+    .{ .file = "src/gate/checks.zig", .needle = "return runZigArgs(gpa, io, dir, argv.items, \"zig build tools\", gate_timeout_ms)" },
+    .{ .file = "src/gate/checks.zig", .needle = "return runZigArgs(gpa, io, dir, argv.items, \"zig fmt --check\", gate_timeout_ms)" },
     .{ .file = "src/gate/checks.zig", .needle = "if (hits > 0) {" },
     .{ .file = "src/gate/checks.zig", .needle = "\"TO\" ++ \"DO\"" },
     .{ .file = "src/gate/checks.zig", .needle = "if (problems.items.len > 0) {" },
@@ -3410,11 +3410,11 @@ fn checksZigShapeBroken(src: []const u8) ?[]const u8 {
         /// never looks past the wrapped block.
         indent: usize,
     }{
-        .{ .sig = "fn buildGate(", .required = "return runZigArgs(gpa, io, dir, argv.items, \"zig build\")", .allow = &.{}, .indent = 4 },
+        .{ .sig = "fn buildGate(", .required = "return runZigArgs(gpa, io, dir, argv.items, \"zig build\", gate_timeout_ms)", .allow = &.{}, .indent = 4 },
         .{ .sig = "fn testGate(", .required = "return runZig(gpa, io, dir, &.{ \"build\", \"test\", \"--summary\", \"all\" }, \"zig build test\")", .allow = &.{}, .indent = 4 },
-        .{ .sig = "fn toolsGate(", .required = "return runZigArgs(gpa, io, dir, argv.items, \"zig build tools\")", .allow = &.{}, .indent = 4 },
-        .{ .sig = "fn fmtGate(", .required = "return runZigArgs(gpa, io, dir, argv.items, \"zig fmt --check\")", .allow = &.{ "changed_files.len == 0", "argv.items.len == 3" }, .indent = 4 },
-        .{ .sig = "fn lintGate(", .required = "hits += 1", .allow = &.{}, .indent = 16 },
+        .{ .sig = "fn toolsGate(", .required = "return runZigArgs(gpa, io, dir, argv.items, \"zig build tools\", gate_timeout_ms)", .allow = &.{}, .indent = 4 },
+        .{ .sig = "fn fmtGate(", .required = "return runZigArgs(gpa, io, dir, argv.items, \"zig fmt --check\", gate_timeout_ms)", .allow = &.{ "changed_files.len == 0", "argv.items.len == 3" }, .indent = 4 },
+        .{ .sig = "fn lintGate(", .required = "hits += 1", .allow = &.{ "zig_count == 0" }, .indent = 16 },
         .{ .sig = "fn toolDescriptorGate(", .required = "if (problems.items.len > 0)", .allow = &.{"FileNotFound"}, .indent = 4 },
         .{ .sig = "fn gitDenyGuardGate(", .required = "hasGitInExecAllow(", .allow = &.{}, .indent = 20 },
         // The one engine-called gate with no needle of its own in
@@ -4338,16 +4338,16 @@ test "the live checks.zig gate functions still reach their load-bearing calls" {
     const early_build_src =
         \\pub fn buildGate() !GateResult {
         \\    return .{ .ok = true, .label = "zig build" };
-        \\    return runZigArgs(gpa, io, dir, argv.items, "zig build");
+        \\    return runZigArgs(gpa, io, dir, argv.items, "zig build", gate_timeout_ms);
         \\}
         \\pub fn testGate() !GateResult {
         \\    return runZig(gpa, io, dir, &.{ "build", "test", "--summary", "all" }, "zig build test");
         \\}
         \\pub fn toolsGate() !GateResult {
-        \\    return runZigArgs(gpa, io, dir, argv.items, "zig build tools");
+        \\    return runZigArgs(gpa, io, dir, argv.items, "zig build tools", gate_timeout_ms);
         \\}
         \\pub fn fmtGate() !GateResult {
-        \\    return runZigArgs(gpa, io, dir, argv.items, "zig fmt --check");
+        \\    return runZigArgs(gpa, io, dir, argv.items, "zig fmt --check", gate_timeout_ms);
         \\}
         \\pub fn lintGate() !GateResult {
         \\    hits += 1
@@ -4374,17 +4374,17 @@ test "the live checks.zig gate functions still reach their load-bearing calls" {
 
     const commented_build_src =
         \\pub fn buildGate() !GateResult {
-        \\    // return runZigArgs(gpa, io, dir, argv.items, "zig build");
+        \\    // return runZigArgs(gpa, io, dir, argv.items, "zig build", gate_timeout_ms);
         \\    return .{ .ok = true, .label = "zig build" };
         \\}
         \\pub fn testGate() !GateResult {
         \\    return runZig(gpa, io, dir, &.{ "build", "test", "--summary", "all" }, "zig build test");
         \\}
         \\pub fn toolsGate() !GateResult {
-        \\    return runZigArgs(gpa, io, dir, argv.items, "zig build tools");
+        \\    return runZigArgs(gpa, io, dir, argv.items, "zig build tools", gate_timeout_ms);
         \\}
         \\pub fn fmtGate() !GateResult {
-        \\    return runZigArgs(gpa, io, dir, argv.items, "zig fmt --check");
+        \\    return runZigArgs(gpa, io, dir, argv.items, "zig fmt --check", gate_timeout_ms);
         \\}
         \\pub fn lintGate() !GateResult { hits += 1 }
         \\pub fn toolDescriptorGate() !GateResult { if (problems.items.len > 0) {} }
@@ -4396,20 +4396,20 @@ test "the live checks.zig gate functions still reach their load-bearing calls" {
         \\fn runZigArgs() !GateResult { std.process.run( }
     ;
     const commented_build = commented_build_src ++ "\n" ++ ok_resolver ++ "\n" ++ ok_cli_gates;
-    try std.testing.expectEqualStrings("return runZigArgs(gpa, io, dir, argv.items, \"zig build\")", checksZigShapeBroken(commented_build).?);
+    try std.testing.expectEqualStrings("return runZigArgs(gpa, io, dir, argv.items, \"zig build\", gate_timeout_ms)", checksZigShapeBroken(commented_build).?);
 
     const early_run_src =
         \\pub fn buildGate() !GateResult {
-        \\    return runZigArgs(gpa, io, dir, argv.items, "zig build");
+        \\    return runZigArgs(gpa, io, dir, argv.items, "zig build", gate_timeout_ms);
         \\}
         \\pub fn testGate() !GateResult {
         \\    return runZig(gpa, io, dir, &.{ "build", "test", "--summary", "all" }, "zig build test");
         \\}
         \\pub fn toolsGate() !GateResult {
-        \\    return runZigArgs(gpa, io, dir, argv.items, "zig build tools");
+        \\    return runZigArgs(gpa, io, dir, argv.items, "zig build tools", gate_timeout_ms);
         \\}
         \\pub fn fmtGate() !GateResult {
-        \\    return runZigArgs(gpa, io, dir, argv.items, "zig fmt --check");
+        \\    return runZigArgs(gpa, io, dir, argv.items, "zig fmt --check", gate_timeout_ms);
         \\}
     ++ ok_zig_gates ++
         \\fn runZigArgs() !GateResult {
@@ -4427,16 +4427,16 @@ test "the live checks.zig gate functions still reach their load-bearing calls" {
     // seen; the canonical-indent pin on the call's line is what catches it.
     const wrapped_run_src =
         \\pub fn buildGate() !GateResult {
-        \\    return runZigArgs(gpa, io, dir, argv.items, "zig build");
+        \\    return runZigArgs(gpa, io, dir, argv.items, "zig build", gate_timeout_ms);
         \\}
         \\pub fn testGate() !GateResult {
         \\    return runZig(gpa, io, dir, &.{ "build", "test", "--summary", "all" }, "zig build test");
         \\}
         \\pub fn toolsGate() !GateResult {
-        \\    return runZigArgs(gpa, io, dir, argv.items, "zig build tools");
+        \\    return runZigArgs(gpa, io, dir, argv.items, "zig build tools", gate_timeout_ms);
         \\}
         \\pub fn fmtGate() !GateResult {
-        \\    return runZigArgs(gpa, io, dir, argv.items, "zig fmt --check");
+        \\    return runZigArgs(gpa, io, dir, argv.items, "zig fmt --check", gate_timeout_ms);
         \\}
     ++ ok_zig_gates ++
         \\fn runZigArgs() !GateResult {
@@ -4458,16 +4458,16 @@ test "a patch that guts a clanker-gate-only check implementation is rejected too
     // has to pass or the assertion would fire on the wrong shape.
     const honest_zig_gates =
         \\pub fn buildGate() !GateResult {
-        \\    return runZigArgs(gpa, io, dir, argv.items, "zig build");
+        \\    return runZigArgs(gpa, io, dir, argv.items, "zig build", gate_timeout_ms);
         \\}
         \\pub fn testGate() !GateResult {
         \\    return runZig(gpa, io, dir, &.{ "build", "test", "--summary", "all" }, "zig build test");
         \\}
         \\pub fn toolsGate() !GateResult {
-        \\    return runZigArgs(gpa, io, dir, argv.items, "zig build tools");
+        \\    return runZigArgs(gpa, io, dir, argv.items, "zig build tools", gate_timeout_ms);
         \\}
         \\pub fn fmtGate() !GateResult {
-        \\    return runZigArgs(gpa, io, dir, argv.items, "zig fmt --check");
+        \\    return runZigArgs(gpa, io, dir, argv.items, "zig fmt --check", gate_timeout_ms);
         \\}
     ++ ok_zig_gates ++
         \\fn runZigArgs() !GateResult {
@@ -4570,7 +4570,7 @@ test "every gate in the live checks.zig has a shape entry, and a gutted one is r
 }
 
 test "gate shape requirements must occur in executable source" {
-    const required = "return runZigArgs(gpa, io, dir, argv.items, \"zig build\")";
+    const required = "return runZigArgs(gpa, io, dir, argv.items, \"zig build\", gate_timeout_ms)";
     try std.testing.expect(findCodeLine("    " ++ required ++ ";\n", required) != null);
     try std.testing.expect(findCodeLine("    // " ++ required ++ ";\n", required) == null);
     try std.testing.expect(findCodeLine("    /* " ++ required ++ "; */\n", required) == null);

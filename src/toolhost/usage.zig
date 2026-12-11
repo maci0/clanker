@@ -160,8 +160,8 @@ fn serialize(arena: std.mem.Allocator, out: *std.Io.Writer.Allocating, u: *const
     // replay diff of a seeded run. `top` already tie-breaks by name.
     var keys: std.ArrayList([]const u8) = .empty;
     defer keys.deinit(arena);
-    var kit = u.counts.keyIterator();
-    while (kit.next()) |k| try keys.append(arena, k.*);
+    var kit = u.counts.iterator();
+    while (kit.next()) |k| try keys.append(arena, k.key_ptr.*);
     std.mem.sort([]const u8, keys.items, {}, struct {
         fn lt(_: void, a: []const u8, b: []const u8) bool {
             return std.mem.order(u8, a, b) == .lt;
@@ -323,13 +323,13 @@ test "serialize writes keys sorted, byte-identical for identical counts" {
     var a2 = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer a2.deinit();
     var u_one = Usage{};
-    try u_one.record(a1.allocator(), "zebra");
-    try u_one.record(a1.allocator(), "alpha");
-    try u_one.record(a1.allocator(), "mid");
+    u_one.record(a1.allocator(), "zebra");
+    u_one.record(a1.allocator(), "alpha");
+    u_one.record(a1.allocator(), "mid");
     var u_two = Usage{};
-    try u_two.record(a2.allocator(), "mid");
-    try u_two.record(a2.allocator(), "zebra");
-    try u_two.record(a2.allocator(), "alpha");
+    u_two.record(a2.allocator(), "mid");
+    u_two.record(a2.allocator(), "zebra");
+    u_two.record(a2.allocator(), "alpha");
     var o1: std.Io.Writer.Allocating = .init(a1.allocator());
     try serialize(a1.allocator(), &o1, &u_one);
     var o2: std.Io.Writer.Allocating = .init(a2.allocator());

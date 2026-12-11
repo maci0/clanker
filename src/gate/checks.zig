@@ -23,6 +23,15 @@ const skills_logic = @import("skills_logic");
 /// checkout instead of making a healthy gate fail with `StreamTooLong`.
 const max_captured_gate_output = 16 << 20;
 
+/// Ceiling on one gate child. A compiler wedged on a lock or a test binary
+/// parked forever otherwise holds the improve engine (and `clanker gate`)
+/// for the life of the process: `std.process.run` had no timeout, so the
+/// only signal was a run that never finished. 15 minutes is comfortably
+/// over a cold full-suite build and still bounds a hang; `error.Timeout`
+/// from the deadline surfaces as a failed gate naming the label, not a
+/// hang. The kill on timeout is `process.run`'s own `defer child.kill`.
+pub const gate_timeout_ms: u32 = 15 * 60 * 1000;
+
 pub const GateResult = struct {
     ok: bool,
     label: []const u8,
@@ -45,7 +54,7 @@ pub fn buildGate(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, build_args
     try argv.append(gpa, "--summary");
     try argv.append(gpa, "all");
     for (build_args) |a| try argv.append(gpa, a);
-    return runZigArgs(gpa, io, dir, argv.items, "zig build");
+    return runZigArgs(gpa, io, dir, argv.items, "zig build", gate_timeout_ms);
 }
 
 /// Runs `zig build test` in `dir`. Deliberately no cache-dir override (unlike
@@ -65,7 +74,7 @@ pub fn toolsGate(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, extra_args
     defer argv.deinit(gpa);
     try argv.appendSlice(gpa, &.{ "zig", "build", "tools", "--summary", "all" });
     for (extra_args) |a| try argv.append(gpa, a);
-    return runZigArgs(gpa, io, dir, argv.items, "zig build tools");
+    return runZigArgs(gpa, io, dir, argv.items, "zig build tools", gate_timeout_ms);
 }
 
 /// Runs `zig fmt --check` on exactly the files changed by a proposal, so
@@ -85,7 +94,7 @@ pub fn fmtGate(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, changed_file
         if (std.mem.endsWith(u8, f, ".zig")) try argv.append(gpa, f);
     }
     if (argv.items.len == 3) return .{ .ok = true, .label = "zig fmt --check", .detail = "no .zig files among the changed files" };
-    return runZigArgs(gpa, io, dir, argv.items, "zig fmt --check");
+    return runZigArgs(gpa, io, dir, argv.items, "zig fmt --check", gate_timeout_ms);
 }
 
 /// Runs `zig fmt` (in place) on the changed .zig files in `dir`, so promoted
@@ -103,7 +112,7 @@ pub fn formatFiles(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, changed_
         }
     }
     if (!any) return .{ .ok = true, .label = "zig fmt" };
-    return runZigArgs(gpa, io, dir, argv.items, "zig fmt");
+    return runZigArgs(gpa, io, dir, argv.items, "zig fmt", gate_timeout_ms);
 }
 
 /// Reads a whole file for a whole-file scan. `readFileAlloc`'s
@@ -816,10 +825,10 @@ fn runZig(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, args: []const []c
     defer if (zig_bin) |p| gpa.free(p);
     try argv.append(gpa, zig_bin orelse "zig");
     for (args) |a| try argv.append(gpa, a);
-    return runZigArgs(gpa, io, dir, argv.items, label);
+    return runZigArgs(gpa, io, dir, argv.items, label, gate_timeout_ms);
 }
 
-fn runZigArgs(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, argv: []const []const u8, label: []const u8) !GateResult {
+fn runZigArgs(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, argv: []const []const u8, label: []const u8, timeout_ms: u32) !GateResult {
     var owned_argv: ?[]const []const u8 = null;
     var owned_zig: ?[]u8 = null;
     defer if (owned_zig) |p| gpa.free(p);
@@ -838,12 +847,24 @@ fn runZigArgs(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, argv: []const
             }
         }
     }
-    const result = try std.process.run(gpa, io, .{
+    const result = std.process.run(gpa, io, .{
         .argv = effective_argv,
         .cwd = .{ .dir = dir },
         .stdout_limit = .limited(max_captured_gate_output),
         .stderr_limit = .limited(max_captured_gate_output),
-    });
+        .timeout = .{ .deadline = .fromNow(io, .{
+            .clock = .awake,
+            .raw = .{ .nanoseconds = @as(i96, timeout_ms) * std.time.ns_per_ms },
+        }) },
+    }) catch |err| switch (err) {
+        error.Timeout => {
+            // `detail` aliases `stderr` (runZigArgs' convention above), so
+            // `deinit` frees it exactly once; stdout stays empty.
+            const detail = try std.fmt.allocPrint(gpa, "{s} did not finish within {d}ms (killed)", .{ label, timeout_ms });
+            return .{ .ok = false, .label = label, .detail = detail, .stdout = &.{}, .stderr = detail };
+        },
+        else => return err,
+    };
     const ok = switch (result.term) {
         .exited => |c| c == 0,
         else => false,
@@ -851,6 +872,27 @@ fn runZigArgs(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, argv: []const
     // Ownership: stdout/stderr move into the GateResult; detail aliases stderr.
     const detail: []const u8 = if (ok) "" else if (result.stderr.len > 0) result.stderr else result.stdout;
     return .{ .ok = ok, .label = label, .detail = detail, .stdout = result.stdout, .stderr = result.stderr };
+}
+
+test "runZigArgs kills a child that overruns its deadline and names the label" {
+    const gpa = std.testing.allocator;
+    var threaded = std.Io.Threaded.init(gpa, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    // 200ms deadline against a 5-second sleep: without the timeout this
+    // test would sit for the child's whole life (and a wedged gate for the
+    // life of the process). The kill must surface as a failed gate whose
+    // detail names the label and the budget, not as a hang.
+    var result = try runZigArgs(gpa, io, tmp.dir, &.{ "sleep", "5" }, "slow-gate", 200);
+    defer result.deinit(gpa);
+    try std.testing.expect(!result.ok);
+    try std.testing.expectEqualStrings("slow-gate", result.label);
+    try std.testing.expect(std.mem.indexOf(u8, result.detail, "slow-gate") != null);
+    try std.testing.expect(std.mem.indexOf(u8, result.detail, "200ms") != null);
 }
 
 test "gitDenyGuardGate rejects changes to the git tool manifest" {

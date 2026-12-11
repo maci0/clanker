@@ -4,6 +4,11 @@
 const std = @import("std");
 const log = @import("../util/log.zig");
 
+/// Ceiling on one gate child, mirroring `gate/checks.zig`'s. Without it a
+/// wedged compiler holds the eval harness for the life of the process;
+/// `error.Timeout` surfaces as a failed gate instead of a hang.
+pub const gate_timeout_ms: u32 = 15 * 60 * 1000;
+
 pub const GateResult = struct {
     ok: bool,
     stdout: []u8,
@@ -27,18 +32,37 @@ pub fn runZig(
     try argv.append(gpa, "zig");
     for (args) |a| try argv.append(gpa, a);
 
-    const result = try std.process.run(gpa, io, .{
+    const result = std.process.run(gpa, io, .{
         .argv = argv.items,
         .cwd = .{ .dir = cwd },
         .stdout_limit = .limited(out_cap),
         .stderr_limit = .limited(out_cap),
-    });
+        .timeout = .{ .deadline = .fromNow(io, .{
+            .clock = .awake,
+            .raw = .{ .nanoseconds = @as(i96, gate_timeout_ms) * std.time.ns_per_ms },
+        }) },
+    }) catch |err| switch (err) {
+        error.Timeout => {
+            log.log(.warn, "zig {s} did not finish within {d}ms (killed)", .{ args[0], gate_timeout_ms });
+            return .{
+                .ok = false,
+                .stdout = try std.fmt.allocPrint(gpa, "zig {s} timed out after {d}ms", .{ args[0], gate_timeout_ms }),
+                .stderr = &.{},
+            };
+        },
+        else => return err,
+    };
     const ok = switch (result.term) {
         .exited => |code| code == 0,
         else => false,
     };
     if (!ok) {
-        log.log(.debug, "zig {s} exited non-zero", .{args[0]});
+        var term_buf: [64]u8 = undefined;
+        const term_desc = switch (result.term) {
+            .exited => |c| std.fmt.bufPrint(&term_buf, "exit {d}", .{c}) catch "exit ?",
+            else => |t| std.fmt.bufPrint(&term_buf, "{s}", .{@tagName(t)}) catch "?",
+        };
+        log.log(.warn, "zig {s} failed (term={s})", .{ args[0], term_desc });
     }
     return .{ .ok = ok, .stdout = result.stdout, .stderr = result.stderr };
 }

@@ -4609,7 +4609,10 @@ fn fsCopyImpl(h: *Host, mem_bytes: []u8, src_sub: []const u8, dst_sub: []const u
     defer h.sandbox.gpa.free(data);
 
     if (std.mem.findScalarLast(u8, full_dst, '/')) |slash| {
-        if (slash > 0) std.Io.Dir.cwd().createDirPath(h.sandbox.io, full_dst[0..slash]) catch {};
+        if (slash > 0) ensure_dir.ensureDir(std.Io.Dir.cwd(), h.sandbox.io, full_dst[0..slash]) catch |err| switch (err) {
+            error.NoSpaceLeft, error.DiskQuota => return Err.too_large,
+            else => return Err.invalid,
+        };
     }
 
     // Destination mode follows ck_fs_write: private under state/, where a
@@ -4901,9 +4904,17 @@ fn fsWriteImpl(h: *Host, mem_bytes: []u8, sub_path: []const u8, data: []const u8
     defer h.sandbox.gpa.free(full);
     // Create parent directories first so a tool can scaffold a file in a
     // fresh directory without a separate ck_fs_mkdir round-trip. A failure
-    // here is harmless: writeFile below then fails and reports Err.invalid.
+    // here is the write's failure: returning Err.invalid with the cause in
+    // the log beats letting writeFile below fail the same way with no
+    // trace of which step refused.
     if (std.mem.findScalarLast(u8, full, '/')) |slash| {
-        if (slash > 0) std.Io.Dir.cwd().createDirPath(h.sandbox.io, full[0..slash]) catch {};
+        if (slash > 0) ensure_dir.ensureDir(std.Io.Dir.cwd(), h.sandbox.io, full[0..slash]) catch |err| {
+            log.log(.warn, "[fs_write] could not create parent directories for '{s}': {s}", .{ sub_path, @errorName(err) });
+            return switch (err) {
+                error.NoSpaceLeft, error.DiskQuota => Err.too_large,
+                else => Err.invalid,
+            };
+        };
     }
     std.Io.Dir.cwd().writeFile(h.sandbox.io, .{ .sub_path = full, .data = data, .flags = .{ .permissions = stateWritePermissions(h.sandbox.state_dir, sub_path) } }) catch |err| switch (err) {
         error.NoSpaceLeft, error.DiskQuota => return Err.too_large,
@@ -4985,7 +4996,13 @@ fn fsWriteIfImpl(sb: *Sandbox, base: std.Io.Dir, sub_path: []const u8, expected_
     // a mismatch above is the ordinary contention outcome and must not leave a
     // directory tree behind for a file it never wrote.
     if (std.mem.findScalarLast(u8, full, '/')) |slash| {
-        if (slash > 0) base.createDirPath(sb.io, full[0..slash]) catch {};
+        if (slash > 0) ensure_dir.ensureDir(base, sb.io, full[0..slash]) catch |err| {
+            log.log(.warn, "[fs_write_if] could not create parent directories for '{s}': {s}", .{ sub_path, @errorName(err) });
+            return switch (err) {
+                error.NoSpaceLeft, error.DiskQuota => Err.too_large,
+                else => Err.invalid,
+            };
+        };
     }
 
     // Write (replace) the file.
@@ -5810,9 +5827,27 @@ fn childSandbox(parent: *const Sandbox, target: *const registry.Tool) Sandbox {
             if (config_mod.configuredHosts(cfg, parent.gpa, target.network_from_config)) |extra| {
                 if (extra.len > 0) {
                     var merged: std.ArrayList([]const u8) = .empty;
-                    merged.appendSlice(parent.gpa, child.network_allow) catch {};
-                    merged.appendSlice(parent.gpa, extra) catch {};
-                    child.network_allow = merged.toOwnedSlice(parent.gpa) catch child.network_allow;
+                    // An OOM here must not silently drop half the merged
+                    // allowlist: that is a grant the callee asked for
+                    // vanishing with no signal, and the resulting failure
+                    // ("network denied") points at policy, not memory.
+                    // Fall back to the descriptor's own list and say so.
+                    merged.appendSlice(parent.gpa, child.network_allow) catch {
+                        log.log(.warn, "[sandbox] nested tool '{s}': could not merge network hosts (out of memory); using its descriptor allowlist only", .{target.name});
+                        child.network_allow = target.network_allow;
+                        return child;
+                    };
+                    merged.appendSlice(parent.gpa, extra) catch {
+                        log.log(.warn, "[sandbox] nested tool '{s}': could not merge network hosts (out of memory); using its descriptor allowlist only", .{target.name});
+                        merged.deinit(parent.gpa);
+                        child.network_allow = target.network_allow;
+                        return child;
+                    };
+                    child.network_allow = merged.toOwnedSlice(parent.gpa) catch blk: {
+                        log.log(.warn, "[sandbox] nested tool '{s}': could not finish merging network hosts (out of memory); using its descriptor allowlist only", .{target.name});
+                        merged.deinit(parent.gpa);
+                        break :blk target.network_allow;
+                    };
                 }
             } else |_| {}
         }
@@ -6800,6 +6835,15 @@ pub fn ckExec(caller: *zwasm.Caller, argv_ptr: u32, argv_len: u32) u32 {
         // the caller guessing whether the tool or the pattern was at fault.
         .stdout_limit = .limited(1 << 20),
         .stderr_limit = .limited(64 * 1024),
+        // Same ceiling the stdin path has always had. Without it a wedged
+        // `zig build` (or a test binary that never returns) pinned this tool
+        // worker thread and its child for the life of the process; the
+        // guest now gets the conventional 124 and the partial output
+        // instead of silence.
+        .timeout = .{ .deadline = .fromNow(h.sandbox.io, .{
+            .clock = .awake,
+            .raw = .{ .nanoseconds = @as(i96, exec_timeout_ms) * std.time.ns_per_ms },
+        }) },
     }) catch |err| {
         // Not a network condition: a process that could not be spawned or
         // whose output overran the cap was reported to the guest as
@@ -6809,6 +6853,13 @@ pub fn ckExec(caller: *zwasm.Caller, argv_ptr: u32, argv_len: u32) u32 {
         // every → has a finish line in the same shape whatever went wrong.
         const failed_ms = elapsed.since(h.sandbox.io, exec_t0);
         log.log(.warn, "[exec] ✗ {s} … {d}ms, failed to run: {s}", .{ cmd, failed_ms, @errorName(err) });
+        if (err == error.Timeout) {
+            const wbuf2 = h.sandbox.gpa.alloc(u8, 96 * 1024) catch return Err.too_large;
+            defer h.sandbox.gpa.free(wbuf2);
+            var w2: std.Io.Writer = .fixed(wbuf2);
+            writeExecResult(h.sandbox.gpa, &w2, exec_timeout_exit_code, "", "timed out waiting for the process; it was killed") catch return Err.too_large;
+            return h.writeResult(bytes, wbuf2[0..w2.end]);
+        }
         return switch (err) {
             error.FileNotFound => Err.not_found,
             error.StreamTooLong, error.FileTooBig, error.NoSpaceLeft => Err.too_large,
@@ -6846,7 +6897,11 @@ const exec_stderr_keep = 8 * 1024;
 /// stdout is dropped rather than grown: an LSP exchange is one round trip,
 /// not a long-lived session, so a peer that stops answering is a wedged child
 /// and not a slow one. `exec_timeout_exit_code` is the conventional 124.
-const exec_stdin_timeout_ms: u32 = 60_000;
+/// The non-stdin path (a compiler, a test run) gets the same ceiling now:
+/// both are one `ck_exec` call from the guest's seat, and a hang in either
+/// pinned a tool worker thread for the life of the process.
+const exec_timeout_ms: u32 = 60_000;
+const exec_stdin_timeout_ms: u32 = exec_timeout_ms;
 const exec_stdin_stdout_cap = 512 * 1024;
 const exec_timeout_exit_code: u32 = 124;
 
@@ -9395,6 +9450,32 @@ test "fs_read_only refuses every ck_fs_* write and still reads" {
 
     // And the flag defaults off: a descriptor that says nothing keeps writing.
     try std.testing.expect(!fsWriteDenied(&testSandboxAtRoot(gpa, io)));
+}
+
+test "fsWriteIfImpl refuses when a parent component is a plain file, not a silent fall-through" {
+    // The parent-dir step used to swallow its error (`catch {}`), so the
+    // write below failed with a generic invalid and no trace of which step
+    // refused. A plain file where a directory must go is the ordinary case:
+    // the write must refuse as invalid and leave nothing behind.
+    var fixture: test_env.Env = .init();
+    defer fixture.deinit();
+    const gpa = std.testing.allocator;
+    const io = fixture.io();
+
+    // A regular file squatting on the parent path.
+    try fixture.tmp.dir.writeFile(io, .{ .sub_path = "blocker", .data = "x" });
+
+    var sb = testSandboxAtRoot(gpa, io);
+    try std.testing.expectEqual(Err.invalid, fsWriteIfImpl(&sb, fixture.tmp.dir, "blocker/child.txt", "", "data"));
+    // Nothing was written under the blocker (stat through a plain file is
+    // NotDir, which proves the child path never came to exist).
+    try std.testing.expectError(error.NotDir, fixture.tmp.dir.statFile(io, "blocker/child.txt", .{}));
+
+    // And a fresh nested path still scaffolds its parents and writes.
+    try std.testing.expectEqual(Err.ok, fsWriteIfImpl(&sb, fixture.tmp.dir, "fresh/sub/child.txt", "", "data"));
+    const got = try fixture.tmp.dir.readFileAlloc(io, "fresh/sub/child.txt", gpa, .limited(1 << 20));
+    defer gpa.free(got);
+    try std.testing.expectEqualStrings("data", got);
 }
 
 test "fsWriteIfImpl writes when hash matches and rejects on mismatch" {
