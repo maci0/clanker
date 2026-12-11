@@ -177,8 +177,12 @@ pub const Session = struct {
             try self.buf.appendSlice(self.gpa, chunk);
             // The buffer holds only the pending frame's prefix (complete
             // frames are consumed above), so this caps the declared length an
-            // adapter can make us accumulate.
-            if (self.buf.items.len > max_frame_bytes) return error.FrameTooLarge;
+            // adapter can make us accumulate. Clear on refusal: retaining
+            // the oversized prefix would let every later read append more.
+            if (self.buf.items.len > max_frame_bytes) {
+                self.buf.clearRetainingCapacity();
+                return error.FrameTooLarge;
+            }
         }
     }
 
@@ -196,7 +200,10 @@ pub const Session = struct {
             if (!readable) return;
             const chunk = self.reg.readStdout(arena, self.session_id, self.kind, 4096) catch return;
             self.buf.appendSlice(self.gpa, chunk) catch return;
-            if (self.buf.items.len > max_frame_bytes) return;
+            // Drop an over-cap pending frame instead of retaining it: a
+            // frame that can never decode would otherwise hold its bytes
+            // (and absorb every later chunk here) for the session's life.
+            if (self.buf.items.len > max_frame_bytes) self.buf.clearRetainingCapacity();
         }
     }
 
@@ -548,7 +555,15 @@ pub fn handle(sess: *Session, opts: HandleOpts, input: []const u8) ![]u8 {
             try s.write(a);
         }
         try s.endObject();
-        const body = try runBounded(sess, opts, sess.launch_timeout_ms, .{ .launch = .{ .is_attach = std.mem.eql(u8, op, "attach"), .args_json = args.written() } });
+        const body = runBounded(sess, opts, sess.launch_timeout_ms, .{ .launch = .{ .is_attach = std.mem.eql(u8, op, "attach"), .args_json = args.written() } }) catch |err| {
+            // A failed handshake must not leave the just-spawned adapter
+            // registered (and holding its debuggee port) for the next call
+            // to trip over. Timeout already reaped it in runBounded; this
+            // covers the other errors, and terminate on a missing row is
+            // a no-op.
+            sess.reg.terminate(sess.session_id, sess.kind);
+            return err;
+        };
         return wrap(opts.arena, sess, body);
     }
 

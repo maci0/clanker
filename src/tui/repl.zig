@@ -360,6 +360,14 @@ var bridge_io: std.Io = undefined;
 var bridge_gpa: std.mem.Allocator = undefined;
 var bridge_streaming: bool = false;
 var bridge_stream_buf: std.ArrayList(u8) = .empty;
+/// Bound on bytes retained from one turn's token stream. The buffer is a
+/// fallback answer (used only when the run thread saved no final text) and
+/// a live-preview snapshot source; a model streaming without bound would
+/// otherwise grow it for the whole turn and `clearRetainingCapacity` kept
+/// that high-water capacity for the REPL's life. Past the cap the prefix
+/// is kept and later tokens are dropped: the saved transcript answer,
+/// when the run produced one, is unaffected.
+const max_bridge_stream_bytes: usize = 1 << 20;
 var bridge_tool_lines: std.ArrayList([]const u8) = .empty;
 /// Mid-run steering queue: messages the user typed in the composer while a
 /// turn runs, bridge_gpa-owned, drained oldest-first by tuiSteerPoll on the
@@ -473,7 +481,10 @@ fn onToken(delta: []const u8) void {
     if (bridge_live_ttft_ms == null and bridge_live_started_ns != 0) {
         bridge_live_ttft_ms = liveElapsedMs();
     }
-    bridge_stream_buf.appendSlice(bridge_gpa, safe) catch {};
+    if (bridge_stream_buf.items.len < max_bridge_stream_bytes) {
+        const room = max_bridge_stream_bytes - bridge_stream_buf.items.len;
+        bridge_stream_buf.appendSlice(bridge_gpa, safe[0..@min(room, safe.len)]) catch {};
+    }
 }
 
 /// Each batch of calls becomes one left-bar card (transcript.zig's card
@@ -646,6 +657,27 @@ fn drainLogLines(self: *Model) void {
         if (shown.ptr != l.ptr) bridge_gpa.free(l);
     }
     bridge_log_lines.clearRetainingCapacity();
+}
+
+test "onToken retains at most the stream cap" {
+    const saved_gpa = bridge_gpa;
+    const saved_io = bridge_io;
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    bridge_gpa = std.testing.allocator;
+    bridge_io = threaded.io();
+    defer {
+        bridge_gpa = saved_gpa;
+        bridge_io = saved_io;
+        bridge_stream_buf.clearAndFree(std.testing.allocator);
+    }
+    bridge_stream_buf.clearAndFree(std.testing.allocator);
+    const big = try std.testing.allocator.alloc(u8, max_bridge_stream_bytes + 16);
+    defer std.testing.allocator.free(big);
+    @memset(big, 'a');
+    onToken(big);
+    onToken(big);
+    try std.testing.expectEqual(max_bridge_stream_bytes, bridge_stream_buf.items.len);
 }
 
 test "logSinkWrite owns every record it buffers, including one sanitizeAlloc hands back unchanged" {

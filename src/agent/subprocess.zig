@@ -7,8 +7,9 @@ const std = @import("std");
 const session = @import("session.zig");
 const spin_mutex = @import("../util/spin_mutex.zig");
 
-/// Bounds each pipe read; the leftover assembly above handles arbitrary
-/// line lengths, so this only caps how much is read per syscall.
+/// Bounds each pipe read; the leftover assembly below handles arbitrary
+/// line lengths up to `max_leftover_bytes`, so this only caps how much is
+/// read per syscall.
 const stdout_chunk_bytes: usize = 4096;
 
 /// Hard cap on bytes buffered in a handle's `leftover` while waiting for a
@@ -16,11 +17,14 @@ const stdout_chunk_bytes: usize = 4096;
 /// other bound: a child that never emits `\n` — a kernel spewing a giant
 /// repr, a vendor CLI streaming one endless JSON line — grows this `gpa`
 /// list without limit, one 4 KiB chunk per read, until the host OOMs.
-/// 16 MiB matches DAP's `max_frame_bytes`; a legitimate kernel response or
-/// ACP message that outgrows it is reported as `error.LineTooLong` and the
-/// caller terminates the child, instead of trading the whole heap for it.
-/// DAP never appends here (`readStdout` bypasses the leftover only when it
-/// is empty, and drains it otherwise), so this does not narrow DAP frames.
+/// 16 MiB matches DAP's `max_frame_bytes` (`src/debug/dap.zig`); the kernel
+/// supervisor's reply fields are capped at 1 MiB each (`_drain_max` there),
+/// so equality with the DAP cap refuses only lines that could never be
+/// consumed. A legitimate kernel response or ACP message that outgrows it
+/// is reported as `error.LineTooLong` and the caller terminates the child,
+/// instead of trading the whole heap for it. DAP never appends here
+/// (`readStdout` bypasses the leftover only when it is empty, and drains
+/// it otherwise), so this does not narrow DAP frames.
 pub const max_leftover_bytes: usize = 16 << 20;
 
 pub const Handle = struct {
@@ -535,6 +539,35 @@ pub fn deinitProcessRegistry() void {
 
 fn testIo() std.Io.Threaded {
     return std.Io.Threaded.init(std.testing.allocator, .{});
+}
+
+test "readStdoutLine refuses a line past the leftover cap instead of growing without bound" {
+    var threaded = testIo();
+    defer threaded.deinit();
+    const io = threaded.io();
+    var reg = Registry.init(std.testing.allocator, io);
+    defer reg.deinit();
+    // A child that writes forever without a newline: before the cap, every
+    // 4 KiB chunk appended to leftover for the life of the process.
+    const script =
+        \\import sys
+        \\sys.stdout.write("x" * 20000000)
+        \\sys.stdout.flush()
+    ;
+    const child = std.process.spawn(io, .{
+        .argv = &.{ "python3", "-c", script },
+        .stdin = .pipe,
+        .stdout = .pipe,
+        .stderr = .ignore,
+    }) catch |err| switch (err) {
+        error.FileNotFound => return error.SkipZigTest,
+        else => return err,
+    };
+    _ = try reg.adopt("flood-1", "python", child);
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    try std.testing.expectError(error.LineTooLong, reg.readStdoutLine(arena_state.allocator(), "flood-1", "python"));
+    reg.terminateSession("flood-1");
 }
 
 test "register and get by session+kind" {
