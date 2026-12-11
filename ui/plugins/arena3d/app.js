@@ -56,7 +56,9 @@ function loadThree() {
 // would fight the WebGL canvas for layout. 128px canvas, theme fg.
 /* One canvas texture per (label, colour): a rebuild for a new match used to
    rasterise and upload a fresh 256x64 texture per combatant, and the old
-   ones were never disposed. Cached on the scene; disposed at unmount. */
+   ones were never disposed. Cached on the scene; the cache is emptied (and
+   disposed) on rebuild, and a same-scene retheme drops the outgoing colour
+   too, so a shared cached texture is never double-disposed. */
 function labelSprite(text, color) {
   var name = String(text).slice(0, 16);
   var key = name + "|" + color;
@@ -72,7 +74,7 @@ function labelSprite(text, color) {
     ctx.fillText(name, 128, 32);
     tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
-    if (S) S.labelTex.set(key, tex);
+    if (S) { S.labelTex.set(key, tex); S.labelOwned.add(tex); }
   }
   var mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
   var sp = new THREE.Sprite(mat);
@@ -177,7 +179,7 @@ function mountStage(host) {
     avatars: [], effects: [], raf: null, clock: 0, last: 0,
     orbit: { az: 0.9, el: 0.42, r: 9, drag: null, auto: true },
     match: null, lastMoveKey: "", shattered: {}, disposables: [],
-    labelTex: new Map(), fxLights: [],
+    labelTex: new Map(), labelOwned: new Set(), fxLights: [],
     sizeW: w, sizeH: h, observer: null, onResize: null, onContextLost: null
   };
 
@@ -246,6 +248,7 @@ function buildStage() {
   ring.rotation.x = Math.PI / 2;
   ring.position.y = 0.12;
   ring.name = "ring";
+  S.ringMat = ring.material;
   floor.add(ring);
   var spokes = new THREE.Group();
   spokes.name = "spokes";
@@ -272,11 +275,21 @@ function buildStage() {
 function applyTheme() {
   if (!S) return;
   var p = pal();
-  var bg = new THREE.Color(p.bg);
-  S.scene.background = bg;
-  S.scene.fog = new THREE.Fog(bg, 10, 26);
+  /* applyTheme runs on mount, every rebuild and every theme change, so the
+     background colour and fog are kept and re-coloured: allocating a fresh
+     Color and Fog per call uploaded nothing new but churned two GPU-bound
+     objects a frame that changes only on a theme change needs once. */
+  if (!S.bgColor) {
+    S.bgColor = new THREE.Color(p.bg);
+    S.scene.background = S.bgColor;
+    S.fog = new THREE.Fog(S.bgColor, 10, 26);
+    S.scene.fog = S.fog;
+  } else {
+    S.bgColor.set(p.bg);
+  }
   S.floor.getObjectByName("disc").material.color.set(p.rule);
-  S.floor.getObjectByName("ring").material.color.set(p.accent);
+  if (S.ringMat) S.ringMat.color.set(p.accent);
+  if (S.haloMat) S.haloMat.color.set(p.ok);
   S.floor.getObjectByName("spokes").children.forEach(function (sp) { sp.material.color.set(p.fg); });
 }
 
@@ -298,13 +311,17 @@ function buildAvatars(m) {
     S.scene.remove(a.group);
     a.group.traverse(function (o) {
       if (o.geometry && !Object.values(sharedGeo).includes(o.geometry)) o.geometry.dispose();
-      if (o.material) {
-        if (o.material.map) o.material.map.dispose();
+      if (o.material && o.material !== S.haloMat) {
+        /* Label textures are scene-cached and shared, so the traverse skips
+           them: disposing here disposed a cached texture still handed to
+           the next match's sprite, and clearing the cache per rebuild tore
+           the sharing anyway. Ownership stays with the cache. The shared
+           halo material likewise outlives one match's avatars. */
+        if (o.material.map && !S.labelOwned.has(o.material.map)) o.material.map.dispose();
         o.material.dispose();
       }
     });
   });
-  S.labelTex.clear();
   S.avatars = [];
   var cs = m.combatants || [];
   cs.forEach(function (c, i) {
@@ -329,6 +346,7 @@ function buildAvatars(m) {
     group.add(hpArc);
 
     var label = labelSprite(c.label || ("#" + (i + 1)), pal().fg);
+    label.name = "label";
     label.position.y = 1.15;
     group.add(label);
 
@@ -462,12 +480,25 @@ function addShatter(i) {
     seed.push({ p: v, ang: Math.atan2(v.z, v.x), r: Math.hypot(v.x, v.z), y: v.y, spin: 1.5 + Math.random() * 2 });
   }
   geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  var pts = new THREE.Points(geo, track(new THREE.PointsMaterial({ color, size: 0.07, transparent: true })));
+  var pts = new THREE.Points(geo, new THREE.PointsMaterial({ color, size: 0.07, transparent: true }));
   S.scene.add(pts);
   var t0 = S.clock;
   S.effects.push(function () {
     var t = (S.clock - t0) / 2.6;
-    if (t >= 1) { S.scene.remove(pts); return false; }
+    if (t >= 1) {
+      S.scene.remove(pts);
+      /* The shatter's own geometry/material were tracked for unmount, but
+         never disposed when the effect ended: dispose at the end, and drop
+         the now-dead entries so unmount does not dispose them a second
+         time. (Effect materials elsewhere are likewise tracked; this one
+         is per-elimination, the leak that grew with every match.) */
+      if (pts.material && pts.material.dispose) pts.material.dispose();
+      if (pts.geometry && pts.geometry.dispose) pts.geometry.dispose();
+      S.disposables = S.disposables.filter(function (d) {
+        return d !== pts.material && d !== pts.geometry;
+      });
+      return false;
+    }
     var arr = pts.geometry.attributes.position.array;
     for (var k2 = 0; k2 < seed.length; k2++) {
       var s = seed[k2];
@@ -488,9 +519,17 @@ function addCrown(i) {
   if (!a || a.crowned) return;
   a.crowned = true;
   var p = pal();
+  /* One halo material for the scene's life, re-coloured by applyTheme: a
+     crown per winner used to mint (and track) a fresh material each time,
+     and the traverse in buildAvatars disposed it a second time. */
+  if (!S.haloMat) {
+    S.haloMat = track(new THREE.MeshBasicMaterial({ color: p.ok }));
+  } else {
+    S.haloMat.color.set(p.ok);
+  }
   var halo = new THREE.Mesh(
     effectGeo("halo", function () { return new THREE.TorusGeometry(0.5, 0.035, 10, 48); }),
-    track(new THREE.MeshBasicMaterial({ color: p.ok }))
+    S.haloMat
   );
   halo.rotation.x = Math.PI / 2;
   halo.position.y = 0.95;
@@ -656,7 +695,42 @@ export function retheme() {
   if (!S) return;
   applyTheme();
   var p = pal();
-  S.avatars.forEach(function (a) { a.hp.material.color.set(hpColorOf(a.hpFrac, p)); });
+  /* Label textures are keyed by the fg colour they were rasterised in, so a
+     theme change stale-dates every cached one: rebuild each label sprite
+     (the avatar's text does not change, only its colour) and drop the old
+     cache entries, disposing a texture only once no sprite references it. */
+  var stale = Array.from(S.labelOwned);
+
+  S.labelTex.clear();
+  S.labelOwned.clear();
+
+  for (var k = 0; k < stale.length; k++) {
+    stale[k].dispose();
+  }
+
+  for (var i = 0; i < S.avatars.length; i++) {
+    var a = S.avatars[i];
+
+    a.hp.material.color.set(hpColorOf(a.hpFrac, p));
+
+    var label = a.group.getObjectByName("label");
+
+    if (!label || !S.match || !S.match.combatants || !S.match.combatants[i]) {
+      continue;
+    }
+
+    var c = S.match.combatants[i];
+    var fresh = labelSprite(c.label || ("#" + (i + 1)), p.fg);
+
+    fresh.position.copy(label.position);
+    a.group.remove(label);
+
+    if (label.material) {
+      label.material.dispose();
+    }
+
+    a.group.add(fresh);
+  }
   if (reducedMotion.matches) { stepScene(0); S.renderer.render(S.scene, S.camera); }
 }
 

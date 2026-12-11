@@ -140,3 +140,63 @@ test("zero-size resizes and non-finite HP cannot reach the renderer", () => {
   assert.doesNotMatch(js, /c\.max_hp \? Math\.max\(0, c\.hp \/ c\.max_hp\) : 0/);
   assert.match(js, /Number\.isFinite\(frac\)/);
 });
+
+test("the background colour and fog are allocated once, not per retheme", () => {
+  // applyTheme runs on mount, every avatar rebuild and every theme change.
+  // Minting a fresh THREE.Color (the scene background) and THREE.Fog per
+  // call churned two GPU-bound objects whose only values move on a theme
+  // change; the kept pair is recoloured instead.
+  assert.equal((js.match(/new THREE\.Fog\(/g) || []).length, 1, "one fog for the scene life");
+  assert.match(js, /S\.bgColor = new THREE\.Color\(p\.bg\)/);
+  assert.match(js, /S\.bgColor\.set\(p\.bg\)/);
+  assert.match(js, /S\.scene\.fog = S\.fog/);
+});
+
+test("cached label textures are owned by the cache and rekeyed on retheme", () => {
+  // The rebuild traverse used to dispose every sprite map and then clear
+  // the cache, so a texture shared by name was disposed while the next
+  // match still handed it out, and the sharing it paid for was torn per
+  // rebuild. Ownership now sits with the cache (labelOwned); the traverse
+  // skips owned maps, and a retheme -- which changes the fg colour the
+  // labels were rasterised in -- drops the stale cache and rebuilds the
+  // sprites instead of leaving them in the old theme colour.
+  assert.match(js, /labelOwned: new Set\(\)/);
+  assert.match(js, /S\.labelOwned\.add\(tex\)/);
+  assert.match(js, /!S\.labelOwned\.has\(o\.material\.map\)/, "traverse skips cache-owned maps");
+
+  const build = js.slice(js.indexOf("function buildAvatars(m)"), js.indexOf("function hpGeometry", js.indexOf("function buildAvatars(m)")));
+  assert.doesNotMatch(build, /S\.labelTex\.clear\(\)/, "a rebuild keeps the shared label cache");
+
+  const retheme = js.slice(js.indexOf("export function retheme()"));
+  assert.match(retheme, /S\.labelTex\.clear\(\)/, "a retheme drops the stale-colour cache");
+  assert.match(retheme, /getObjectByName\("label"\)/, "labels are found by name to rebuild them");
+  assert.match(retheme, /t\.dispose\(\)/, "stale textures are disposed once dropped");
+});
+
+test("an ended shatter disposes its geometry and material instead of leaking per elimination", () => {
+  // The Points were removed from the scene when the effect ended, but the
+  // per-elimination BufferGeometry and its PointsMaterial were only ever
+  // disposed at unmount -- tracked, so unmount disposed them all over again.
+  const shatter = js.slice(js.indexOf("function addShatter(i)"), js.indexOf("function addCrown(i)", js.indexOf("function addShatter(i)")));
+  assert.match(shatter, /pts\.material\.dispose\(\)/);
+  assert.match(shatter, /pts\.geometry\.dispose\(\)/);
+  assert.match(shatter, /S\.disposables = S\.disposables\.filter\(/, "dead entries leave the unmount list");
+  assert.doesNotMatch(shatter, /track\(new THREE\.PointsMaterial/, "the material is not tracked for unmount");
+});
+
+test("one halo material serves every crown and is recoloured on retheme", () => {
+  // Each crown used to mint a tracked MeshBasicMaterial, and the rebuild
+  // traverse disposed it a second time (the shared geometry check had no
+  // material twin). The halo material is scene-lived now: created once,
+  // skipped by the traverse, recoloured by applyTheme.
+  const crown = js.slice(js.indexOf("function addCrown(i)"), js.indexOf("update", js.indexOf("function addCrown(i)")));
+  assert.match(crown, /S\.haloMat = track\(new THREE\.MeshBasicMaterial/);
+  assert.match(crown, /S\.haloMat\n/, "the halo mesh reuses the shared material");
+  assert.equal((crown.match(/track\(new THREE\.MeshBasicMaterial/g) || []).length, 1, "one halo material, created once");
+
+  const build = js.slice(js.indexOf("function buildAvatars(m)"), js.indexOf("function hpGeometry", js.indexOf("function buildAvatars(m)")));
+  assert.match(build, /o\.material !== S\.haloMat/, "the traverse leaves the shared halo material alone");
+
+  const theme = js.slice(js.indexOf("function applyTheme()"), js.indexOf("avatars", js.indexOf("function applyTheme()")));
+  assert.match(theme, /S\.haloMat\.color\.set\(p\.ok\)/);
+});
