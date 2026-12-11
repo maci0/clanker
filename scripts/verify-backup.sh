@@ -368,4 +368,56 @@ if [ -n "$offsite_dest" ] && [ -d "$offsite_dest" ] && [ ! -e "$offsite_dest/lat
 elif [ -n "$offsite_dest" ] && [ ! -d "$offsite_dest" ]; then
     printf 'note: off-site mirror %s is not readable from this host; mirror freshness unchecked\n' \
         "$offsite_dest" >&2
+elif [ -n "$offsite_dest" ] && [ -d "$offsite_dest" ]; then
+    # Presence of `latest` is not freshness: a mirror that stopped following
+    # the local root keeps its old `latest` and passes the check above
+    # forever, which is the stopped-mirror failure this section exists to
+    # catch. The mirror's `latest` must be at least as fresh as the local
+    # snapshot this drill just proved, compared by mtime (the same
+    # `mtime_epoch` spelling the staleness check above uses). When the
+    # drill subject is an explicitly chosen older snapshot, the local
+    # snapshot's age is the point of picking it, so the comparison is
+    # skipped -- the mirror is expected to be ahead of it.
+    if [ "$verify_newest" = 1 ]; then
+        # `latest` is a symlink on both sides, and a plain stat reads the
+        # link's own mtime (when the link was last repointed), not the
+        # snapshot it names: a mirror that stopped following the local root
+        # keeps an old link whose mtime advances only when something
+        # repoints it, so the comparison reads fresh forever. Follow the
+        # link (-L both spellings: GNU `stat -c` and BSD `stat -f` agree on
+        # it), so the age compared is the snapshot's, like `check_freshness`
+        # reads through its symlink the same way `snapshot` was resolved.
+        mirror_mtime=$(stat -Lc %Y -- "$offsite_dest/latest" 2>/dev/null || stat -Lf %m -- "$offsite_dest/latest" 2>/dev/null) || mirror_mtime=""
+        local_mtime=$(stat -Lc %Y -- "$snapshot" 2>/dev/null || stat -Lf %m -- "$snapshot" 2>/dev/null) || local_mtime=""
+        case "$mirror_mtime" in
+            ''|*[!0-9]*)
+                printf 'warning: cannot read the age of %s/latest; mirror freshness unchecked\n' \
+                    "$offsite_dest" >&2
+                ;;
+            *)
+                case "$local_mtime" in
+                    ''|*[!0-9]*)
+                        printf 'warning: cannot read the age of %s; mirror freshness unchecked\n' \
+                            "$snapshot" >&2
+                        ;;
+                    *)
+                        if [ "$mirror_mtime" -lt "$local_mtime" ]; then
+                            # `age` is local to check_freshness, so the local
+                            # snapshot's age is recomputed here from its mtime
+                            # rather than read across the function boundary.
+                            local_age=$(($(date +%s) - local_mtime))
+                            [ "$local_age" -lt 0 ] && local_age=0
+                            printf 'error: off-site mirror %s/latest (%s) is older than the local snapshot %s (%s): the second failure domain stopped following the local root\n' \
+                                "$offsite_dest" "$(humanize_age "$(($(date +%s) - mirror_mtime))")" \
+                                "$(basename -- "$snapshot")" "$(humanize_age "$local_age")" >&2
+                            printf 'the local snapshot restored cleanly, so a failure here is the mirror, not the store\n' >&2
+                            exit 1
+                        fi
+                        printf 'off-site mirror %s/latest is current with %s\n' \
+                            "$offsite_dest" "$(basename -- "$snapshot")"
+                        ;;
+                esac
+                ;;
+        esac
+    fi
 fi

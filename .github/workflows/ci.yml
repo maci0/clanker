@@ -262,8 +262,10 @@ jobs:
           version: "0.12.20"
 
       - name: Lint Python
+        env:
+          RUFF_VERSION: ${{ steps.ruffpin.outputs.version }}
         run: |
-          git ls-files -z '*.py' | xargs -0 -r uvx "ruff==${{ steps.ruffpin.outputs.version }}" check
+          git ls-files -z '*.py' | xargs -0 -r uvx "ruff==$RUFF_VERSION" check
 
       # `zig build fmt` is the repo-wide `zig fmt --check` over every tree
       # holding committed .zig (build.zig owns that path list). `clanker gate`
@@ -428,21 +430,27 @@ jobs:
           ./scripts/apply-patches.sh
 
       - name: Build release binary
-        run: zig build -Doptimize=ReleaseSafe -Dtarget=${{ matrix.target }} --prefix "out/${{ matrix.target }}"
+        env:
+          MATRIX_TARGET: ${{ matrix.target }}
+        run: zig build -Doptimize=ReleaseSafe -Dtarget="$MATRIX_TARGET" --prefix "out/$MATRIX_TARGET"
 
       - name: Verify release contract
         if: matrix.runnable
-        run: ./scripts/release-check.sh "${GITHUB_REF_NAME}" "out/${{ matrix.target }}/bin/clanker"
+        env:
+          MATRIX_TARGET: ${{ matrix.target }}
+        run: ./scripts/release-check.sh "${GITHUB_REF_NAME}" "out/$MATRIX_TARGET/bin/clanker"
 
       - name: Rename binary
+        env:
+          MATRIX_TARGET: ${{ matrix.target }}
         run: |
-          mv "out/${{ matrix.target }}/bin/clanker" "out/${{ matrix.target }}/bin/clanker-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          mv "out/$MATRIX_TARGET/bin/clanker" "out/$MATRIX_TARGET/bin/clanker-${GITHUB_REF_NAME}-$MATRIX_TARGET"
           # Record what this target's bytes are, next to the bytes. The
           # `clanker-*` upload path picks the sidecar up with the binary, and
           # release-publish refuses to attach a release whose sidecars do not
           # verify, so a truncated download or a matrix leg that never
           # uploaded is visible instead of looking like a healthy release.
-          ./scripts/release-checksum.sh create "out/${{ matrix.target }}/bin/clanker-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          ./scripts/release-checksum.sh create "out/$MATRIX_TARGET/bin/clanker-${GITHUB_REF_NAME}-$MATRIX_TARGET"
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -556,6 +564,16 @@ jobs:
         run: |
           ./scripts/release-checksum.sh targets > "$RUNNER_TEMP/ck-targets"
           present=$(gh release view "${GITHUB_REF_NAME}" --json assets --jq '.assets[].name')
+          # The SBOM is checked beside the binaries: the loop below proves a
+          # binary per matrix target, and nothing proved the SBOM (generated
+          # into dist/ two steps up) was attached too, so a publish that lost
+          # it passed green. One grep per expected asset, binaries and SBOM
+          # alike, so a missing either names what is absent.
+          missing_files=""
+          for expected_file in dist/*; do
+            asset_name=$(basename -- "$expected_file")
+            echo "$present" | grep -qx -- "$asset_name" || missing_files="$missing_files $asset_name"
+          done
           missing=""
           # Word splitting is what is wanted here: a target has no whitespace,
           # and the same list drives the check inside release-checksum.sh.
@@ -563,8 +581,13 @@ jobs:
           for target in $(cat "$RUNNER_TEMP/ck-targets"); do
             echo "$present" | grep -q -- "-${target}\$" || missing="$missing $target"
           done
+          if [ -n "$missing_files" ]; then
+            echo "release ${GITHUB_REF_NAME} is missing asset(s):$missing_files" >&2
+          fi
           if [ -n "$missing" ]; then
             echo "release ${GITHUB_REF_NAME} has no binary for:$missing" >&2
+          fi
+          if [ -n "$missing_files" ] || [ -n "$missing" ]; then
             echo "upload the missing assets by hand: gh release upload ${GITHUB_REF_NAME} dist/* --clobber" >&2
             exit 1
           fi

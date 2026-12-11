@@ -24,30 +24,53 @@ lang="${1:-zig}"
 [ "$lang" = "zig" ] || { printf 'error: only zig is supported so far\n' >&2; exit 1; }
 
 command -v cc >/dev/null || { printf 'error: a C compiler is required\n' >&2; exit 1; }
+command -v git >/dev/null || { printf 'error: git is required to fetch tree-sitter-zig\n' >&2; exit 1; }
+# tree-sitter regenerates the parser after the patch below, so it gates the
+# whole run: checked here, before the clone/fetch/reset churn, rather than
+# discovered after it, when the checkout has already been rewritten and the
+# patch applied and both are left behind by a missing CLI.
+have_tree_sitter=0
+command -v tree-sitter >/dev/null && have_tree_sitter=1
+if [ -n "${TREE_SITTER_BIN:-}" ] && [ -x "${TREE_SITTER_BIN:-}" ]; then have_tree_sitter=1; fi
+if [ "$have_tree_sitter" -eq 0 ]; then
+  printf 'error: tree-sitter CLI required to regenerate after patch\n' >&2
+  printf 'hint: put it on PATH, or set TREE_SITTER_BIN to its path\n' >&2
+  exit 1
+fi
 
 mkdir -p "$OUT_DIR" "$SRC_DIR"
 if [ ! -d "$SRC_DIR/tree-sitter-zig/.git" ]; then
   git clone --quiet "$REPO_ZIG" "$SRC_DIR/tree-sitter-zig"
+  # A failed clone (network, auth) leaves no .git behind, and `set -e` does
+  # not stop on it because the clone runs as a plain statement whose failure
+  # is the last command of the `if` body: the fetch/checkout/reset below then
+  # die on a missing directory with nothing naming the clone as the step
+  # that failed.
+  [ -d "$SRC_DIR/tree-sitter-zig/.git" ] || {
+    printf 'error: clone of %s did not produce %s\n' "$REPO_ZIG" "$SRC_DIR/tree-sitter-zig" >&2
+    exit 1
+  }
 fi
 git -C "$SRC_DIR/tree-sitter-zig" fetch --quiet origin
 git -C "$SRC_DIR/tree-sitter-zig" checkout --quiet --detach "$REF_ZIG"
 git -C "$SRC_DIR/tree-sitter-zig" reset --quiet --hard "$REF_ZIG"
 git -C "$SRC_DIR/tree-sitter-zig" clean -fdq
 
-cd "$SRC_DIR/tree-sitter-zig"
+cd "$SRC_DIR/tree-sitter-zig" || {
+  printf 'error: %s is not a directory; the clone did not land\n' "$SRC_DIR/tree-sitter-zig" >&2
+  exit 1
+}
 if [ -f "$PATCH" ]; then
   git apply --check "$PATCH"
   git apply "$PATCH"
 fi
 
+# Availability was proven above, before the checkout was touched, so one of
+# these two spellings runs; the missing-CLI case cannot reach here.
 if command -v tree-sitter >/dev/null; then
   tree-sitter generate
-elif [ -n "${TREE_SITTER_BIN:-}" ] && [ -x "$TREE_SITTER_BIN" ]; then
-  "$TREE_SITTER_BIN" generate
 else
-  printf 'error: tree-sitter CLI required to regenerate after patch\n' >&2
-  printf 'hint: put it on PATH, or set TREE_SITTER_BIN to its path\n' >&2
-  exit 1
+  "$TREE_SITTER_BIN" generate
 fi
 
 srcs=(src/parser.c)
