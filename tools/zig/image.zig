@@ -6,8 +6,9 @@
 
 const std = @import("std");
 const lib = @import("lib.zig");
+const logic = @import("image_logic.zig");
 
-const max_image_bytes = 1 << 20;
+const max_image_bytes = logic.max_image_bytes;
 
 export fn run(ptr: u32, len: u32) callconv(.c) u64 {
     return lib.run(ptr, len, tool_main);
@@ -19,9 +20,20 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
     const obj = parsed.object;
     const path = lib.strFieldRequired(obj, "path") orelse return lib.fail(out, "path must be a non-empty string");
 
-    const data = lib.fsRead(path) catch |err| return lib.failErr(out, err, "reading the image");
-    // Keep the base64 + JSON under the guest output cap (lib.out_cap, 2 MiB):
-    // 1 MiB of image encodes to ~1.37 MiB of base64 plus JSON framing.
+    // Bound before allocation, against the named cap, not after the read:
+    // `fsRead` fills the host arena to refill the whole file (it refuses
+    // only past 1 MiB, the cap itself), so an over-cap image used to be
+    // pulled in full and refused afterwards. A usable stat refuses it
+    // here; without one, read at most cap+1 via the range read and
+    // refuse on the tail byte, so a huge file is never fully allocated.
+    if (lib.fsStat(path)) |st_raw| {
+        if (!logic.sizeAccepted(lib.statSize(st_raw))) {
+            return lib.fail(out, "image too large (max 1048576 bytes)");
+        }
+    } else |err| {
+        if (err == error.NotFound) return lib.failErr(out, err, "reading the image");
+    }
+    const data = lib.fsReadRange(path, 0, max_image_bytes + 1) catch |err| return lib.failErr(out, err, "reading the image");
     if (data.len > max_image_bytes) return lib.fail(out, "image too large (max 1048576 bytes)");
 
     const mime = mimeFor(path);

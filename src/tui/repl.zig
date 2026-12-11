@@ -4725,7 +4725,7 @@ const Model = struct {
     /// clears it only once the worker thread owns the parts.
     fn readPendingAttachments(self: *Model) AttachDrain {
         var notices: std.ArrayList([]const u8) = .empty;
-        const drained = readAttachments(self.io, self.gpa, self.arena, self.pending_attach_paths.items, &notices);
+        const drained = readAttachments(self.io, self.gpa, self.arena, std.Io.Dir.cwd(), self.pending_attach_paths.items, &notices);
         for (notices.items) |msg| {
             self.lines.append(self.arena, .{ .text = msg, .dim = true }) catch {};
         }
@@ -9299,6 +9299,7 @@ fn readAttachments(
     io: std.Io,
     gpa: std.mem.Allocator,
     arena: std.mem.Allocator,
+    dir: std.Io.Dir,
     paths: []const []const u8,
     notices: *std.ArrayList([]const u8),
 ) AttachDrain {
@@ -9306,6 +9307,19 @@ fn readAttachments(
     if (paths.len == 0) return out;
     var parts: std.ArrayList(types.ImagePart) = .empty;
     for (paths) |apath| {
+        // Refuse an over-cap file off its stat, before allocating for it:
+        // the bounded read below would still pull cap+1 bytes of a huge
+        // file to learn it was too large. A stat that fails falls through
+        // to that read, which names the failure itself. The mime arm below
+        // stays after the read either way, so a missing over-cap pdf still
+        // reads "cannot read" as before.
+        if (dir.statFile(io, apath, .{})) |st| {
+            if (st.size > attach_max_bytes) {
+                out.failed += 1;
+                notices.append(arena, std.fmt.allocPrint(arena, "attach: '{s}' is larger than the {d} byte limit now, not sent", .{ apath, attach_max_bytes }) catch "attach: an attachment was too large and was not sent") catch {};
+                continue;
+            }
+        } else |_| {}
         // Raw bytes are gpa-owned and freed here: only the base64 is sent, so
         // keeping the original in the session arena held a second full copy of
         // every attachment for the rest of the session (up to 4 MiB apiece, on
@@ -9314,7 +9328,7 @@ fn readAttachments(
         // `.limited(cap + 1)` reports StreamTooLong only past the cap, never
         // at it (verified against std: a file of exactly `cap` bytes reads
         // fine), so the error means "too large" and nothing else.
-        const buf = std.Io.Dir.cwd().readFileAlloc(io, apath, gpa, .limited(attach_max_bytes + 1)) catch |err| {
+        const buf = dir.readFileAlloc(io, apath, gpa, .limited(attach_max_bytes + 1)) catch |err| {
             out.failed += 1;
             const msg = switch (err) {
                 error.StreamTooLong => std.fmt.allocPrint(arena, "attach: '{s}' is larger than the {d} byte limit now, not sent", .{ apath, attach_max_bytes }),
@@ -9391,7 +9405,7 @@ test "readAttachments reports every dropped attachment instead of sending nothin
     // Nothing queued stays silent and sends nothing.
     {
         var notices: std.ArrayList([]const u8) = .empty;
-        const d = readAttachments(io, gpa, arena, &.{}, &notices);
+        const d = readAttachments(io, gpa, arena, tmp.dir, &.{}, &notices);
         try std.testing.expect(d.images == null);
         try std.testing.expectEqual(@as(usize, 0), d.queued);
         try std.testing.expectEqual(@as(usize, 0), notices.items.len);
@@ -9400,7 +9414,7 @@ test "readAttachments reports every dropped attachment instead of sending nothin
     // A readable attachment survives and is labelled from its extension.
     {
         var notices: std.ArrayList([]const u8) = .empty;
-        const d = readAttachments(io, gpa, arena, &.{good}, &notices);
+        const d = readAttachments(io, gpa, arena, tmp.dir, &.{good}, &notices);
         try std.testing.expectEqual(@as(usize, 1), d.images.?.len);
         try std.testing.expectEqualStrings("image/png", d.images.?[0].mime);
         try std.testing.expectEqual(@as(usize, 0), d.failed);
@@ -9413,7 +9427,7 @@ test "readAttachments reports every dropped attachment instead of sending nothin
     // no image and nothing in the transcript.
     {
         var notices: std.ArrayList([]const u8) = .empty;
-        const d = readAttachments(io, gpa, arena, &.{ gone, empty }, &notices);
+        const d = readAttachments(io, gpa, arena, tmp.dir, &.{ gone, empty }, &notices);
         try std.testing.expect(d.images == null);
         try std.testing.expectEqual(@as(usize, 2), d.queued);
         try std.testing.expectEqual(@as(usize, 2), d.failed);
@@ -9428,7 +9442,7 @@ test "readAttachments reports every dropped attachment instead of sending nothin
     // not, rather than one silently standing in for the other.
     {
         var notices: std.ArrayList([]const u8) = .empty;
-        const d = readAttachments(io, gpa, arena, &.{ gone, good }, &notices);
+        const d = readAttachments(io, gpa, arena, tmp.dir, &.{ gone, good }, &notices);
         try std.testing.expectEqual(@as(usize, 1), d.images.?.len);
         try std.testing.expectEqual(@as(usize, 1), d.failed);
         try std.testing.expectEqual(@as(usize, 1), notices.items.len);
@@ -9442,7 +9456,7 @@ test "readAttachments reports every dropped attachment instead of sending nothin
         try tmp.dir.writeFile(io, .{ .sub_path = "big.png", .data = big });
         const big_path = try std.fmt.allocPrint(arena, "{s}/big.png", .{root});
         var notices: std.ArrayList([]const u8) = .empty;
-        const d = readAttachments(io, gpa, arena, &.{big_path}, &notices);
+        const d = readAttachments(io, gpa, arena, tmp.dir, &.{big_path}, &notices);
         try std.testing.expect(d.images == null);
         try std.testing.expectEqual(@as(usize, 1), notices.items.len);
         try std.testing.expect(std.mem.find(u8, notices.items[0], "larger than") != null);
@@ -9455,7 +9469,7 @@ test "readAttachments reports every dropped attachment instead of sending nothin
         try tmp.dir.writeFile(io, .{ .sub_path = "cap.png", .data = at_cap });
         const cap_path = try std.fmt.allocPrint(arena, "{s}/cap.png", .{root});
         var notices: std.ArrayList([]const u8) = .empty;
-        const d = readAttachments(io, gpa, arena, &.{cap_path}, &notices);
+        const d = readAttachments(io, gpa, arena, tmp.dir, &.{cap_path}, &notices);
         try std.testing.expectEqual(@as(usize, 1), d.images.?.len);
         try std.testing.expectEqual(@as(usize, 0), notices.items.len);
     }
@@ -9466,7 +9480,7 @@ test "readAttachments reports every dropped attachment instead of sending nothin
         try tmp.dir.writeFile(io, .{ .sub_path = "report.pdf", .data = "%PDF-1.7" });
         const pdf = try std.fmt.allocPrint(arena, "{s}/report.pdf", .{root});
         var notices: std.ArrayList([]const u8) = .empty;
-        const d = readAttachments(io, gpa, arena, &.{pdf}, &notices);
+        const d = readAttachments(io, gpa, arena, tmp.dir, &.{pdf}, &notices);
         try std.testing.expect(d.images == null);
         try std.testing.expectEqual(@as(usize, 1), notices.items.len);
         try std.testing.expect(std.mem.find(u8, notices.items[0], "not a png") != null);

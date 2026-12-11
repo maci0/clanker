@@ -76,7 +76,13 @@ export function addImageFile(file, els, iconFn, fmtBytesFn) {
     if (comma === -1) { return; }
 
     var b64 = String(reader.result).slice(comma + 1);
+    // Decoded length, not the floor estimate: a payload whose real size is
+    // exactly the cap carries `=` padding the floor still counts, so the
+    // estimate read 2 bytes over the limit and refused a legal image the
+    // server accepts. Padding is at most two `=` at the tail.
     var bytes = Math.floor(b64.length * 3 / 4);
+
+    if (b64.endsWith("==")) { bytes -= 2; } else if (b64.endsWith("=")) { bytes -= 1; }
 
     if (bytes > max_image_bytes) {
       els.sessionStatus.textContent = "That image is " + fmtBytesFn(bytes) + "; the limit is " + fmtBytesFn(max_image_bytes) + ".";

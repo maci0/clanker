@@ -860,7 +860,7 @@ pub fn fsReadTail(path: []const u8, max_bytes: usize) FsError![]const u8 {
     return raw;
 }
 
-fn statSize(st: []const u8) ?u64 {
+pub fn statSize(st: []const u8) ?u64 {
     const v = std.json.parseFromSliceLeaky(std.json.Value, alloc, st, .{}) catch return null;
     if (v != .object) return null;
     const s = v.object.get("size") orelse return null;
