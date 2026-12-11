@@ -12500,7 +12500,50 @@ fn handleWebui(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config, en
             tagged = withWebuiCacheUrls(arena, body, tag, map_json) catch body;
         } else |_| {}
     }
-    respondHtmlGz(gpa, stream, tagged, accepts_gzip, headers_raw, csp);
+    // The tagged document is rebuilt on every request (the tag rewrites
+    // every asset URL), so its gzip cannot live in the render cache's slot
+    // beside the untagged body: compressing it through `gzip_page` keyed on
+    // its own bytes only replays that same per-request work a second time,
+    // and a slot keyed on nothing would hand back the first variant's gzip
+    // under the second's ETag. The tagged bytes are deterministic for a
+    // process (the tag is computed once), so keep them -- and their gzip --
+    // in their own pair, published under the slot's key like every kind.
+    if (tagged.ptr == body.ptr and tagged.len == body.len) {
+        respondHtmlGz(gpa, stream, tagged, accepts_gzip, headers_raw, csp, &gzip_page);
+    } else {
+        const tagged_body = renderTaggedPublish(gpa, tagged);
+        respondHtmlGz(gpa, stream, tagged_body, accepts_gzip, headers_raw, csp, &gzip_page_tagged);
+    }
+}
+
+/// The tagged document and its gzip, kept under their own slots for the
+/// life of the process beside the untagged pair. The tag is computed once
+/// per process and the untagged render never changes under it, so the
+/// tagged bytes are fixed too; without this the document -- the response
+/// that blocks first paint -- was re-tagged and re-gzipped at `.best` on
+/// every single request.
+var render_page_tagged: RenderCache = .{};
+var gzip_page_tagged: GzipCache = .{};
+
+/// The tagged document to serve: the process-kept copy when this request
+/// published it or found it published, else the copy tagged for this
+/// request alone. A claim that cannot keep its copy hands the slot back
+/// rather than burning it, so the next request can still publish -- the
+/// same rule `renderWebuiCached` follows for the untagged body.
+fn renderTaggedPublish(gpa: std.mem.Allocator, tagged: []const u8) []const u8 {
+    switch (render_page_tagged.state.load(.acquire)) {
+        .ready => return render_page_tagged.body,
+        .idle, .rendering => {},
+    }
+    if (webui_assets.renderClaim(&render_page_tagged)) {
+        if (gpa.dupe(u8, tagged)) |owned| {
+            webui_assets.renderPublish(&render_page_tagged, owned);
+            return owned;
+        } else |_| {
+            webui_assets.renderAbandon(&render_page_tagged);
+        }
+    }
+    return tagged;
 }
 
 /// Import map for first-party `/webui/...` specifiers. Keys are the untagged
@@ -19014,7 +19057,7 @@ const webui_csp = "default-src 'none'; script-src 'self'; style-src 'self' 'unsa
 /// ETag lets an unchanged reload confirm freshness with a 304 instead of a
 /// full response, while still picking up a rebuild immediately: the hash is
 /// taken from the actual served body, which hot-reload replaces process-wide.
-fn respondHtmlGz(gpa: std.mem.Allocator, stream: std.Io.net.Stream, body: []const u8, accepts_gzip: bool, headers_raw: []const u8, csp: []const u8) void {
+fn respondHtmlGz(gpa: std.mem.Allocator, stream: std.Io.net.Stream, body: []const u8, accepts_gzip: bool, headers_raw: []const u8, csp: []const u8, gz_cache: *GzipCache) void {
     var etag_buf: [16]u8 = undefined;
     const etag = etagFor(&etag_buf, body);
     if (ifNoneMatchHits(headers_raw, etag)) {
@@ -19024,7 +19067,7 @@ fn respondHtmlGz(gpa: std.mem.Allocator, stream: std.Io.net.Stream, body: []cons
         raw_http.writeAllFd(stream.socket.handle, hdr);
         return;
     }
-    const gzipped = if (accepts_gzip) gzipCached(gpa, &gzip_page, body) else null;
+    const gzipped = if (accepts_gzip) gzipCached(gpa, gz_cache, body) else null;
     const out = gzipped orelse body;
     request_status = 200;
     const encoding: []const u8 = if (gzipped != null) "Content-Encoding: gzip\r\n" else "";

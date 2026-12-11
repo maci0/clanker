@@ -29,6 +29,14 @@ export function focusableIn(node) {
     .filter(function (n) { return n.getClientRects().length > 0; });
 }
 
+/* The list-row shapes the command palette and app.js's prompt rows share.
+   They live here, with the overlay helpers both already import, because the
+   palette module itself loads lazily: prompt rows render on first paint and
+   must not pull the palette chunk in to name a class. */
+export const PALETTE_ITEM_CLASS = "flex min-h-9 cursor-pointer items-center gap-2 rounded-plate px-2 py-1 font-sans text-sm text-fg hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-1 aria-selected:border aria-selected:border-rule aria-selected:bg-surface-2 aria-selected:font-medium";
+export const PALETTE_KIND_CLASS = "min-w-18 flex-none text-sm text-fg-muted";
+export const PALETTE_LABEL_CLASS = "min-w-0 overflow-hidden text-ellipsis whitespace-nowrap";
+
 export function trapOverlayTab(e, node) {
   var items = focusableIn(node);
   if (!items.length) { e.preventDefault(); return; }

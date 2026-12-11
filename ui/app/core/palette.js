@@ -1,6 +1,6 @@
 // Vanilla, no bundler. Command palette — entries + rendering + keyboard.
 import { fuzzyMatch as utilFuzzyMatch, plural as utilPlural, view_digit_max } from "./utils.js";
-import { openOverlay as overlayOpen, closeOverlay as overlayClose, trapOverlayTab as overlayTrapTab } from "./overlay.js";
+import { openOverlay as overlayOpen, closeOverlay as overlayClose, trapOverlayTab as overlayTrapTab, PALETTE_ITEM_CLASS as PALETTE_ITEM_CLASS_FROM_OVERLAY, PALETTE_KIND_CLASS as PALETTE_KIND_CLASS_FROM_OVERLAY, PALETTE_LABEL_CLASS as PALETTE_LABEL_CLASS_FROM_OVERLAY } from "./overlay.js";
 
 var _VIEWS = null;
 var _showView = null;
@@ -16,13 +16,13 @@ var _setOpenCardId = null;
 var paletteItems = [];
 var paletteIndex = 0;
 
-/* The palette row's shapes. They are the same three lists core/ui.js exports —
-   app.js builds the prompt rows with those — but this module is imported
-   directly by a suite that has no page import map, so reaching into ui.js
-   (which imports the vendored signals module) would make it unimportable. */
-export const PALETTE_ITEM_CLASS = "flex min-h-9 cursor-pointer items-center gap-2 rounded-plate px-2 py-1 font-sans text-sm text-fg hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-1 aria-selected:border aria-selected:border-rule aria-selected:bg-surface-2 aria-selected:font-medium";
-export const PALETTE_KIND_CLASS = "min-w-18 flex-none text-sm text-fg-muted";
-export const PALETTE_LABEL_CLASS = "min-w-0 overflow-hidden text-ellipsis whitespace-nowrap";
+/* The palette row's shapes live in core/overlay.js beside the overlay
+   helpers, re-exported here for the suites that import this module
+   directly. app.js imports them from overlay.js: this module loads lazily
+   on the first Ctrl+K, and first-paint prompt rows must not pull it in. */
+export const PALETTE_ITEM_CLASS = PALETTE_ITEM_CLASS_FROM_OVERLAY;
+export const PALETTE_KIND_CLASS = PALETTE_KIND_CLASS_FROM_OVERLAY;
+export const PALETTE_LABEL_CLASS = PALETTE_LABEL_CLASS_FROM_OVERLAY;
 
 export function paletteEntries() {
   var out = [];
@@ -141,7 +141,7 @@ function runPalette(i) {
   if (entry) entry.run();
 }
 
-function openPalette() {
+export function openPalette() {
   _el.paletteInput.value = "";
   paletteIndex = 0;
   overlayOpen(_el.palette, _el.paletteInput);

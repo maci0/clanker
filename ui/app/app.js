@@ -10,7 +10,7 @@ import { makeLineSplitter as makeLineSplitterMod, pumpInto, onLive as liveOn, li
 import { makeSteerLedger, steerAdd, steerMark, steerApplyOldest, steerUnapplied, steerClear, steerPreview, steeredText as steeredMessageText, renderSteerList } from "./core/steer.js";
 import { renderMarkdownWithFences as mdRenderMarkdownWithFences, finalizeAnswer as mdFinalizeAnswer } from "./lib/markdown.js";
 import { boardActionLine as boardActionLineMod } from "./lib/board.js";
-import { openOverlay as overlayOpen, closeOverlay as overlayClose } from "./core/overlay.js";
+import { openOverlay as overlayOpen, closeOverlay as overlayClose, trapOverlayTab as overlayTrapTab, PALETTE_ITEM_CLASS, PALETTE_KIND_CLASS, PALETTE_LABEL_CLASS } from "./core/overlay.js";
 import { clearMarks as searchClear, markMatches as searchMark, turnForMessage } from "./core/search.js";
 import { loadPrompts as compLoadPrompts, savePrompts as compSavePrompts, promptQuery as compPromptQuery, autoGrow as compAutoGrow, contextLabel as compContextLabel, transcriptMarkdown as compTranscriptMarkdown, downloadText as compDownloadText, forgetPrompt as compForgetPrompt, setActiveItem as compSetActiveItem, loadDrafts as compLoadDrafts, saveDrafts as compSaveDrafts, draftFor as compDraftFor, setDraft as compSetDraft } from "./core/composer.js";
 import { nearBottom as scrollNearBottom, prefersReducedMotion as scrollPrefersReducedMotion, syncScrollButton as scrollSyncButton, scrollChatToLatest as scrollChatLatest, conversationScroller as scrollChatBox } from "./core/scroll.js";
@@ -19,7 +19,12 @@ import { renderUsageTable as usageRenderTable } from "./core/usage.js";
 import { renderStatusInto as statusRenderInto } from "./core/status.js";
 import { pendingImages as attachImages, renderAttachments as attachRender, addMediaFile as attachAddMedia } from "./core/attachments.js";
 import { bindPlugins as pluginsBind, loadWebuiPlugins as pluginsLoadWebuiPlugins, pluginViewShown as pluginsViewShown } from "./core/plugins.js";
-import { bindPalette as paletteBind, paletteKeyHandler as paletteKeyHandle, PALETTE_ITEM_CLASS, PALETTE_KIND_CLASS, PALETTE_LABEL_CLASS } from "./core/palette.js";
+// core/palette.js is NOT imported statically: a chat-only visit never opens
+// the command palette, so its ~3K gz rides the lazy chunk that loadPaletteModule
+// fetches on the first Ctrl+K / palette-open click. The Tab/Escape/? handling
+// that used to live in paletteKeyHandler stays eager below (it must trap
+// overlays that exist before the palette ever loads); only opening the
+// palette itself waits for the chunk.
 import { loadProviders as mpLoadProviders, runOptions as mpRunOptions, syncSubmitLabel as mpSyncSubmit, bindModelPicker as mpBind, applyChatPrefs as mpApplyChatPrefs, openModelPicker as mpOpen, toggleModelPicker as mpToggle, setModelChipLabel as mpSetChip } from "./core/modelpicker.js";
 import { goalStatusLabel } from "./core/goals.js";
 import { createAnswerHead, ANSWER_LABEL } from "./core/ai-disclosure.js";
@@ -5658,18 +5663,82 @@ paletteRefs.knownSessionsHolder = knownSessionsHolder;
 paletteRefs.allToolsHolder = allToolsHolder;
 paletteRefs.sessionLabel = sessionLabel;
 paletteRefs.runLabel = runLabel;
-paletteBind({
-  VIEWS, showView, el,
-  refs: paletteRefs,
-  setRailOpen, switchSession, openRun, renderBoard, showToolDetail,
-  setOpenCardId
-});
+/* The command palette chunk (core/palette.js) loads on first use: the
+   Ctrl+K keystroke below or a click on the palette-open button, whichever
+   comes first. `paletteBound` runs the module's bind exactly once -- its
+   listeners duplicate on a second call -- and a failed chunk drops its
+   promise so the next attempt retries instead of replaying the error, the
+   same rule every lazy view loader here follows. `paletteOpenMod` lets the
+   eager key handler open the palette once the chunk is in without knowing
+   how it got there. */
+var paletteModulePromise = null;
+var paletteOpenMod = null;
+function loadPaletteModule() {
+  if (!paletteModulePromise) paletteModulePromise = import("./core/palette.js").then(function (m) {
+    m.bindPalette({
+      VIEWS, showView, el,
+      refs: paletteRefs,
+      setRailOpen, switchSession, openRun, renderBoard, showToolDetail,
+      setOpenCardId
+    });
+    paletteOpenMod = m.openPalette || null;
+    return m;
+  }).catch(function (err) {
+    paletteModulePromise = null;
+    paletteOpenMod = null;
+    throw err;
+  });
+  return paletteModulePromise;
+}
+function openPaletteLazy() {
+  if (paletteOpenMod) { paletteOpenMod(); return; }
+  loadPaletteModule().then(function (m) { if (m.openPalette) m.openPalette(); }).catch(function (err) {
+    showLoadError(el.paletteList, "Command palette failed to load" + (err && err.message ? ": " + err.message : "") + ".", openPaletteLazy);
+    if (el.palette) { el.palette.hidden = false; }
+  });
+}
+/* Tab trapping, Escape and `?` stay eager: they guard overlays that exist
+   before the palette chunk ever loads (the help sheet, a text prompt, the
+   workspace dialog), so they cannot wait on it. Ctrl+K is the one key that
+   needs the chunk, and it loads it on demand above. Once the chunk is in,
+   its own paletteKeyHandler is not registered a second time -- this handler
+   covers the palette's Tab/Escape arms by element, so wiring both would
+   double-handle every keystroke. */
+function paletteKeyHandleEager(e) {
+  if (e.key === "Tab") {
+    if (el.workspaceNewDialog && !el.workspaceNewDialog.hidden) { overlayTrapTab(e, el.workspaceNewDialog); return true; }
+    if (el.textPrompt && !el.textPrompt.hidden) { overlayTrapTab(e, el.textPrompt); return true; }
+    if (el.palette && !el.palette.hidden) { overlayTrapTab(e, el.palette); return true; }
+    if (el.help && !el.help.hidden) { overlayTrapTab(e, el.help); return true; }
+    return false;
+  }
+  if (e.key === "Escape") {
+    if (el.workspaceNewDialog && !el.workspaceNewDialog.hidden) { overlayClose(el.workspaceNewDialog); e.preventDefault(); return true; }
+    if (el.textPrompt && !el.textPrompt.hidden) { finishTextPrompt(null); e.preventDefault(); return true; }
+    if (el.palette && !el.palette.hidden) { overlayClose(el.palette); e.preventDefault(); return true; }
+    if (el.rail && el.rail.getAttribute("data-open") === "true") { setRailOpen(false); if (el.railToggle) el.railToggle.focus(); e.preventDefault(); return true; }
+    if (el.help && !el.help.hidden) { overlayClose(el.help); e.preventDefault(); return true; }
+    return false;
+  }
+  if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) {
+    e.preventDefault();
+    if (el.palette && !el.palette.hidden) { overlayClose(el.palette); } else { openPaletteLazy(); }
+    return true;
+  }
+  if (e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    var t = e.target;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return false;
+    if (el.help && el.help.hidden) { e.preventDefault(); openOverlay(el.help, el.helpClose); return true; }
+    return false;
+  }
+  return false;
+}
 document.addEventListener("keydown", function (e) {
   // Trello/Slack-style card modal owns focus while open — Esc closes, Tab
   // traps. Lives in features/board.js with the rest of the modal; the
   // handler is only wired once the board module has been loaded.
   if (cardModalKeyHandler && cardModalKeyHandler(e)) return;
-  if (paletteKeyHandle(e, { el, finishTextPrompt, setRailOpen })) return;
+  if (paletteKeyHandleEager(e)) return;
 });
 
 // Settings surface wires the same header affordances (single source of truth)

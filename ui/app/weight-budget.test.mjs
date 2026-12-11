@@ -288,11 +288,13 @@ test("eager JS stays inside its weight budget", function () {
   // goals and tools. The list now counts what it left out and names the way out
   // ("N more matches. Type more to narrow the list."), and its no-match line is
   // a plain note rather than a row wearing the pickable option's classes
-  // (~0.1K gz). core/palette.js is already in the eager closure — Ctrl+K is
-  // bound at startup — so this costs a chat-only visit the bytes of a sentence.
+  // (~0.1K gz). core/palette.js now loads lazily on first Ctrl+K,
+  // and the eager key handler it left behind is what bound at startup costs.
   // Raised to 166 for the dialog names, emoji button names, and chat
-  // search/pins focus restore: executable bytes at 165.2K gz.
-  assert.ok(eagerJsGz <= 166, `eager JS is ${eagerJsGz.toFixed(1)}K gz; budget is 166K`);
+  // search/pins focus restore: executable bytes at 165.2K gz. Deferring
+  // core/palette.js above brings the merged eager set back under 165
+  // (163.6K gz measured), so the budget returns to 165 with those bytes in.
+  assert.ok(eagerJsGz <= 165, `eager JS is ${eagerJsGz.toFixed(1)}K gz; budget is 165K`);
 });
 
 test("first paint stays inside its weight budget", function () {
@@ -342,8 +344,12 @@ test("single large files stay inside their budgets", function () {
   // per that instruction rather than by trimming a needed attribute.
   // 267 for the chat emoji buttons' spoken names and the search/pins focus
   // restore (executable bytes, ~0.2K gz on the 165 budget below).
+  // 271 for deferring core/palette.js (~3.5K raw of comments and loader in
+  // app.js, wire weight flat at 163.1K gz eager): the eager handler that
+  // replaced paletteKeyHandler is the price of keeping Tab/Escape on first
+  // paint while the palette chunk itself waits for Ctrl+K.
   const appJsRaw = fileBytes("app.js").length / KiB;
-  assert.ok(appJsRaw <= 267, `app.js is ${appJsRaw.toFixed(1)}K raw; budget is 267K`);
+  assert.ok(appJsRaw <= 271, `app.js is ${appJsRaw.toFixed(1)}K raw; budget is 271K`);
   const htmlRaw = fileBytes("index.html").length / KiB;
   assert.ok(htmlRaw <= 108, `index.html is ${htmlRaw.toFixed(1)}K raw; budget is 108K`);
 });

@@ -57,7 +57,6 @@
 <link rel="modulepreload" href="/webui/core/status.js">
 <link rel="modulepreload" href="/webui/core/attachments.js">
 <link rel="modulepreload" href="/webui/core/plugins.js">
-<link rel="modulepreload" href="/webui/core/palette.js">
 <link rel="modulepreload" href="/webui/core/ai-disclosure.js">
 <link rel="modulepreload" href="/webui/core/chatprefs.js">
 <link rel="modulepreload" href="/webui/core/run-metrics.js">
@@ -1181,7 +1180,9 @@ tokens and the rules.
      visit that never leaves chat downloads none of them. core/tools.js is
      lazy for the same reason: it only renders the Tools and Prompts views, and
      lib/graph.js loads with the first run graph drawn. Schedule, Search,
-     and Compare are disk plugins under ui/plugins/. -->
+     and Compare are disk plugins under ui/plugins/. core/palette.js is lazy
+     for the same reason: the palette chunk loads on the first Ctrl+K or
+     palette-open click (app.js keeps the Tab/Escape/? handling eager). -->
 <script type="module" src="/webui/preact-boot.js"></script>
 <script type="module" src="/webui/core/utils.js"></script>
 <script type="module" src="/webui/core/icons.js"></script>
@@ -1203,7 +1204,6 @@ tokens and the rules.
 <script type="module" src="/webui/core/status.js"></script>
 <script type="module" src="/webui/core/attachments.js"></script>
 <script type="module" src="/webui/core/plugins.js"></script>
-<script type="module" src="/webui/core/palette.js"></script>
 <script type="module" src="/webui/core/modelpicker.js"></script>
 <script type="module" src="/webui/core/usage.js"></script>
 <!-- These three carry no tag of their own until now, and app.js imports all

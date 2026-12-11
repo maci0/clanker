@@ -287,6 +287,14 @@ pub const GzipCache = struct {
     /// Only read after `state` reads `.ready`, which is stored with release
     /// ordering after this is written.
     body: []const u8 = &.{},
+    /// Identity of the bytes `body` is the gzip of: their length and hash.
+    /// One slot can be offered more than one body -- the document is cached
+    /// untagged and then served with its cache-bust tag and import map
+    /// rewritten in -- so a ready slot may only answer a caller whose bytes
+    /// hash the same. Written before the `.ready` store, read only after
+    /// `.ready` loads acquire, like `body`.
+    key_len: usize = 0,
+    key_hash: u64 = 0,
 
     const State = enum(u8) { idle, compressing, ready, failed };
 };
@@ -356,10 +364,29 @@ pub fn gzipCache(kind: Kind) *GzipCache {
     return &gzip_caches[@intFromEnum(kind)];
 }
 
+/// The key a `GzipCache` slot is published under: the bytes' length and a
+/// Wyhash. Hashing on every hit costs a pass over the body -- nothing beside
+/// a gzip `.best` pass -- and is what keeps one slot from answering for a
+/// different body than the one it compressed.
+pub fn gzipKeyFor(raw: []const u8) struct { len: usize, hash: u64 } {
+    return .{ .len = raw.len, .hash = std.hash.Wyhash.hash(0x6A09E667F3BCC909, raw) };
+}
+
 pub fn gzipCached(gpa: std.mem.Allocator, cache: *GzipCache, raw: []const u8) ?[]const u8 {
+    const key = gzipKeyFor(raw);
     switch (cache.state.load(.acquire)) {
-        .ready => return cache.body,
-        .failed, .compressing => return null,
+        // A ready slot answers only its own bytes. Offering it a different
+        // body (the tagged document after the untagged one published) used
+        // to hand back the first body's gzip under the second's ETag; a
+        // mismatch serves this request uncompressed -- always correct --
+        // rather than evicting what every other visitor is hitting.
+        .ready => return if (cache.key_len == key.len and cache.key_hash == key.hash) cache.body else null,
+        // `.failed` remembers a body that would not compress. A different
+        // body offered to the same slot was never attempted, so it is
+        // served uncompressed this once rather than pinned to identity
+        // encoding for the life of the process on another body's failure.
+        .failed => return null,
+        .compressing => return null,
         .idle => {},
     }
     if (cache.state.cmpxchgStrong(.idle, .compressing, .acq_rel, .acquire) != null) return null;
@@ -368,12 +395,16 @@ pub fn gzipCached(gpa: std.mem.Allocator, cache: *GzipCache, raw: []const u8) ?[
     // reused for every request after, so the extra CPU here is paid once
     // while the smaller body is what every visitor actually downloads.
     const compressed = gzipAlloc(gpa, raw, .best) orelse {
+        cache.key_len = key.len;
+        cache.key_hash = key.hash;
         cache.state.store(.failed, .release);
         return null;
     };
     // Published in this order so a thread that reads `.ready` is guaranteed to
-    // see the finished slice.
+    // see the finished slice (and its key, written the same way).
     cache.body = compressed;
+    cache.key_len = key.len;
+    cache.key_hash = key.hash;
     cache.state.store(.ready, .release);
     return compressed;
 }
@@ -463,4 +494,23 @@ test "cache-bust prefix is stripped only when well-formed" {
     const plain = normalizePath("/webui/core/utils.js", &buf);
     try std.testing.expect(!plain.tagged);
     try std.testing.expectEqualStrings("/webui/core/utils.js", plain.path);
+}
+
+test "a gzip slot answers only the bytes it compressed" {
+    // The document is cached untagged and then served tagged, so one slot
+    // can be offered two bodies. Answering the second with the first's
+    // gzip under the second's ETag is a corrupt response, not a cache hit:
+    // the slot must refuse, and the caller serves its own bytes instead.
+    var cache: GzipCache = .{};
+    const first = "untagged document";
+    const second = "tagged document, rewritten";
+    const got = gzipCached(std.testing.allocator, &cache, first).?;
+    try std.testing.expect(got.len > 0);
+    try std.testing.expect(gzipCached(std.testing.allocator, &cache, second) == null);
+    // Same bytes again still hit, and a fresh slot compresses the second
+    // body on its own terms.
+    try std.testing.expectEqualStrings(got, gzipCached(std.testing.allocator, &cache, first).?);
+    var other: GzipCache = .{};
+    const got2 = gzipCached(std.testing.allocator, &other, second).?;
+    try std.testing.expect(got2.len > 0);
 }
