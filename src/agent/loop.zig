@@ -4860,6 +4860,112 @@ test "worker sandbox delegates the descriptor's session grant through host.sandb
     try std.testing.expect(!sb2.session);
 }
 
+test "executeCalls bands distinct tools and lands every result in its own slot" {
+    // The parallel pass is the only place a batch fans out to worker
+    // threads, and its contract is the serial one: results come back aligned
+    // with `calls`, byte for byte, whatever order the workers finish in.
+    // Eight distinct tool names force eight workers (a fallback to the
+    // sequential pass would still answer, so the slot assertions alone
+    // cannot tell the paths apart -- the reversed second batch is what
+    // catches a result written to a handle's position instead of its slot,
+    // and the trailing duplicate name is what catches a worker pass that
+    // also claimed the stateful-module call). Every name maps to the same
+    // deterministic crc32 guest, so the expected bytes are known without
+    // a reference run: each slot's output is a fixed CRC-32 (the guest
+    // returns just the hex digest) compared byte for byte.
+    const gpa = std.testing.allocator;
+    var threaded = std.Io.Threaded.init(gpa, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    var envmap = std.process.Environ.Map.init(gpa);
+    defer envmap.deinit();
+    try envmap.put("PATH", "/bin:/usr/bin");
+
+    var cfg = config.Config{};
+    var ctx = client.Ctx{ .io = io, .gpa = gpa, .environ_map = &envmap, .cfg = &cfg };
+
+    var arena_state = std.heap.ArenaAllocator.init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var reg = registry.Registry{};
+    defer reg.tools.deinit(gpa);
+    const names = [_][]const u8{ "calc_a", "calc_b", "calc_c", "calc_d", "calc_e", "calc_f", "calc_g", "calc_h" };
+    for (names) |name| {
+        try reg.tools.put(gpa, name, .{
+            .name = name,
+            .description = "",
+            .wasm = "zig-out/tools/crc32.wasm",
+            .input_schema = .null,
+        });
+    }
+
+    var agent = Agent{
+        .ctx = &ctx,
+        .arena = arena,
+        .provider = undefined,
+        .cfg = &cfg,
+        .reg = &reg,
+        .tool_defs = &.{},
+        .max_iterations = 1,
+        .system_prompt_text = "",
+    };
+    defer {
+        var mit = agent.modules.iterator();
+        while (mit.next()) |kv| kv.value_ptr.*.mod.deinit();
+        agent.deinit();
+    }
+
+    const Case = struct {
+        name: []const u8,
+        text: []const u8,
+        want: []const u8,
+    };
+    // Distinct payloads per slot (the lengths differ too, so an empty or
+    // truncated result cannot pass for another slot's), each with the
+    // CRC-32/ISO-HDLC the guest must return, as its exact output bytes.
+    const table = [_]struct { text: []const u8, crc: []const u8 }{
+        .{ .text = "123456789", .crc = "{\"ok\":true,\"text\":\"cbf43926\"}" },
+        .{ .text = "a", .crc = "{\"ok\":true,\"text\":\"e8b7be43\"}" },
+        .{ .text = "abc", .crc = "{\"ok\":true,\"text\":\"352441c2\"}" },
+        .{ .text = "hello world", .crc = "{\"ok\":true,\"text\":\"0d4a1185\"}" },
+        .{ .text = "The quick brown fox jumps over the lazy dog", .crc = "{\"ok\":true,\"text\":\"414fa339\"}" },
+        .{ .text = "1234567890", .crc = "{\"ok\":true,\"text\":\"261daee5\"}" },
+        .{ .text = "clanker parallel tool dispatch", .crc = "{\"ok\":true,\"text\":\"6832e9f1\"}" },
+        .{ .text = "eight workers, nine slots, every result in place", .crc = "{\"ok\":true,\"text\":\"29c93b10\"}" },
+    };
+
+    // One batch in registry order, one reversed, each with a duplicate of
+    // the first name appended: the duplicate must run on the sequential
+    // path and must not disturb the first slot's parallel result.
+    for (0..2) |round| {
+        const cases = try arena.alloc(Case, names.len + 1);
+        for (cases[0..names.len], 0..) |*c, i| {
+            const idx = if (round == 0) i else names.len - 1 - i;
+            const row = table[idx];
+            c.* = .{ .name = names[idx], .text = row.text, .want = row.crc };
+        }
+        cases[names.len] = .{ .name = "calc_a", .text = "123456789", .want = "{\"ok\":true,\"text\":\"cbf43926\"}" };
+
+        const calls = try arena.alloc(types.ToolCall, cases.len);
+        for (cases, calls) |c, *tc| {
+            tc.* = .{
+                .id = "t",
+                .name = c.name,
+                .arguments = try std.fmt.allocPrint(arena, "{{\"text\":\"{s}\"}}", .{c.text}),
+            };
+        }
+
+        const results = try agent.executeCalls(calls);
+        try std.testing.expectEqual(cases.len, results.len);
+        for (cases, results) |c, maybe| {
+            const content = maybe orelse return error.TestUnexpectedResult;
+            try std.testing.expectEqualStrings(c.want, content);
+        }
+    }
+}
+
 test "maybeCompactMessages drops the middle, keeps the system prompt and the recent tail" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
