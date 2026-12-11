@@ -317,14 +317,14 @@ def check(doc_path, list_all):
 # waiver, and a waiver is how the last three passes each reported green over 96
 # stale references. Each string below was taken from the line it describes.
 ASSERTED = {
-    ('src/cli.zig', '8974-8979'): ('on_proxy', 'authorize'),
-    ('src/cli.zig', '9315'): ('"/api/run"',),
-    ('src/cli.zig', '9311'): ('"/api/ask"',),
+    ('src/cli.zig', '8976-8980'): ('on_proxy', 'authorize'),
+    ('src/cli.zig', '9317'): ('"/api/run"',),
+    ('src/cli.zig', '9313'): ('"/api/ask"',),
     ('src/cli.zig', '9129'): ('is_mcp_servers', '"/api/mcp/servers"'),
-    ('src/cli.zig', '8908-8911'): ('max_body_bytes',),
-    ('src/cli.zig', '10797'): ('max_image_bytes',),
-    ('src/cli.zig', '10797-10798'): ('max_run_images',),
-    ('src/cli.zig', '9036'): ('request_head',),
+    ('src/cli.zig', '8913'): ('max_body_bytes',),
+    ('src/cli.zig', '10799'): ('max_image_bytes',),
+    ('src/cli.zig', '10799-10800'): ('max_run_images',),
+    ('src/cli.zig', '9038'): ('request_head',),
     ('src/cli.zig', '13095'): ('handleMcpServers',),
     # A command-table row, not a symbol definition: the `clanker update`
     # surface lives in `src/cli/update.zig`, and its entry in the CLI's verb
@@ -334,7 +334,7 @@ ASSERTED = {
     # `req.backend` check the R1/T7 rows point at, and no symbol either cell
     # names is defined there, so the row falls through to this table and the
     # cited line has to say what it says.
-    ('src/cli.zig', '17963'): ('req.backend',),
+    ('src/cli.zig', '17965'): ('req.backend',),
     ('src/cli.zig', '4910'): ('acp_vendor.Name.parse', 'BadBackend'),
     ('src/config.zig', '1110'): ('a2a: bool = true',),
     ('docs/README.md', '1623'): ('There is no authentication',),
@@ -357,10 +357,10 @@ ASSERTED = {
     # names (safeJoin, read_file, env_allow) live in other files, so the
     # keyword rule cannot see them from the cited span.
     ('src/util/secret_dotenv.zig', '49'): ('isSecretDotenvPath',),
-    ('src/cli.zig', '15018'): ('isSecretDotenvName',),
-    ('src/cli.zig', '15031'): ('pathHasSymlinkComponent', 'symlinked'),
-    ('src/cli.zig', '15118'): ('isOwnerOnlyFile',),
-    ('src/cli.zig', '15104'): ('isSecretDotenvName',),
+    ('src/cli.zig', '15020'): ('isSecretDotenvName',),
+    ('src/cli.zig', '15033'): ('pathHasSymlinkComponent', 'symlinked'),
+    ('src/cli.zig', '15120'): ('isOwnerOnlyFile',),
+    ('src/cli.zig', '15106'): ('isSecretDotenvName',),
     ('src/cli.zig', '9161'): ('health/live',),
     ('docs/README.md', '865'): ('repl_exec_allow',),
     ('docs/README.md', '1625'): ('What it binds',),
