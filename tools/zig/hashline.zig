@@ -153,6 +153,12 @@ pub fn apply(
     // spliced out of the original text in a single ascending walk instead of
     // rebuilding the whole file once per hunk, which cost an H-hunk edit H
     // full copies of the file in the arena.
+    //
+    // Line offsets are a prefix sum built once (O(L)), not `lineOffset`
+    // re-summing `lines[0..idx]` per hunk (O(H*L) on a large file).
+    const offsets = try alloc.alloc(usize, lines.len + 1);
+    offsets[0] = 0;
+    for (lines, 0..) |ln, i| offsets[i + 1] = offsets[i] + ln.len;
     const Edit = struct { start: usize, end: usize, new_text: []const u8, start_line: u32, needs_sep: bool };
     var edits: std.ArrayList(Edit) = .empty;
     defer edits.deinit(alloc);
@@ -166,9 +172,9 @@ pub fn apply(
     while (idx > 0) {
         idx -= 1;
         const r = resolved.items[idx];
-        const start_off = lineOffset(lines, r.start);
+        const start_off = offsets[r.start];
         const end_off = if (r.start +| r.hunk.old_count < lines.len)
-            lineOffset(lines, r.start + r.hunk.old_count)
+            offsets[r.start + r.hunk.old_count]
         else
             src.len;
         // The length the spliced text has reached by the time this hunk lands:
@@ -215,6 +221,14 @@ pub fn apply(
 
 fn splitLines(alloc: std.mem.Allocator, src: []const u8) ![][]const u8 {
     var out: std.ArrayList([]const u8) = .empty;
+    // Count newlines first so the slice list is allocated once instead of
+    // doubling (and copying) per growth step on a many-line file.
+    var cap: usize = 0;
+    for (src) |c| {
+        if (c == '\n') cap += 1;
+    }
+    if (src.len == 0 or src[src.len - 1] != '\n') cap += 1;
+    try out.ensureTotalCapacity(alloc, cap);
     var i: usize = 0;
     while (i < src.len) {
         const rest = src[i..];
@@ -228,12 +242,6 @@ fn splitLines(alloc: std.mem.Allocator, src: []const u8) ![][]const u8 {
         // trailing newline does not add an extra empty line
     }
     return out.toOwnedSlice(alloc);
-}
-
-fn lineOffset(lines: []const []const u8, idx: usize) usize {
-    var n: usize = 0;
-    for (lines[0..idx]) |ln| n += ln.len;
-    return n;
 }
 
 fn findAnchor(lines: []const []const u8, hunk: Hunk, tolerance: usize) ?usize {

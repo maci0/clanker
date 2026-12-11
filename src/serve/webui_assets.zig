@@ -410,31 +410,25 @@ pub fn gzipCached(gpa: std.mem.Allocator, cache: *GzipCache, raw: []const u8) ?[
 }
 
 pub fn gzipAlloc(gpa: std.mem.Allocator, raw: []const u8, level: std.compress.flate.Compress.Options) ?[]const u8 {
-    // Sized to the input: a compressed form that needs more room than the
-    // original is not worth serving, and running out of space here just means
-    // falling back to the identity encoding.
-    const dest = gpa.alloc(u8, raw.len) catch return null;
-    const window = gpa.alloc(u8, std.compress.flate.max_window_len) catch {
-        gpa.free(dest);
-        return null;
-    };
+    // Bounded by input plus gzip framing (10-byte header, 8-byte footer,
+    // deflate block overhead): a buffer sized to exactly `raw.len` can
+    // never hold the framed output, so every body incompressible or small
+    // enough that framing exceeds the saving fell back to identity -- and
+    // for a body under 9 bytes `Compress.init`'s `> 8` assert fired in
+    // Debug. The cap keeps a never-shrinking body from allocating more
+    // than input + slack, so running out of space still just means
+    // serving the identity encoding.
+    const cap = std.math.add(usize, raw.len, 64) catch return null;
+    var out = std.Io.Writer.Allocating.initCapacity(gpa, cap) catch return null;
+    errdefer out.deinit();
+    const window = gpa.alloc(u8, std.compress.flate.max_window_len) catch return null;
     defer gpa.free(window);
 
-    var out: std.Io.Writer = .fixed(dest);
-    var compress = std.compress.flate.Compress.init(&out, window, .gzip, level) catch {
-        gpa.free(dest);
-        return null;
-    };
-    compress.writer.writeAll(raw) catch {
-        gpa.free(dest);
-        return null;
-    };
-    compress.finish() catch {
-        gpa.free(dest);
-        return null;
-    };
+    var compress = std.compress.flate.Compress.init(&out.writer, window, .gzip, level) catch return null;
+    compress.writer.writeAll(raw) catch return null;
+    compress.finish() catch return null;
 
-    return dest[0..out.end];
+    return out.toOwnedSlice() catch return null;
 }
 
 test "every cache kind gets its own slot" {
@@ -510,7 +504,11 @@ test "a gzip slot answers only the bytes it compressed" {
     // Same bytes again still hit, and a fresh slot compresses the second
     // body on its own terms.
     try std.testing.expectEqualStrings(got, gzipCached(std.testing.allocator, &cache, first).?);
+    // The slot owns `got` for the process's life; hand it back so the
+    // testing allocator does not report the publish as a leak.
+    std.testing.allocator.free(cache.body);
     var other: GzipCache = .{};
     const got2 = gzipCached(std.testing.allocator, &other, second).?;
     try std.testing.expect(got2.len > 0);
+    std.testing.allocator.free(other.body);
 }
