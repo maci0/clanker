@@ -2,6 +2,23 @@
 
 Append dated changes with their request, evidence, and verification.
 
+## 2026-12-11: ck_tool callee sandbox enrichment parity
+
+`childSandbox` (`src/sandbox/host.zig`) copied the caller's sandbox and
+overwrote the raw descriptor fields, while `sandboxFor` — the single
+derivation every top-level caller uses — also enriches four of them from
+config: `network_allow` gains `network_from_config` hosts plus
+`cfg.web.allow` for research tools, `fs_prefixes` gains the
+`agent.tools_dir`/`skills_dir` extras, and `config_json` is replaced by
+`toolConfigFor` (exec-policy injection for exec tools, project room for
+board tools). A nested callee therefore ran with the caller's `config_json`
+and lacked its own research hosts and fs extras. `childSandbox` now
+re-derives each of those from the callee the same way `sandboxFor` does,
+and the duplicate `network_from_config` merge in `ckToolCall` was removed.
+Verified with the existing `a ck_tool callee runs under its own
+descriptor, not the caller's` test (filtered and `sandbox`-filtered runs
+green) and `zig build`.
+
 ## 2026-10-22: license and private security reporting
 
 The user selected GPL-3.0-or-later for Clanker and requested security scanner

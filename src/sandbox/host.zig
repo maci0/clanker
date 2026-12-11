@@ -5792,6 +5792,34 @@ fn childSandbox(parent: *const Sandbox, target: *const registry.Tool) Sandbox {
     child.fuel = target.fuel;
     child.config_json = target.config_json;
     child.llm = null;
+    // Enrichment parity with `sandboxFor` (host.zig:418/464): the fields
+    // below are config-derived, not descriptor-raw, so copying the parent
+    // leaves the callee with the CALLER's board room, research hosts,
+    // fs extras, and exec-policy config. Re-derive each from `target` the
+    // same way `sandboxFor` does. Allocations go to the run arena.
+    if (parent.cfg) |cfg| {
+        if (target.network_from_config.len > 0) {
+            if (config_mod.configuredHosts(cfg, parent.gpa, target.network_from_config)) |extra| {
+                if (extra.len > 0) {
+                    var merged: std.ArrayList([]const u8) = .empty;
+                    merged.appendSlice(parent.gpa, child.network_allow) catch {};
+                    merged.appendSlice(parent.gpa, extra) catch {};
+                    child.network_allow = merged.toOwnedSlice(parent.gpa) catch child.network_allow;
+                }
+            } else |_| {}
+        }
+        if (isResearchTool(target.name)) {
+            if (appendNetworkAllow(parent.gpa, child.network_allow, cfg.web.allow)) |net| {
+                child.network_allow = net;
+            } else |_| {}
+        }
+        if (fsPrefixesFor(parent.gpa, target, cfg)) |prefs| {
+            child.fs_prefixes = prefs;
+        } else |_| {}
+        if (toolConfigFor(parent.gpa, target, cfg)) |cfg_json| {
+            child.config_json = cfg_json;
+        } else |_| {}
+    }
     return child;
 }
 
@@ -5853,18 +5881,7 @@ pub fn ckTool(caller: *zwasm.Caller, ptr: u32, len: u32) u32 {
     var child_sb: Sandbox = childSandbox(h.sandbox, target);
     h.sandbox.tool_call_depth += 1;
     defer h.sandbox.tool_call_depth -= 1;
-    if (target.network_from_config.len > 0) {
-        if (h.sandbox.cfg) |cfg| {
-            if (config_mod.configuredHosts(cfg, arena, target.network_from_config)) |extra| {
-                if (extra.len > 0) {
-                    var merged: std.ArrayList([]const u8) = .empty;
-                    merged.appendSlice(arena, child_sb.network_allow) catch {};
-                    merged.appendSlice(arena, extra) catch {};
-                    child_sb.network_allow = merged.toOwnedSlice(arena) catch child_sb.network_allow;
-                }
-            } else |_| {}
-        }
-    }
+    // `network_from_config` hosts are merged inside `childSandbox`.
     if (target.llm) {
         if (h.sandbox.llm) |parent_llm| {
             child_sb.llm = .{ .ctx = parent_llm.ctx, .provider = parent_llm.provider, .max_tokens = parent_llm.max_tokens };
