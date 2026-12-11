@@ -31,7 +31,7 @@ numbers follow the policy in [RELEASES.md](RELEASES.md).
 
 ### Changed
 
-- The MCP server pages `tools/list` (`limit`, `cursor`, `truncated`, `nextCursor`), gives every tool an object input schema and the annotations the registry already records, and returns a tool error when a call fails or its text exceeds the response limit. Logs stay on stderr. Stdout stays JSON-RPC.
+- The MCP server pages `tools/list` (`limit`, `cursor`, `truncated`, `nextCursor`), gives every tool an object input schema and the annotations the registry already records, and returns a tool error when a call fails or its text exceeds the response limit. Logs stay on stderr. Stdout stays JSON-RPC. A `tools/list` with no `limit` still returns every tool in one response, as before; `truncated` and `nextCursor` only appear when a page is cut.
 
 ## [0.13.0] - 2026-10-03
 
@@ -55,7 +55,11 @@ numbers follow the policy in [RELEASES.md](RELEASES.md).
   conflicting `Content-Length` headers, comma-separated length lists, or
   unsupported `Transfer-Encoding` codings are rejected rather than parsed under
   first-wins or treated as empty bodies, closing CL.TE and TE.CL request
-  smuggling vectors (RFC 9112 §6.3).
+  smuggling vectors (RFC 9112 §6.3). Breaking for any client or intermediary
+  that sends chunked request bodies, duplicate `Content-Length` headers, or a
+  `Transfer-Encoding` coding: those now get a 400 where older builds read a
+  body (or an empty one) and went on. Send one `Content-Length` and no
+  `Transfer-Encoding`.
 - Chatroom inbox prompt fences: neutralized harness fence markers in incoming
   messages, preventing message payloads from breaking out of prompt framing.
 
@@ -4775,7 +4779,8 @@ Developer tooling only: no public surface changes.
   `*.tool.json` files load unchanged. A manifest declaring a version this build
   does not understand is refused rather than read under version 1 rules.
 
-[unreleased]: https://github.com/maci0/clanker/compare/v0.14.0...HEAD
+[unreleased]: https://github.com/maci0/clanker/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/maci0/clanker/releases/tag/v0.15.0
 [0.14.0]: https://github.com/maci0/clanker/releases/tag/v0.14.0
 [0.13.0]: https://github.com/maci0/clanker/releases/tag/v0.13.0
 [0.12.0]: https://github.com/maci0/clanker/releases/tag/v0.12.0
