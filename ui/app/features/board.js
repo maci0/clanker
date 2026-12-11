@@ -493,13 +493,22 @@ function boardColumn(col, s) {
       qaTextarea.setCustomValidity("");
       return;
     }
-    closeQuickAdd();
+    // The box stays open with its text while the write is in flight:
+    // `closeQuickAdd` clears `qaTextarea`, so closing here made a refused
+    // goal leave a closed, empty box -- the typed words were gone and the
+    // only way onward was to retype them. Success closes it below; a
+    // refusal reopens it (it never closed) with what was typed still in it.
+    qaSave.disabled = true;
     el.boardStatus.textContent = "Creating goal card…";
     _goals.postGoal({ objective: t }, "Goal card saved. It has not started.").then(function (d) {
+      qaSave.disabled = false;
       if (!d) {
+        qaTextarea.value = raw;
+        openQuickAdd();
         el.boardStatus.textContent = "Could not create the goal card.";
         return;
       }
+      closeQuickAdd();
       // The goal mirror files a new card in the lane the goal's state asks
       // for, so a card added under Doing or Archive used to appear in Ready.
       var card = _goals.mirrorCardForObjective(t);
@@ -1631,14 +1640,25 @@ function showCardDetail(id) {
     // Post, don't just redraw. This button is the only control visible while
     // the description is being edited, so reading as its save it has to
     // write; the draft-only version lost the text on the next rebuild.
+    // It also must not close the editor on the say-so of the click: showing
+    // the typed text as the saved description while the write was still in
+    // flight -- or had already failed -- meant the next rebuild replaced it
+    // with the old copy and the text the user had seen as saved vanished.
+    // Same shape as "Save changes" below: disable, await, close only when
+    // `postBoard` kept it (`d === false` is its refused write).
+    if (descSave.disabled) return;
+    descSave.disabled = true;
     var text = bodyIn.value;
-    postBoard({ op: "update", id: c.id, body: text }, "Description saved.");
-    var filled = !!text.trim();
-    descDisplay.textContent = filled ? text : "Add a more detailed description…";
-    descDisplay.dataset.empty = filled ? "" : "true";
-    bodyIn.style.display = "none";
-    descActions.dataset.open = "";
-    descDisplay.hidden = false;
+    postBoard({ op: "update", id: c.id, body: text }, "Description saved.").then(function (d) {
+      descSave.disabled = false;
+      if (d === false) { bodyIn.focus(); return; }
+      var filled = !!text.trim();
+      descDisplay.textContent = filled ? text : "Add a more detailed description…";
+      descDisplay.dataset.empty = filled ? "" : "true";
+      bodyIn.style.display = "none";
+      descActions.dataset.open = "";
+      descDisplay.hidden = false;
+    });
   });
   fields.appendChild(descDisplay);
   fields.appendChild(bodyIn);

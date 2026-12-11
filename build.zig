@@ -548,6 +548,11 @@ pub fn build(b: *std.Build) void {
     const board_card_js_test = b.addSystemCommand(&.{ "bun", "test" });
     board_card_js_test.addFileArg(b.path("ui/app/features/board-card.test.mjs"));
     if (test_filter.len == 0) test_step.dependOn(&board_card_js_test.step);
+    // Card detail saves that must not look saved before the server keeps
+    // them, plus the run diff's superseded-request guard.
+    const board_save_js_test = b.addSystemCommand(&.{ "bun", "test" });
+    board_save_js_test.addFileArg(b.path("ui/app/features/board-save.test.mjs"));
+    if (test_filter.len == 0) test_step.dependOn(&board_save_js_test.step);
     // The board and goals views hand each other over at bind time instead of
     // importing each other; this suite walks ui/'s import graph and fails on
     // any cycle, so a mutual import cannot come back unnoticed.

@@ -421,12 +421,20 @@ function populateCompareSelects(){
   if(keepB) b.value=keepB; else if(allRuns[1]) b.value=allRuns[1].run_id;
   document.getElementById("run-compare").hidden = allRuns.length < 2;
 }
+/* A second Diff click supersedes the first: the two fetches race, and the
+   slower answer used to repaint the graph and status with the older pair
+   after the newer diff had already landed -- the user reading "Showing A"
+   was looking at runs they had not picked last. Same guard the knowledge
+   search uses (`searchSequence`): only the newest request may report. */
+var compareSequence = 0;
 function diffRuns(aId, bId){
   var status=document.getElementById("run-compare-status"), clearBtn=document.getElementById("run-compare-clear");
   if(!aId||!bId){ if(status) status.textContent="Pick two runs"; return; }
   if(aId===bId){ if(status) status.textContent="Pick two different runs"; return; }
+  var sequence = ++compareSequence;
   if(status) status.textContent="Comparing…";
   Promise.all([fetch("/api/runs/"+encodeURIComponent(aId)).then(readJson), fetch("/api/runs/"+encodeURIComponent(bId)).then(readJson)]).then(function(pair){
+    if (sequence !== compareSequence) return;
     var ga=pair[0], gb=pair[1];
     var aNodes={}, bNodes={};
     (ga.nodes||[]).forEach(function(n){ var k=n.label||n.detail||n.kind; aNodes[k]=(aNodes[k]||0)+1; });
@@ -453,7 +461,7 @@ function diffRuns(aId, bId){
     var pre=document.createElement("pre"); pre.style.whiteSpace="pre-wrap"; pre.style.fontSize="12px";
     pre.textContent = "A: "+aId+"\nB: "+bId+"\n\n+ added ("+added.length+"):\n"+added.join("\n")+"\n\n- removed ("+removed.length+"):\n"+removed.join("\n")+"\n\n~ changed ("+changed.length+"):\n"+changed.join("\n");
     el.runDetail.appendChild(pre);
-  }).catch(function(e){ if(status) status.textContent="Diff failed: "+e.message; });
+  }).catch(function(e){ if (sequence !== compareSequence) return; if(status) status.textContent="Diff failed: "+e.message; });
 }
 
 /* The run-graph layout (lib/graph.js, ~18 KB) is only ever reached through
