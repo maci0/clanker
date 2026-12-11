@@ -271,8 +271,8 @@ ${cells.join("\n")}
 
     return new Map(
       Array.from(body.matchAll(/--(?<name>[\w-]+):\s*(?<value>#[0-9a-f]{6})/gu), (m) => [
-        m.groups?.name ?? "",
-        m.groups?.value ?? "",
+        m.groups?.["name"] ?? "",
+        m.groups?.["value"] ?? "",
       ]),
     );
   },

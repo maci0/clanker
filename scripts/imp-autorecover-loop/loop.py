@@ -283,7 +283,7 @@ def run_to_log(
     # The file outlives this function: repair_errors() reads it by path on a
     # later repair round, and the caller unlinks it. Closed explicitly below,
     # so the context manager ruff asks for would delete the log on exit.
-    log = tempfile.NamedTemporaryFile(  # noqa: SIM115
+    log = tempfile.NamedTemporaryFile(  # noqa: SIM115 -- delete=False: file outlives this call, closed explicitly below
         mode="wb",
         prefix=f"clanker-{label}-",
         suffix=".log",

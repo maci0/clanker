@@ -18,6 +18,7 @@ target-version = "py310"
 select = [
     "A",   # flake8-builtins: a parameter or local named after a builtin
     "AIR", # flake8-airflow: unparenthesized multi-line conditions
+    "ARG", # flake8-unused-arguments
     "ASYNC", # flake8-async: a blocking call on an async path
     "B",   # bugbear: mutable defaults, bare except shapes
     "BLE", # blind except; only the one deliberate tool top-level catch is exempt
@@ -26,6 +27,7 @@ select = [
     "E",   # pycodestyle errors
     "ERA", # commented-out code left behind by a debug session
     "F",   # pyflakes
+    "FBT", # flake8-boolean-trap: boolean positional args hide defaults at call sites
     "FLY", # flynt: f-string that should be one
     "G",   # logging-format calls
     "I",   # import order
@@ -34,6 +36,7 @@ select = [
     "LOG", # misuse of the logging module
     "N",   # pep8-naming
     "PERF", # perflint: a comprehension or a list where a generator will do
+    "PGH", # pygrep-hooks: blanket `# noqa`/`# type: ignore` with no rule scope
     "PIE", # misc lints
     "PL",  # pylint: PLC and PLE are defects (a redefined name, an unhandled
            # exception type, an assertion that cannot hold); PLW1510 catches a

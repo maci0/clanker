@@ -32,7 +32,7 @@ const PAIRS: Array<Pair> = [
   /* A token's hex value, following `var(--x)` aliases; "" when it is not a plain hex colour. */
   colourOf = (tokens: Tokens, name: string, depth = 0): string => {
     const raw = tokens.get(name) ?? "",
-      target = /^var\((?<next>--[\w-]+)\)$/u.exec(raw)?.groups?.next;
+      target = /^var\((?<next>--[\w-]+)\)$/u.exec(raw)?.groups?.["next"];
 
     return target !== undefined && depth < 8 ? colourOf(tokens, target, depth + 1) : (/^#[0-9a-f]{6}$/iu.exec(raw)?.[0] ?? "");
   },
@@ -45,7 +45,7 @@ const PAIRS: Array<Pair> = [
     const at = css.indexOf(selector),
       body = css.slice(at, css.indexOf("}", at));
 
-    return new Map(Array.from(body.matchAll(/(?<name>--[\w-]+):\s*(?<value>[^;]+);/gu), (m) => [m.groups?.name ?? "", (m.groups?.value ?? "").trim()]));
+    return new Map(Array.from(body.matchAll(/(?<name>--[\w-]+):\s*(?<value>[^;]+);/gu), (m) => [m.groups?.["name"] ?? "", (m.groups?.["value"] ?? "").trim()]));
   },
   /* Every pair below its minimum, as "palette: fore on back ratio". */
   failures = (palette: string, tokens: Tokens): Array<string> =>

@@ -76,7 +76,7 @@ def op_edges(image, path, opts):
     }
 
 
-def op_contours(image, path, opts):
+def op_contours(image, _path, opts):
     min_area = float(opts.get("min_area", 100))
     gray = image if image.ndim == 2 else cv2.cvtColor(image[:, :, :3], cv2.COLOR_BGR2GRAY)
     _, binary = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
@@ -98,7 +98,7 @@ def op_contours(image, path, opts):
     return {"count": len(boxes), "contours": boxes[:50], "min_area": min_area}
 
 
-def op_faces(image, path, _opts):
+def op_faces(image, _path, _opts):
     cascade_path = os.path.join(cv2.data.haarcascades, "haarcascade_frontalface_default.xml")
     cascade = cv2.CascadeClassifier(cascade_path)
     if cascade.empty():

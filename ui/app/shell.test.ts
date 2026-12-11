@@ -58,7 +58,7 @@ const DISPLAY = new Set(["hidden", "block", "inline-block", "inline", "flex", "i
   /* `classList.add(X_CLASS)` where X_CLASS holds more than one class, as "file: X_CLASS". */
   multiTokenCalls = (file: string, text: string): Array<string> => {
     const lists = new Map(
-      Array.from(text.matchAll(/\b(?<name>[A-Z][A-Z0-9_]*CLASS)\s*=\s*"(?<list>[^"]*)"/gu), (m) => [m.groups?.name, captured(m, "list")]),
+      Array.from(text.matchAll(/\b(?<name>[A-Z][A-Z0-9_]*CLASS)\s*=\s*"(?<list>[^"]*)"/gu), (m) => [m.groups?.["name"], captured(m, "list")]),
     );
 
     return Array.from(text.matchAll(/classList\.(?:add|remove|toggle)\(\s*(?<name>[A-Z][A-Z0-9_]*CLASS)\b/gu), (m) => captured(m, "name")).flatMap(
