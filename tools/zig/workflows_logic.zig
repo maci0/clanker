@@ -41,13 +41,42 @@ pub const Workflow = struct {
     chain_json: ?[]const u8 = null,
 };
 
+/// Returns `raw` with CRLF and lone CR folded to LF. The common case
+/// (already LF) borrows the input slice; only a file that actually carries
+/// `\r` pays for a copy.
+fn normalizeLf(arena: std.mem.Allocator, raw: []const u8) ![]const u8 {
+    if (std.mem.findScalar(u8, raw, '\r') == null) return raw;
+    var out: @import("std").ArrayList(u8) = .empty;
+    errdefer out.deinit(arena);
+    var i: usize = 0;
+    while (i < raw.len) {
+        if (raw[i] == '\r') {
+            try out.append(arena, '\n');
+            if (i + 1 < raw.len and raw[i + 1] == '\n') i += 1;
+        } else {
+            try out.append(arena, raw[i]);
+        }
+        i += 1;
+    }
+    return out.items;
+}
+
 /// Parses one workflow file: strips a leading `---` frontmatter block, reads
 /// its `key: value` subset (name, description, llm_description, tags,
 /// argument-hint/arg_hint/args_hint, chain), trims the outer blank lines off
 /// the body, infers a description from the first body line when none was
 /// given, and validates the resulting name. `stem` is the filename stem used
 /// as the default name; `rel_path` is kept for diagnostics.
-pub fn parseWorkflow(arena: std.mem.Allocator, stem: []const u8, rel_path: []const u8, raw: []const u8) !Workflow {
+pub fn parseWorkflow(arena: std.mem.Allocator, stem: []const u8, rel_path: []const u8, raw_in: []const u8) !Workflow {
+    // A workflow file edited on Windows (or checked out with CRLF despite
+    // `text=auto`) reaches the model with its line endings intact: every
+    // helper below trims a trailing `\r` off the line it reads, but the
+    // body itself keeps interior `\r\n`, so the saved prompt and the
+    // `{{args}}` expansion differ byte-for-byte from the LF spelling of
+    // the same file. Normalize once here, the single entry both the native
+    // catalog and the guest share, so neither side has to remember. LF
+    // input is returned unmoved (no copy) on the common path.
+    const raw = normalizeLf(arena, raw_in) catch raw_in;
     var name = try arena.dupe(u8, stem);
     var description: []const u8 = "";
     var llm_description: []const u8 = "";
@@ -299,6 +328,24 @@ test "parseWorkflow: llm_description and chain frontmatter are captured" {
     const chain = try extractChainFrontmatter(arena, raw);
     try std.testing.expect(chain != null);
     try std.testing.expect(std.mem.find(u8, chain.?, "plan") != null);
+}
+
+test "parseWorkflow: a CRLF workflow parses like its LF spelling" {
+    // A file saved with Windows line endings (or a CRLF checkout) must not
+    // reach the model with `\r` bytes in the body: the frontmatter fence
+    // is found either way, but interior `\r\n` would survive into the
+    // saved prompt and the `{{args}}` expansion.
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const raw = "---\r\nname: crlf-plan\r\ndescription: Plan it\r\n---\r\nCreate a plan\r\nfor: {{args}}\r\n";
+    const wf = try parseWorkflow(arena, "unused", "unused.md", raw);
+    try std.testing.expectEqualStrings("crlf-plan", wf.name);
+    try std.testing.expectEqualStrings("Plan it", wf.description);
+    try std.testing.expectEqualStrings("Create a plan\nfor: {{args}}", wf.body);
+    try std.testing.expect(std.mem.findScalar(u8, wf.body, '\r') == null);
+    const out = try instantiate(arena, wf.body, "feat");
+    try std.testing.expectEqualStrings("Create a plan\nfor: feat", out);
 }
 
 test "parseWorkflow: an invalid name is rejected" {

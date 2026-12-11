@@ -13,6 +13,7 @@ const host = @import("sandbox/host.zig");
 const vertex_token = @import("llm/vertex_token.zig");
 const rate_limit = @import("llm/rate_limit.zig");
 const config = @import("config.zig");
+const raw_http = @import("util/raw_http.zig");
 
 // `clanker repl` (src/tui/repl.zig) puts the terminal in raw mode with
 // an alt-screen buffer. Without this, a panic there leaves the terminal
@@ -316,6 +317,11 @@ pub fn main(init: std.process.Init) !void {
     defer jobs.deinit(init.io, gpa);
     defer vertex_token.deinit(init.io, gpa);
     defer rate_limit.deinit(init.io, gpa);
+    // A client that hangs up before reading its response must surface as
+    // `EPIPE` at the write that noticed, not as SIGPIPE killing `serve`
+    // (and, via a closed stdout pipe, any verb piped to `head`). See
+    // `raw_http.ignoreSigpipe`.
+    raw_http.ignoreSigpipe();
     // Residual posix: process rlimits have no std.Io equivalent; go lower.
     std.posix.setrlimit(.STACK, .{ .cur = std.math.maxInt(u64), .max = std.math.maxInt(u64) }) catch {};
     const arena = init.arena.allocator();

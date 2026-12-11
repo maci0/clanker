@@ -66,6 +66,9 @@ threadlocal var request_method: []const u8 = "unknown";
 threadlocal var request_path: []const u8 = "unknown";
 
 pub fn main(init: std.process.Init) !void {
+    // See `raw_http.ignoreSigpipe`: a proxied client that hangs up early
+    // must not kill the proxy with SIGPIPE.
+    raw_http.ignoreSigpipe();
     const gpa = init.gpa;
     const io = init.io;
     const arena = init.arena.allocator();

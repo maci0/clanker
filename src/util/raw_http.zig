@@ -9,6 +9,31 @@
 //! connection, with no valid endpoint and no session.
 
 const std = @import("std");
+const builtin = @import("builtin");
+
+/// Ignores `SIGPIPE` process-wide, so a write to a peer that has already
+/// hung up returns `EPIPE` to the caller instead of killing the process
+/// with signal 13. POSIX delivers `SIGPIPE` on socket and pipe writes to a
+/// closed peer unless the disposition is ignored (or `MSG_NOSIGNAL` /
+/// `SO_NOSIGPIPE` is used per-socket, which the macOS build cannot rely on
+/// for the Linux-only flag); the server, the proxy, and the mesh all write
+/// with bare `write(2)` through `writeAll`/`writeAllFd`, so one client that
+/// disconnects before reading its response took down `clanker serve` and
+/// `clanker-proxy` whole. Call once at startup, before any socket is
+/// written. Ignoring is also what every networked tool expects: the error
+/// is then visible to the caller that can log and count it, rather than
+/// becoming an unlogged process exit.
+pub fn ignoreSigpipe() void {
+    var act = std.posix.Sigaction{
+        .handler = .{ .handler = std.posix.SIG.IGN },
+        .mask = switch (builtin.os.tag) {
+            .macos => 0,
+            else => std.posix.sigemptyset(),
+        },
+        .flags = 0,
+    };
+    std.posix.sigaction(std.posix.SIG.PIPE, &act, null);
+}
 
 /// The reader in cli.zig stops accumulating past this, so a declared body
 /// larger than it can never arrive and waiting for one is a hang. Kept here
@@ -218,6 +243,24 @@ test "a refused head ends the read, so the caller can answer 400" {
     // hangs until the read timeout instead of being answered.
     try std.testing.expect(requestComplete("POST / HTTP/1.1\r\nContent-Length: 0\r\nContent-Length: 42\r\n\r\n"));
     try std.testing.expect(requestComplete("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"));
+}
+
+test "writeAll to a closed peer returns an error instead of dying on SIGPIPE" {
+    // A socketpair whose read end is closed: the first write used to raise
+    // SIGPIPE (exit 141) before `write` could return, so this test binary
+    // died silently mid-suite rather than failing an assertion. With the
+    // disposition ignored the same write returns -1/EPIPE and `writeAll`
+    // reports `error.Closed`, which is the outcome every caller already
+    // handles. Reaching the assertion at all is half the test.
+    ignoreSigpipe();
+    var pair: [2]std.posix.fd_t = undefined;
+    const rc = std.c.socketpair(std.posix.AF.UNIX, std.posix.SOCK.STREAM, 0, &pair);
+    try std.testing.expectEqual(@as(c_int, 0), rc);
+    defer _ = std.c.close(pair[1]);
+    _ = std.c.close(pair[0]);
+    try std.testing.expectError(error.Closed, writeAll(pair[1], "hello"));
+    // The swallowing variant stays swallowing on the same peer.
+    writeAllFd(pair[1], "hello");
 }
 
 test "fuzz: no byte sequence makes the framing panic" {
