@@ -34,6 +34,18 @@ source needs this one compiled into `grammars/zig.so`, which is gitignored and
 rebuilt by the script. It reaches no release artifact; `scripts/sbom.py` names
 it with the commit that pins it.
 
+| Component | Version | License | Source |
+|---|---|---|---|
+| python-wasi (CPython 3.12.0 WASI build) | `python/3.12.0+20231211-040d5a6` | PSF-2.0 | <https://github.com/vmware-labs/webassembly-language-runtimes> (fetched by `scripts/setup-python-wasi.sh`, sha256-pinned, extracted to the gitignored `vendor/python-wasi/`; the `kernel` tool's interpreter, never linked into the host) |
+
+The OpenCV helper resolves its Python packages at tool runtime instead of
+from a committed lockfile: `tools/zig/opencv.zig` asks uv for
+`opencv-python-headless~=4.14` and `numpy>=1.26,<3` in an ephemeral
+environment. Those ranges are the floating end of this dependency set — uv
+verifies each wheel's hash against the index at resolve time, but nothing
+pins which release a run gets, so this file cannot name a transitive grant
+for them and the SBOM (which reads lockfiles in-tree) does not list them.
+
 ## Vendored in-tree
 
 | Component | Version | License | Where | Provenance |

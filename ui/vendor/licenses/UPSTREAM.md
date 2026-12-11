@@ -32,7 +32,7 @@ upstream headers. That was true for four of eight and false for these three.
 
 ## Naming
 
-`htm-LICENSE`, `preact-LICENSE`, `signals-core-LICENSE` — upstream package name
+`htm-LICENSE`, `preact-LICENSE`, `@preact-signals-core-LICENSE` — upstream package name
 plus the file's own name, so a future vendor tree keeps the pairing obvious.
 These files are not served: `ui/vendor.zig` embeds the `.js` files by explicit
 `@embedFile`, and the test in `src/cli.zig` ("no vendored JS file exists that

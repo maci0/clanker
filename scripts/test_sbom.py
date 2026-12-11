@@ -280,6 +280,11 @@ class SbomTest(unittest.TestCase):
         grammar = sbom.tree_sitter_grammar()
         self.assertIsNotNone(grammar)
         names += [grammar["name"]]
+        # python-wasi is fetched by scripts/setup-python-wasi.sh into the
+        # gitignored vendor/python-wasi/ and reaches the SBOM as a named
+        # component; the inventory claim covers fetched code too, so it
+        # needs a row here or it ships named in the SBOM and nowhere else.
+        names += ["python-wasi"]
         for name in names:
             with self.subTest(dependency=name):
                 self.assertIn(name, inventory)
