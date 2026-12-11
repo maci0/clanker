@@ -64,3 +64,22 @@ The file-view suite passed 20 consecutive runs, and JavaScript lint and types
 passed without changing the lint baseline. Verification used read-only mounts
 of the candidate files over the cached enrollment environment. No production
 code, live provider, real credentials, or production service was exercised.
+
+## 2026-12-11: infra script guards (fail-fast tool checks, no /tmp staging)
+
+A DevOps/infra audit of the CI and deployment scripts found four gaps, each
+matching a rule the tree already states: scripts/clanker-merge-worktree.sh
+took values for --base/--message/--remove-worktree unguarded, so a trailing
+flag died as a bare "$2: unbound variable" (clanker-improve.sh carries a
+need_arg guard for exactly this); scripts/setup-python-wasi.sh checked tar
+but not the curl that fetches the archive, so a missing curl surfaced as a
+bare 127 after the scratch dir existed; scripts/verify-goal.sh ran rg with
+no check at all; and two scratch paths staged in $TMPDIR (a tmpfs on stock
+Linux) instead of the gitignored .scratch/ the other scripts use --
+mark_roadmap_done in clanker-improve.sh (a same-dir temp now, so its mv is
+a rename, not a cross-filesystem copy) and the conflict worktree path
+printed by clanker-merge-worktree.sh (checkout-sized, so RAM staging risks
+swap/OOM). Verified: each guard fires by name on a PATH without the tool,
+shellcheck is clean on all four scripts, and the sbom/release-checksum
+suites pass except three pre-existing failures from a missing node_modules
+in this worktree (bun install not run).

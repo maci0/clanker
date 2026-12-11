@@ -53,6 +53,11 @@ warn() { printf 'warning: %s\n' "$*" >&2; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 usage() { sed -En '2,/^$/{s/^# ?//p;}' "$0"; }
 
+# `shift 2` on a flag whose value is missing exits via set -u with a bare
+# "$2: unbound variable" and no flag name, so every value-taking flag is
+# checked here instead (the same guard clanker-improve.sh carries).
+need_arg() { [ $# -ge 2 ] || die "$1 requires a value"; }
+
 BASE=""
 MESSAGE=""
 RESYNC=0
@@ -63,10 +68,10 @@ BRANCH=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --base) BASE="$2"; shift 2 ;;
-    --message) MESSAGE="$2"; shift 2 ;;
+    --base) need_arg "$@"; BASE="$2"; shift 2 ;;
+    --message) need_arg "$@"; MESSAGE="$2"; shift 2 ;;
     --resync) RESYNC=1; shift ;;
-    --remove-worktree) REMOVE_WORKTREE="$2"; shift 2 ;;
+    --remove-worktree) need_arg "$@"; REMOVE_WORKTREE="$2"; shift 2 ;;
     --keep-branch) KEEP_BRANCH=1; shift ;;
     -n|--dry-run) DRY_RUN=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -125,8 +130,13 @@ while [ "$attempt" -lt 3 ]; do
     warn "merging $BRANCH into $BASE conflicts; nothing was touched"
     printf '%s\n' "$tree" >&2
     printf '\nResolve by hand:\n' >&2
-    printf '  git worktree add /tmp/merge-%s %s\n' "$BRANCH" "$BASE" >&2
-    printf '  git -C /tmp/merge-%s merge --no-commit --no-ff %s\n' "$BRANCH" "$BRANCH" >&2
+    # A worktree is checkout-sized, so the scratch path the operator is told
+    # to create lives under the gitignored .scratch/ beside the checkout:
+    # /tmp is a tmpfs on a stock Linux box, and a whole tree staged in RAM
+    # is swapped out or OOMs (the reason verify-goal.sh keeps its Zig cache
+    # on disk). The branch name is the path suffix, so any `/` in it nests.
+    printf '  git worktree add .scratch/merge-%s %s\n' "$BRANCH" "$BASE" >&2
+    printf '  git -C .scratch/merge-%s merge --no-commit --no-ff %s\n' "$BRANCH" "$BRANCH" >&2
     printf '  # fix conflicts, git add, git commit\n' >&2
     printf '  ./scripts/clanker-merge-worktree.sh <that-commit> --base %s\n' "$BASE" >&2
     exit 3

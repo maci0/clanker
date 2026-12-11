@@ -1,6 +1,13 @@
 #!/bin/sh
 set -eu
 
+# rg is required by the test-name contract below, so it is checked before
+# anything runs rather than discovered mid-loop as a bare 127.
+command -v rg >/dev/null 2>&1 || {
+    echo "verify-goal: rg is required (Debian/Ubuntu: apt install ripgrep; macOS: brew install ripgrep)" >&2
+    exit 1
+}
+
 cd "$(dirname "$0")/.."
 # A private global cache so the focused runs cannot disturb (or be disturbed by)
 # a cache a build is currently writing. It holds the whole dependency tree and

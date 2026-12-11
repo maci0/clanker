@@ -49,6 +49,10 @@ if [ -f "$wasm_binary" ]; then
 fi
 
 command -v tar >/dev/null || { echo "setup-python-wasi: tar is required" >&2; exit 1; }
+# curl fetches the archive below, so it is checked with tar rather than
+# discovered at the fetch: a missing curl used to die there as a bare
+# `command not found` (127) after the scratch dir was already created.
+command -v curl >/dev/null || { echo "setup-python-wasi: curl is required (Debian/Ubuntu: apt install curl; macOS: ships it)" >&2; exit 1; }
 
 # Not `mktemp -d` with no template: that lands in $TMPDIR, a tmpfs on a stock
 # Linux box, and this script's payload is a ~25 MB archive plus its extraction.

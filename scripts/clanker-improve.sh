@@ -72,7 +72,11 @@ usage() { sed -En '2,/^$/{s/^# ?//p;}' "$0"; }
 # lines, so item text containing regex or glob characters is safe.
 mark_roadmap_done() {
   local target="$1" line tmp found=0
-  tmp="$(mktemp)"
+  # Beside the target, not $TMPDIR: /tmp is a tmpfs on a stock Linux box,
+  # and a bare `mktemp` there makes the `mv` below a cross-filesystem copy
+  # instead of the rename it reads as. Same-dir staging keeps it atomic
+  # (the pattern verify-backup.sh uses for its own scratch).
+  tmp="$(mktemp docs/.roadmap.XXXXXX)"
   while IFS= read -r line; do
     if [ "$found" -eq 0 ] && [ "$line" = "$target" ]; then
       printf '%s\n' "${line/- \[ \]/- [x]}"
