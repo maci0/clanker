@@ -770,18 +770,39 @@ pub fn parseWithCommand(args: []const []const u8, diag: ?*[]const u8, cmd_out: ?
             continue;
         }
 
+        // A boolean flag given a value (`--quiet=false`, `--help=true`) is a
+        // usage error, never silently accepted: `--quiet=false` used to set
+        // quiet anyway, and `--dump-config=false` still dumped the config.
+        // Refuse here, before any arm below reads the flag as set. Value
+        // flags (`--output=json`) take their value through `inline_value`
+        // normally; only `--mascot` is value-optional. Short spellings
+        // (`-v=false`) never split, so they stay unrecognized as before.
+        if (!end_of_flags and inline_value != null and !std.mem.eql(u8, a, "--mascot") and !valueFlagSpelling(a)) {
+            setDiag(diag, a);
+            if (cmd_out) |c| c.* = opts.command;
+            return error.UnknownArg;
+        }
+
         // Help/version flags act as their own command regardless of position.
+        // The first of the pair wins, so `clanker --version --help` prints the
+        // version and `clanker --help --version` prints help: neither silently
+        // overwrites the other. A later one is consumed and ignored, which
+        // needs no `seen` tracking beyond which command is already set.
         if (!end_of_flags and (std.mem.eql(u8, a, "-h") or std.mem.eql(u8, a, "--help"))) {
             // After a command, --help asks about that command rather than
             // being an unrecognized argument, which is the least useful thing
             // a --help can do.
-            if (cmd_seen) opts.help_for = opts.command;
-            opts.command = .help;
+            if (opts.command != .help and opts.command != .version) {
+                if (cmd_seen) opts.help_for = opts.command;
+                opts.command = .help;
+            }
             cmd_seen = true;
             continue;
         }
         if (!end_of_flags and std.mem.eql(u8, a, "--version")) {
-            opts.command = .version;
+            if (opts.command != .help and opts.command != .version) {
+                opts.command = .version;
+            }
             cmd_seen = true;
             continue;
         }
@@ -1132,10 +1153,28 @@ pub fn parseWithCommand(args: []const []const u8, diag: ?*[]const u8, cmd_out: ?
                 return error.UnknownCommand;
             }
         } else if (opts.command == .help and opts.help_for == null) {
-            opts.help_for = commandForHelp(a) orelse {
-                setDiag(diag, a);
-                return error.UnknownCommand;
-            };
+            // `clanker help session export` asks about the two-word name, so
+            // look ahead before the one-word lookup claims `session` alone:
+            // the second word is consumed here rather than refused below.
+            if (idx + 1 < args.len and !helpNextIsFlag(args[idx + 1])) {
+                if (commandForHelpPair(a, args[idx + 1])) |pair| {
+                    opts.help_for = pair;
+                    idx += 1;
+                    // The loop post-step advances once more, past the second
+                    // word; without this the consumed word is revisited and
+                    // refused as a stray argument.
+                } else {
+                    opts.help_for = commandForHelp(a) orelse {
+                        setDiag(diag, a);
+                        return error.UnknownCommand;
+                    };
+                }
+            } else {
+                opts.help_for = commandForHelp(a) orelse {
+                    setDiag(diag, a);
+                    return error.UnknownCommand;
+                };
+            }
         } else if (pending_sub) |sub| {
             if (std.mem.eql(u8, a, sub)) {
                 pending_sub = null;
@@ -1410,6 +1449,12 @@ pub fn parseWithCommand(args: []const []const u8, diag: ?*[]const u8, cmd_out: ?
             }
             opts.schema_argv[opts.schema_argc] = a;
             opts.schema_argc += 1;
+        } else if (opts.command == .help and opts.help_for != null) {
+            // Reached only for a stray extra after a resolved help name
+            // (`help run extra`): a consumed two-word name was skipped by
+            // the loop increment in the help arm. Refuse it, do not drop it.
+            setDiag(diag, a);
+            return error.UnknownArg;
         } else if (opts.command == .run and opts.task != null) {
             // A second positional here is hardly ever a second task. It is one
             // task the shell tore in half, and the usual tear is an unescaped
@@ -1690,6 +1735,34 @@ fn commandForHelp(name: []const u8) ?Command {
     return command_aliases.get(name);
 }
 
+/// `clanker help session export` asks about the second word, which a bare
+/// two-word command name carries. Matches a whole two-word usage prefix
+/// ("session export", "session search") so `help session export` prints the
+/// same page as `session export --help` instead of refusing the second word
+/// as an unrecognized argument.
+/// Whether the next argv token is a flag, so `help session export` can look
+/// ahead for a two-word name without swallowing a flag that follows.
+fn helpNextIsFlag(next: []const u8) bool {
+    return next.len > 0 and next[0] == '-';
+}
+
+fn commandForHelpPair(first: []const u8, second: []const u8) ?Command {
+    var buf: [64]u8 = undefined;
+    const joined = std.fmt.bufPrint(&buf, "{s} {s}", .{ first, second }) catch return null;
+    for (&specs) |*s| {
+        // The name is the usage up to its first argument slot, which for a
+        // two-word name is past the first space (`session export <id>`), so
+        // the cut is at " <" or " [" rather than at any space.
+        const cut_lt = std.mem.indexOf(u8, s.usage, " <");
+        const cut_br = std.mem.indexOf(u8, s.usage, " [");
+        var end = s.usage.len;
+        if (cut_lt) |i| end = @min(end, i);
+        if (cut_br) |i| end = @min(end, i);
+        if (std.mem.eql(u8, joined, s.usage[0..end])) return s.command;
+    }
+    return null;
+}
+
 /// The canonical `clanker <name>` for a resolved command, used when a help
 /// hint has to name the command that was actually parsed (not the argv token
 /// that preceded a global flag, which may itself be a flag).
@@ -1968,6 +2041,16 @@ pub fn suggestFlag(input: []const u8) ?[]const u8 {
 /// a guess about which command the caller meant.
 pub fn suggestFlagFor(input: []const u8, cmd: ?Command) ?[]const u8 {
     if (input.len < 6 or input.len > 32) return null;
+    // An exact spelling is not a typo of itself. A boolean flag given a
+    // value (`--quiet=false`) reaches here as the flag's own name, and
+    // suggesting it back reads as nonsense; the refusal names the token
+    // without the suggestion tail.
+    for (std.enums.values(Flag)) |f| {
+        if (std.mem.eql(u8, input, primaryFlagName(f))) return null;
+    }
+    for (extra_flag_spellings) |spelling| {
+        if (std.mem.eql(u8, input, spelling)) return null;
+    }
     var best: ?[]const u8 = null;
     var best_distance: usize = 2;
     for (std.enums.values(Flag)) |f| {
@@ -2430,6 +2513,25 @@ const Flag = enum {
 
 fn isHelpFlag(arg: []const u8) bool {
     return std.mem.eql(u8, arg, "-h") or std.mem.eql(u8, arg, "--help");
+}
+
+/// The parser's option spellings, centralized for the option-help fast path.
+/// The main parser still owns values and validation; this only recognizes an
+/// option long enough to let a following `-h` describe it.
+/// Whether `a` names a flag that takes a value, so `--flag=value` is a value
+/// for it rather than a boolean flag given one. Walks the same `value_flags`
+/// table the parser does, plus the spelled-out value flags below it; the
+/// boolean-with-value refusal in `parseWithCommand` consults this before any
+/// arm reads the flag as set.
+fn valueFlagSpelling(a: []const u8) bool {
+    inline for (value_flags) |vf| {
+        if (std.mem.eql(u8, a, vf.spelling)) return true;
+    }
+    const spelled = [_][]const u8{ "--output", "--model", "--reasoning-effort", "--backend", "--iters", "--seed", "--webui-port", "--proxy-port", "--serve-as", "--target", "--direction", "--budget", "--rounds", "--judge", "--with", "--position" };
+    for (spelled) |s| {
+        if (std.mem.eql(u8, a, s)) return true;
+    }
+    return false;
 }
 
 /// The parser's option spellings, centralized for the option-help fast path.
@@ -6520,7 +6622,7 @@ fn cmdGraph(init: std.process.Init, opts: Options) !void {
     printInternalTool(init, &cfg, "graph", args) catch |err| {
         if (err == error.ToolFailed) {
             printUsageError(init.io, "no such run; run `clanker graph` to list them", .{});
-            std.process.exit(1);
+            std.process.exit(2);
         }
         return err;
     };
@@ -7013,7 +7115,7 @@ fn cmdPreset(init: std.process.Init, opts: Options) !void {
         defer gpa.free(path);
         const text = std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(64 * 1024)) catch {
             printUsageError(io, "no preset '{s}'; run `clanker preset list` to see names", .{name});
-            std.process.exit(1);
+            std.process.exit(2);
         };
         defer gpa.free(text);
         try std.Io.File.stdout().writeStreamingAll(io, text);
@@ -7045,7 +7147,7 @@ fn cmdPreset(init: std.process.Init, opts: Options) !void {
             var file = f;
             file.close(io);
             printUsageError(io, "preset '{s}' already exists; pick another name or delete presets/{s}.toml first", .{ name, name });
-            std.process.exit(1);
+            std.process.exit(2);
         }
         const scaffold =
             \\description = ""
@@ -19861,6 +19963,34 @@ test "every flag a command accepts has a help description" {
     }
 }
 
+test "help takes a two-word command name" {
+    const export_help = try parse(&.{ "clanker", "help", "session", "export" }, null);
+    try std.testing.expectEqual(Command.help, export_help.command);
+    try std.testing.expectEqual(Command.session_export, export_help.help_for.?);
+    const search_help = try parse(&.{ "clanker", "help", "session", "search" }, null);
+    try std.testing.expectEqual(Command.session_search, search_help.help_for.?);
+    // A second word that names nothing two-word is still refused, not guessed.
+    try std.testing.expectError(error.UnknownArg, parse(&.{ "clanker", "help", "session", "bogus" }, null));
+    try std.testing.expectError(error.UnknownArg, parse(&.{ "clanker", "help", "run", "extra" }, null));
+}
+
+test "a boolean flag given a value is refused, not silently set" {
+    try std.testing.expectError(error.UnknownArg, parse(&.{ "clanker", "--quiet=false", "doctor" }, null));
+    try std.testing.expectError(error.UnknownArg, parse(&.{ "clanker", "--dump-config=false", "doctor" }, null));
+    try std.testing.expectError(error.UnknownArg, parse(&.{ "clanker", "--help=true" }, null));
+    try std.testing.expectError(error.UnknownArg, parse(&.{ "clanker", "janitor", "--yes=false" }, null));
+    // A value flag keeps its `--flag=value` form.
+    const out = try parse(&.{ "clanker", "--output=json", "--help" }, null);
+    try std.testing.expectEqual(Command.help, out.command);
+}
+
+test "the first of --version and --help wins" {
+    const v = try parse(&.{ "clanker", "--version", "--help" }, null);
+    try std.testing.expectEqual(Command.version, v.command);
+    const h = try parse(&.{ "clanker", "--help", "--version" }, null);
+    try std.testing.expectEqual(Command.help, h.command);
+}
+
 test "--help after a command asks about that command" {
     const opts = try parse(&.{ "clanker", "run", "--help" }, null);
     try std.testing.expectEqual(Command.help, opts.command);
@@ -21894,7 +22024,7 @@ fn cmdWorkflow(init: std.process.Init, opts: Options) !void {
     };
     if (!ok) {
         printUsageError(io, "no workflow named '{s}'; run `clanker workflow list` to see names", .{name});
-        std.process.exit(1);
+        std.process.exit(2);
     }
     if (std.mem.eql(u8, sub, "show")) {
         const body = workflowBody(resp) orelse "";
