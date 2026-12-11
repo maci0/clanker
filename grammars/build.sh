@@ -52,6 +52,9 @@ fi
 
 srcs=(src/parser.c)
 [ -f src/scanner.c ] && srcs+=(src/scanner.c)
+# `cc -shared -o zig.so` loads fine on macOS too (dlopen does not care about
+# the suffix), so one name serves both claimed platforms; sgconfig.yml names
+# this file. Do not "fix" it to .dylib -- nothing reads that suffix.
 cc -shared -fPIC -O2 -I src "${srcs[@]}" -o "$OUT_DIR/zig.so"
 
 printf 'built %s\n' "$OUT_DIR/zig.so"

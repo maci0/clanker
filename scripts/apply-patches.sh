@@ -27,7 +27,10 @@ cd "$(dirname "$0")/.."
 roots=("$PWD/zig-pkg")
 if [ -n "${ZIG_GLOBAL_CACHE_DIR:-}" ]; then roots+=("$ZIG_GLOBAL_CACHE_DIR"); fi
 if [ -n "${ZIG_LOCAL_CACHE_DIR:-}" ]; then roots+=("$ZIG_LOCAL_CACHE_DIR"); fi
-if [ -d "$HOME/.cache/zig" ]; then roots+=("$HOME/.cache/zig"); fi
+# Honour XDG_CACHE_HOME like scripts/verify-goal.sh and grammars/build.sh do:
+# zig's global cache lives under ${XDG_CACHE_HOME:-$HOME/.cache}/zig, so a
+# bare $HOME/.cache/zig misses the tree entirely when XDG is set.
+if [ -d "${XDG_CACHE_HOME:-$HOME/.cache}/zig" ]; then roots+=("${XDG_CACHE_HOME:-$HOME/.cache}/zig"); fi
 
 # Apply order. Order matters:
 # vaxis-winch-self-pipe also edits src/main.zig, which the sixel patch

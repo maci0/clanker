@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Resolve the Clanker checkout and binary, ask which improve-self model, which
 # escalation model and which repair harness to use, then run the loop.
 set -euo pipefail
