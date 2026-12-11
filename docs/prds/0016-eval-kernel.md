@@ -311,16 +311,16 @@ the feature default-on without quotas is not.
 - [x] Python state persists across calls in the same session: define `x = 10` in
       one call, read `x` in the next, get `10`.
 - [ ] JS state is process-ephemeral: survives cells in one process life, lost on
-      crash/restart (no disk serialize of the Map).
+      crash/restart (no disk serialize of the Map). **Not shipped**: `src/sandbox/kernel.zig` runs a host `python3` supervisor only; no JS engine in tree.
 - [x] Kernel process cwd is `state/kernels/<session-id>/<type>/`.
 - [ ] `%pip install requests` installs into the kernel's venv (not the system
       Python); verify `import requests` works in the next call.
 - [x] `reset: true` clears kernel state; a variable defined before reset is not
       visible after.
 - [ ] The loopback bridge dispatches a `read_file` call from inside a Python cell
-      and returns the file content.
+      and returns the file content. **Not shipped**: no loopback bridge or auth token exists in `src/sandbox/kernel.zig` (checked 2026-09-27).
 - [ ] Bridge requests without the auth token return 401 and do not invoke the
-      tool.
+      tool. **Not shipped**: same gap as above; no bridge server in tree.
 - ~~`%%bash` runs via `ck_exec`; the exec policy (exec_allow) is enforced.~~
       **Withdrawn 2026-08-23, now a non-goal.** Unreachable while the kernel
       supervisor is unsandboxed and `import subprocess` is in scope in the same

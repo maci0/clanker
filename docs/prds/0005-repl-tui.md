@@ -187,6 +187,11 @@ specific `vxfw` shape, not an open-ended "figure it out":
 | Turn failed before reaching the provider | No turn line at all, rather than a row of zeroes |
 | Turn hit `max_iterations` / the token budget | Turn line still printed: the run spent real tokens and real money whether or not it answered |
 
+## Known issues
+
+- **First-run hint** (open acceptance box below): no `Start with a task…` hint on first paint; ADR 0016 records the same gap.
+- **Drag-drop / image paste** onto the composer remains open (PRD 0041 follow-up; `/attach` thin slice shipped). Truecolor autodetection is shipped per the checked box below.
+
 ## Acceptance criteria
 
 Shipped:

@@ -63,7 +63,7 @@ and Implementation lists checkable file-level phases.
 | [0002](0002-kanban-board.md) | Shared kanban board | Shipped | |
 | [0003](0003-run-todos.md) | Run todo checklists | Shipped | Private vs shared; room todos removed |
 | [0004](0004-autoresearch.md) | Autoresearch | Shipped | |
-| [0005](0005-repl-tui.md) | REPL / TUI | Shipped (gaps) | Multi-line (0040), `/attach` (0041), and iteration-limit landing shipped; truecolor autodetection and drag-drop/image paste open |
+| [0005](0005-repl-tui.md) | REPL / TUI | Shipped (gaps) | Multi-line (0040), `/attach` (0041), iteration-limit landing, and truecolor autodetection shipped; first-run hint and drag-drop/image paste open |
 | [0006](0006-webui.md) | Web UI | Shipped | |
 | [0007](0007-memory.md) | Memory layer | In progress | Builtin path shipped; pluggable embedder/vector keys deleted, not stranded; every-turn inject is 0048 |
 | [0008](0008-arena.md) | Arena | In progress | Phase 3 (multi-instance) open |

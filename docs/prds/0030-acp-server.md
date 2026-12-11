@@ -168,7 +168,7 @@ structural template (shipped). No other Draft PRD blocks starting.
       `confirm_fn` path a web UI `/api/ask` answer already uses.
 - [ ] Client disconnect cancels every session the connection owns and the
       process exits with no orphaned threads.
-- [ ] A second `session/prompt` on a session already mid-prompt is rejected.
+- [x] A second `session/prompt` on a session already mid-prompt is rejected. (`prompt_busy` guard in `src/acp/server.zig`, test "ACP session/prompt rejects a concurrent in-flight prompt".)
 - [ ] One connection may own several sessions, each independently prompt-able
       and cancellable. (Goal 3)
 

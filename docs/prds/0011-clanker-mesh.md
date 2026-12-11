@@ -669,7 +669,7 @@ Phase 1 (Goals 1, 2, 5, 6, 7):
       Open + prompt admit/deny are `tests/e2e/mesh_test.zig`. Allowlist
       refuse remains a `src/peers/mesh.zig` unit test (`admit(.allowlist, …)`).
 - [ ] A member that sends `LEAVE` disappears from `mesh status` on
-      every other member. A member whose process is killed becomes
+      every other member (codec leave-vs-unreachable is unit-tested in `src/peers/mesh.zig`; live two-process disappearance not yet e2e-proven). A member whose process is killed becomes
       `unreachable` (not absent) within one liveness interval, and is
       `reachable` again after it redials, with `CHAT_SYNC` replaying
       missed `send`s by id. (G2, G5)
