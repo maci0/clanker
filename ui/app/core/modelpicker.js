@@ -244,7 +244,7 @@ var PICKER_SEARCH_CLASS = "m-0 w-full box-border flex-none rounded-none border-0
 
 export var PICKER_LIST_CLASS = "min-h-0 flex-1 overflow-y-auto overscroll-contain p-2";
 
-var PICKER_EMPTY_CLASS = "m-4 text-center font-mono text-sm text-fg-muted";
+var PICKER_EMPTY_CLASS = "m-4 font-mono text-sm text-fg-muted";
 
 var PICKER_GROUP_CLASS = "mt-1 first:mt-0";
 

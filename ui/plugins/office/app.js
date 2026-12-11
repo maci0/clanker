@@ -292,7 +292,7 @@ clanker.registerView({
       "*CLANG*",
       "OOF",
       "worth it? no.",
-      "achievement unlocked: drywall",
+      "the wall did not move. your dignity did.",
       "I'll allow it. once.",
       "filing an incident report",
       "-10 HP",
@@ -345,7 +345,7 @@ clanker.registerView({
       // This was its own HSL wheel at a fixed 62% lightness, so every name was
       // a different colour here than anywhere else and none of them was legible
       // on the light panel faces.
-      return cssVar("--chat-hue-" + (nameTone(name) % 8), "#1d5c9e");
+      return cssVar("--chat-hue-" + (nameTone(name) % 8), "#1f4a24");
     }
 
     function nameTone(name) {
