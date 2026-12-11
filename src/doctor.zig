@@ -145,7 +145,7 @@ const Report = struct {
             // copy-pasteable on its own line. The continuation hangs at the
             // label column (after "  [warn] ") rather than under the detail,
             // which would leave only 45 columns for the words.
-            const label_col: usize = 2 + 1 + 4 + 1;
+            const label_col: usize = 2 + 1 + 4 + 1 + 1;
             const detail_col: usize = label_col + 26 + 1;
             if (detail_col + detail.len <= records_common.help_columns) {
                 self.w.print("  [{s}] {s: <26} {s}\n", .{ status.mark(), label, detail }) catch {};
@@ -1248,7 +1248,10 @@ test "doctor reads the effective bind host, so CLANKER_HOST can widen the exposu
     // Both lines, not one: the bind is off-loopback and the proxy mounted on
     // it has no token. Each is a separate fact the operator has to act on.
     try std.testing.expectEqual(@as(usize, 2), rep.warnings);
-    try std.testing.expect(std.mem.indexOf(u8, text, "spends the configured keys") != null);
+    // The detail wraps at the help column, so the phrase may straddle a
+    // break; collapse the wraps before matching it as the check composed it.
+    const collapsed = std.mem.replaceOwned(u8, arena, text, "\n         ", " ") catch text;
+    try std.testing.expect(std.mem.indexOf(u8, collapsed, "spends the configured keys") != null);
 }
 
 test "a report counts what it prints" {
@@ -1283,6 +1286,33 @@ test "doctor wraps a long detail inside the help column, words whole" {
     // The path survives whole on its own line: splitting it would make it
     // no longer copy-pasteable, which is worse than one long line.
     try std.testing.expect(std.mem.find(u8, text, "scripts/backup-state.sh") != null);
+}
+
+// The short-circuit in `Report.line` must use the columns the line actually
+// occupies: "  [warn] " (9) + the 26-wide label field + 1 space = 36, and
+// the continuation hangs at that label column. Counting 35 placed the
+// wrap's columns one left of the printed line, so a 45-byte detail the
+// short-circuit took for an exact fit printed at 81 columns, and every
+// wrapped continuation started a column left of where the check believed
+// it did -- breaking phrases the checks compose across a wrap ("5 min old",
+// "spends the configured keys", "refuses to back this up") mid-phrase.
+test "doctor keeps every printed line inside the help column" {
+    var buf: [4096]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    var rep = Report{ .w = &w };
+    // 45 bytes: with the columns counted one short, 35 + 45 took the
+    // unwrapped branch and printed a line of 36 + 45 = 81 columns.
+    rep.line(.ok, "snapshots", "2 present, newest 20270116T021000Z (5 min old)");
+    const text = buf[0..w.end];
+    var it = std.mem.splitScalar(u8, text, '\n');
+    while (it.next()) |ln| {
+        try std.testing.expect(ln.len <= records_common.help_columns);
+    }
+    // The words survive whole across the break: collapsing the wraps
+    // (the break plus the continuation indent) recovers the detail.
+    const collapsed = std.mem.replaceOwned(u8, std.testing.allocator, text, "\n         ", " ") catch text;
+    defer if (collapsed.ptr != text.ptr) std.testing.allocator.free(collapsed);
+    try std.testing.expect(std.mem.find(u8, collapsed, "(5 min old)") != null);
 }
 
 // The shape `linkSharedState` produces, with one entry already detached: a
@@ -1493,7 +1523,10 @@ test "doctor reports a current schedule and the missing second failure domain" {
     try std.testing.expectEqual(@as(usize, 1), rep.warnings);
     try std.testing.expect(std.mem.find(u8, text, "2 present") != null);
     try std.testing.expect(std.mem.find(u8, text, newest) != null);
-    try std.testing.expect(std.mem.find(u8, text, "min old") != null);
+    // "(5 min old)" wraps after "min" at the help column; collapse the
+    // break before matching the phrase as composed.
+    const collapsed = std.mem.replaceOwned(u8, arena, text, "\n         ", " ") catch text;
+    try std.testing.expect(std.mem.find(u8, collapsed, "min old") != null);
     try std.testing.expect(std.mem.find(u8, text, "CLANKER_BACKUP_OFFSITE_DEST") != null);
 }
 
@@ -1564,7 +1597,10 @@ test "doctor names the checkout-confined state the backup script refuses" {
     const text = buf[0..w.end];
 
     try std.testing.expectEqual(@as(usize, 1), rep.warnings);
-    try std.testing.expect(std.mem.find(u8, text, "refuses to back this up") != null);
+    // The detail wraps at the help column before "this up"; collapse the
+    // break before matching the phrase as composed.
+    const collapsed = std.mem.replaceOwned(u8, arena, text, "\n         ", " ") catch text;
+    try std.testing.expect(std.mem.find(u8, collapsed, "refuses to back this up") != null);
 }
 
 test "doctor flags a mirror that stopped following the store" {

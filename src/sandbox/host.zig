@@ -5827,7 +5827,7 @@ pub fn ckStdApi(caller: *zwasm.Caller, sym_ptr: u32, sym_len: u32) u32 {
 /// descriptor never asked for the session store answered `ck_session` in full.
 /// The agent-loop wirings cleared below are not descriptor fields; they are
 /// cleared because they belong to the run that spawned, not to the callee.
-fn childSandbox(parent: *const Sandbox, target: *const registry.Tool) Sandbox {
+fn childSandbox(arena: std.mem.Allocator, parent: *const Sandbox, target: *const registry.Tool) Sandbox {
     var child: Sandbox = parent.*;
     child.tool_call = false;
     child.tool_allow = null;
@@ -5853,7 +5853,7 @@ fn childSandbox(parent: *const Sandbox, target: *const registry.Tool) Sandbox {
     // same way `sandboxFor` does. Allocations go to the run arena.
     if (parent.cfg) |cfg| {
         if (target.network_from_config.len > 0) {
-            if (config_mod.configuredHosts(cfg, parent.gpa, target.network_from_config)) |extra| {
+            if (config_mod.configuredHosts(cfg, arena, target.network_from_config)) |extra| {
                 if (extra.len > 0) {
                     var merged: std.ArrayList([]const u8) = .empty;
                     // An OOM here must not silently drop half the merged
@@ -5861,34 +5861,34 @@ fn childSandbox(parent: *const Sandbox, target: *const registry.Tool) Sandbox {
                     // vanishing with no signal, and the resulting failure
                     // ("network denied") points at policy, not memory.
                     // Fall back to the descriptor's own list and say so.
-                    merged.appendSlice(parent.gpa, child.network_allow) catch {
+                    merged.appendSlice(arena, child.network_allow) catch {
                         log.log(.warn, "[sandbox] nested tool '{s}': could not merge network hosts (out of memory); using its descriptor allowlist only", .{target.name});
                         child.network_allow = target.network_allow;
                         return child;
                     };
-                    merged.appendSlice(parent.gpa, extra) catch {
+                    merged.appendSlice(arena, extra) catch {
                         log.log(.warn, "[sandbox] nested tool '{s}': could not merge network hosts (out of memory); using its descriptor allowlist only", .{target.name});
-                        merged.deinit(parent.gpa);
+                        merged.deinit(arena);
                         child.network_allow = target.network_allow;
                         return child;
                     };
-                    child.network_allow = merged.toOwnedSlice(parent.gpa) catch blk: {
+                    child.network_allow = merged.toOwnedSlice(arena) catch blk: {
                         log.log(.warn, "[sandbox] nested tool '{s}': could not finish merging network hosts (out of memory); using its descriptor allowlist only", .{target.name});
-                        merged.deinit(parent.gpa);
+                        merged.deinit(arena);
                         break :blk target.network_allow;
                     };
                 }
             } else |_| {}
         }
         if (isResearchTool(target.name)) {
-            if (appendNetworkAllow(parent.gpa, child.network_allow, cfg.web.allow)) |net| {
+            if (appendNetworkAllow(arena, child.network_allow, cfg.web.allow)) |net| {
                 child.network_allow = net;
             } else |_| {}
         }
-        if (fsPrefixesFor(parent.gpa, target, cfg)) |prefs| {
+        if (fsPrefixesFor(arena, target, cfg)) |prefs| {
             child.fs_prefixes = prefs;
         } else |_| {}
-        if (toolConfigFor(parent.gpa, target, cfg)) |cfg_json| {
+        if (toolConfigFor(arena, target, cfg)) |cfg_json| {
             child.config_json = cfg_json;
         } else |_| {}
     }
@@ -5950,7 +5950,7 @@ pub fn ckTool(caller: *zwasm.Caller, ptr: u32, len: u32) u32 {
         else => return Err.invalid,
     };
     defer h.sandbox.gpa.free(wasm_bytes);
-    var child_sb: Sandbox = childSandbox(h.sandbox, target);
+    var child_sb: Sandbox = childSandbox(arena, h.sandbox, target);
     h.sandbox.tool_call_depth += 1;
     defer h.sandbox.tool_call_depth -= 1;
     // `network_from_config` hosts are merged inside `childSandbox`.
@@ -9408,7 +9408,7 @@ test "a ck_tool callee runs under its own descriptor, not the caller's" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const parent = try sandboxFor(std.testing.allocator, threaded.io(), arena_state.allocator(), &env_map, &cfg, &caller, null);
-    const child = childSandbox(&parent, &callee);
+    const child = childSandbox(arena_state.allocator(), &parent, &callee);
 
     try std.testing.expectEqualStrings("callee", child.tool_self_name);
     try std.testing.expect(!child.session);

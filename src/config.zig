@@ -3420,7 +3420,19 @@ pub const Config = struct {
                 !std.mem.eql(u8, m.admission, "open"))
                 return error.MeshAdmissionInvalid;
         }
-        if (obj.get("max_members")) |n| m.max_members = try jsonUnsigned(u16, n, "mesh.max_members");
+        if (obj.get("max_members")) |n| {
+            // The member table is a fixed array (`mesh.max_members` =
+            // 32), so the configured ceiling is clamped to it at use
+            // (serve's `start`) like `max_pending_joins`: anything
+            // above it was silently ignored. 0 admits nobody: every
+            // JOIN is refused for a full table. Checked here, on the
+            // merged value, so a partial overlay to 0 is refused too.
+            m.max_members = try jsonUnsigned(u16, n, "mesh.max_members");
+            if (m.max_members == 0) {
+                cfgLog(.error_, "[mesh].max_members must be at least 1; omit it for the 32 default", .{});
+                return error.MeshMaxMembersOutOfRange;
+            }
+        }
         if (obj.get("max_pending_joins")) |n| {
             // 0 admits nobody in prompt mode: every JOIN queues into a
             // table that holds nothing and is refused unread.
@@ -5952,6 +5964,7 @@ test "mesh zero-valued listener and timeout knobs are rejected at load" {
         .{ .key = "max_file_bytes", .err = error.MeshMaxFileOutOfRange },
         .{ .key = "file_chunk_bytes", .err = error.MeshFileChunkOutOfRange },
         .{ .key = "max_pending_joins", .err = error.MeshMaxPendingOutOfRange },
+        .{ .key = "max_members", .err = error.MeshMaxMembersOutOfRange },
     };
     for (cases) |case| {
         var buf: [512]u8 = undefined;

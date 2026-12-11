@@ -51,6 +51,7 @@ const Runtime = struct {
     admission: mesh.Admission,
     seeds: []const mesh.PeerSeed,
     max_frame: u32,
+    max_members_cfg: u16,
     max_pending: u16,
     prompt_timeout_ns: i64,
     on_chat: ?OnChat,
@@ -158,6 +159,23 @@ fn findMember(rt: *Runtime, key: []const u8) ?*Member {
 /// displayed or stored.
 fn nowNs(rt: *Runtime) i64 {
     return @intCast(std.Io.Timestamp.now(rt.io, .awake).nanoseconds);
+}
+
+/// Used member slots, for the configured admission ceiling.
+fn memberUsedLocked(rt: *Runtime) u16 {
+    var used: u16 = 0;
+    for (&rt.members) |*m| {
+        if (m.used) used += 1;
+    }
+    return used;
+}
+
+/// Whether a new member may be admitted under `[mesh].max_members`
+/// (clamped to the fixed table at `start`). A re-JOIN from an id already
+/// in the table reuses its slot and is never refused for a full table.
+fn membersFull(rt: *Runtime, id: []const u8) bool {
+    if (findMember(rt, id) != null) return false;
+    return memberUsedLocked(rt) >= rt.max_members_cfg;
 }
 
 fn pendingTimedOut(arrived_ns: i64, now_ns: i64, timeout_ns: i64) bool {
@@ -563,6 +581,18 @@ fn acceptOne(arg: *Conn) void {
             break;
         }
         const ok = decision == .accept;
+        // Admission under the configured member ceiling: an admitted JOIN
+        // into a full table must be refused honestly here, not acked
+        // `accepted` and then registered nowhere (`remember` finds no
+        // slot), which is the silent-drop shape the slot-release fix
+        // removed for the fixed table and this ceiling reopens by config.
+        const full = ok and membersFull(rt, join_id);
+        if (full) {
+            _ = joins_refused_total.fetchAdd(1, .monotonic);
+            _ = writeJoinAck(rt, fd, header.id, false);
+            log.log(.warn, "mesh: refused join from '{s}' (name='{s}'): member table is at the [mesh].max_members ceiling ({d})", .{ join_id, join_name, rt.max_members_cfg });
+            break;
+        }
         _ = writeJoinAck(rt, fd, header.id, ok);
         // An admission refusal is the mesh's one security-relevant event and
         // it was silent: nothing recorded who was turned away, so a peer
@@ -699,6 +729,10 @@ pub fn start(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config, on_c
         .admission = std.meta.stringToEnum(mesh.Admission, cfg.mesh.admission) orelse .allowlist,
         .seeds = seeds,
         .max_frame = cfg.mesh.max_frame_bytes,
+        // The member table is a fixed array, so the configured
+        // `mesh.max_members` is clamped to its length like the pending
+        // ceiling below: anything above it was silently ignored.
+        .max_members_cfg = @min(cfg.mesh.max_members, mesh.max_members),
         // The pending table is a fixed array, so the configured ceiling is
         // only meaningful up to its length; anything above it was silently
         // ignored against a literal that had to be kept in step by hand.
@@ -927,6 +961,16 @@ pub fn resolvePending(id: []const u8, allow: bool) !void {
         live.noteMesh("deny", id_buf[0..id_len]);
         return;
     }
+    // The member ceiling governs approved joins too: acking `accepted`
+    // into a full table registers the peer nowhere. Refuse honestly --
+    // the pending row is already cleared, so the peer retries fresh.
+    if (membersFull(rt, id_buf[0..id_len])) {
+        _ = joins_refused_total.fetchAdd(1, .monotonic);
+        _ = writeJoinAck(rt, st.socket.handle, ack_buf[0..ack_len], false);
+        st.close(rt.io);
+        log.log(.warn, "mesh: refused approved join from '{s}': member table is at the [mesh].max_members ceiling ({d})", .{ id_buf[0..id_len], rt.max_members_cfg });
+        return;
+    }
     _ = writeJoinAck(rt, st.socket.handle, ack_buf[0..ack_len], true);
     rt.mu.lock();
     remember(rt, id_buf[0..id_len], name_buf[0..name_len], st.socket.handle);
@@ -997,11 +1041,25 @@ fn testRuntime() Runtime {
         .admission = .open,
         .seeds = &.{},
         .max_frame = 64 * 1024,
+        .max_members_cfg = mesh.max_members,
         .max_pending = max_pending_joins,
         .prompt_timeout_ns = 0,
         .on_chat = null,
         .server = null,
     };
+}
+
+test "the configured member ceiling refuses a new id but never a re-JOIN" {
+    var rt = testRuntime();
+    // `[mesh].max_members` was parsed into the config and then never
+    // read: the serve ran at the fixed table size whatever the operator
+    // set. The ceiling now governs admission; a peer already in the
+    // table reuses its slot and is not refused for a full table.
+    rt.max_members_cfg = 1;
+    try std.testing.expect(!membersFull(&rt, "first"));
+    remember(&rt, "first", "first", 10);
+    try std.testing.expect(membersFull(&rt, "second"));
+    try std.testing.expect(!membersFull(&rt, "first"));
 }
 
 test "a departed peer releases its member slot" {
