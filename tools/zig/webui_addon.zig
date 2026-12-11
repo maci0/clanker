@@ -212,9 +212,9 @@ fn actionCreate(obj: std.json.Value, out: *lib.Out) !void {
     const name = lib.optStr(obj, "name") orelse return lib.fail(out, "create needs name");
     if (!logic.validName(name)) return lib.fail(out, "name must be 1-64 letters, digits, '-' or '_'");
     const title = lib.optStr(obj, "title") orelse name;
-    if (title.len == 0 or title.len > logic.max_title_len) return lib.fail(out, "title must be 1-64 characters");
+    if (!logic.titleLenOk(title)) return lib.fail(out, "title must be 1-64 characters");
     const description = lib.optStr(obj, "description") orelse "";
-    if (description.len > logic.max_desc_len) return lib.fail(out, "description is too long");
+    if (!logic.descLenOk(description)) return lib.fail(out, "description is too long");
     const group = lib.optStr(obj, "group") orelse "Watch";
     if (!logic.validGroup(group)) return lib.fail(out, "group must be Work, Watch, or Set up");
     const js = lib.optStr(obj, "js") orelse return lib.fail(out, "create needs js (the app.js source)");
@@ -272,8 +272,8 @@ fn actionPut(obj: std.json.Value, out: *lib.Out) !void {
             return lib.fail(out, "plugin.json is not valid JSON");
         if (logic.capabilitiesRejected(m.capabilities)) |why| return lib.fail(out, why);
         if (!std.mem.eql(u8, m.name, name)) return lib.fail(out, "plugin.json name must match the addon directory");
-        if (m.title.len == 0 or m.title.len > logic.max_title_len) return lib.fail(out, "title must be 1-64 characters");
-        if (m.description.len > logic.max_desc_len) return lib.fail(out, "description is too long");
+        if (!logic.titleLenOk(m.title)) return lib.fail(out, "title must be 1-64 characters");
+        if (!logic.descLenOk(m.description)) return lib.fail(out, "description is too long");
         if (!logic.validGroup(m.group)) return lib.fail(out, "group must be Work, Watch, or Set up");
         if (m.eager and m.module) return lib.fail(out, "plugin.json: eager and module are mutually exclusive; an addon cannot both run at page load and be a non-view module");
     }

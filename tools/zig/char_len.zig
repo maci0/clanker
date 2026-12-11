@@ -21,6 +21,12 @@ pub fn count(s: []const u8) usize {
     return std.unicode.utf8CountCodepoints(s) catch s.len;
 }
 
+/// Whether `s` is longer than `max` characters. The ceiling twin of
+/// `shorterThan`, for the "at most N characters" caps.
+pub fn longerThan(s: []const u8, max: usize) bool {
+    return count(s) > max;
+}
+
 /// Whether `s` is shorter than `min` characters. Every floor a tool states in
 /// characters routes through here, so two guards with the same stated minimum
 /// cannot disagree about what it counts.
@@ -58,4 +64,13 @@ test "shorterThan compares characters" {
     try std.testing.expect(!shorterThan("abcd", 4));
     try std.testing.expect(shorterThan("abc", 4));
     try std.testing.expect(!shorterThan("\u{65e5}\u{672c}\u{8a9e}\u{306f}", 4));
+}
+
+test "longerThan compares characters" {
+    try std.testing.expect(!longerThan("", 3));
+    try std.testing.expect(!longerThan("abc", 3));
+    try std.testing.expect(longerThan("abcd", 3));
+    // Three bytes, one character: not over a 3-character cap.
+    try std.testing.expect(!longerThan("\u{65e5}", 3));
+    try std.testing.expect(longerThan("\u{65e5}\u{672c}\u{8a9e}\u{306f}", 3));
 }

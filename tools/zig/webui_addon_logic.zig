@@ -1,12 +1,25 @@
 //! Pure checks for web UI addons. No host I/O, so `zig build test` runs it.
 
 const std = @import("std");
+const char_len = @import("char_len");
 
 pub const max_name_len: usize = 64;
 pub const max_js_bytes: usize = 512 * 1024;
 pub const max_css_bytes: usize = 128 * 1024;
 pub const max_title_len: usize = 64;
 pub const max_desc_len: usize = 240;
+
+/// Title and description caps are stated in characters ("title must be
+/// 1-64 characters"), counted in codepoints rather than bytes: 64 CJK
+/// characters are 192 bytes and fit, where a byte read of the same numbers
+/// refused them.
+pub fn titleLenOk(title: []const u8) bool {
+    return title.len != 0 and !char_len.longerThan(title, max_title_len);
+}
+
+pub fn descLenOk(description: []const u8) bool {
+    return !char_len.longerThan(description, max_desc_len);
+}
 
 pub const groups = [_][]const u8{ "Work", "Watch", "Set up" };
 
@@ -246,4 +259,13 @@ test "inherit_on keeps schedule after a pre-migration enabled list" {
     try std.testing.expect(!addonEnabled(&old, &off, "schedule"));
     try std.testing.expect(addonEnabled(&old, &off, "files"));
     try std.testing.expect(addonEnabled(&old, &off, "search"));
+}
+
+test "titleLenOk and descLenOk count characters, not bytes" {
+    try std.testing.expect(titleLenOk("\u{65e5}" ** 64));
+    try std.testing.expect(!titleLenOk("\u{65e5}" ** 65));
+    try std.testing.expect(!titleLenOk(""));
+    try std.testing.expect(titleLenOk("a" ** 64));
+    try std.testing.expect(descLenOk("\u{65e5}" ** 240));
+    try std.testing.expect(!descLenOk("\u{65e5}" ** 241));
 }

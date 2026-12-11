@@ -17,6 +17,7 @@ const ensure_dir = @import("../util/ensure_dir.zig");
 const file_lock = @import("../util/file_lock.zig");
 const atomic_write = @import("../util/atomic_write.zig");
 const log = @import("../util/log.zig");
+const utf8 = @import("../util/utf8.zig");
 
 pub const state_dir = "state";
 pub const store_path = "state/workspaces.json";
@@ -97,16 +98,21 @@ fn validPath(path: []const u8) bool {
     return std.mem.findScalar(u8, path, 0) == null;
 }
 
+/// An id lookup under canonical equivalence, not by bytes: a stored id
+/// spelled decomposed (a hand-edited registry, a peer's seed) and the same
+/// id composed in a request name one workspace, so byte equality would
+/// answer "no such workspace" for one that is there — and, on the add path,
+/// mint a second row for it. See `utf8.canonicalEqual`.
 pub fn find(list: []const Workspace, id: []const u8) ?*const Workspace {
     for (list) |*w| {
-        if (std.mem.eql(u8, w.id, id)) return w;
+        if (utf8.canonicalEqual(w.id, id)) return w;
     }
     return null;
 }
 
 fn findMut(list: []Workspace, id: []const u8) ?*Workspace {
     for (list) |*w| {
-        if (std.mem.eql(u8, w.id, id)) return w;
+        if (utf8.canonicalEqual(w.id, id)) return w;
     }
     return null;
 }
@@ -386,7 +392,7 @@ pub fn remove(
     var list: std.ArrayList(Workspace) = .empty;
     var found = false;
     for (loaded) |w| {
-        if (std.mem.eql(u8, w.id, id)) {
+        if (utf8.canonicalEqual(w.id, id)) {
             found = true;
             continue;
         }
@@ -426,6 +432,28 @@ test "validName rejects empty, separators, colon, and oversize" {
     try std.testing.expect(!validName("relumea:goal"));
     try std.testing.expect(!validName("a\nb"));
     try std.testing.expect(!validName("x" ** 65));
+}
+
+test "an id finds its workspace in either spelling of the word" {
+    // Composed id in the registry, decomposed lookup (and the reverse): one
+    // workspace. A different mark on the same base is a different id.
+    const composed = "caf\xc3\xa9";
+    const decomposed = "cafe\xcc\x81";
+    const list = [_]Workspace{.{
+        .id = composed,
+        .name = "one",
+        .roots = &.{.{ .name = "", .path = "." }},
+    }};
+    try std.testing.expect(find(&list, decomposed) != null);
+    try std.testing.expectEqualStrings(composed, find(&list, decomposed).?.id);
+    var flipped = [_]Workspace{.{
+        .id = decomposed,
+        .name = "one",
+        .roots = &.{.{ .name = "", .path = "." }},
+    }};
+    try std.testing.expect(findMut(&flipped, composed) != null);
+    try std.testing.expect(find(&list, "cafe\xcc\x88") == null);
+    try std.testing.expect(find(&list, "cafe") == null);
 }
 
 test "validRootName allows the unnamed root and rejects separators" {

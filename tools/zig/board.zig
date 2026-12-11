@@ -332,7 +332,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
 
     if (std.mem.eql(u8, op, "create") or std.mem.eql(u8, op, "add")) {
         const title = std.mem.trim(u8, req.title orelse "", " \t\r\n");
-        if (title.len == 0 or title.len > cards.max_title_len)
+        if (!cards.titleLenOk(title))
             return lib.fail(out, "title must be 1-512 characters");
         const body = req.body orelse "";
         if (body.len > cards.max_body_len) return lib.fail(out, "body is too long");
@@ -392,7 +392,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
     const act: cards.Action = if (std.mem.eql(u8, op, "update")) blk: {
         if (req.title) |t| {
             const trimmed = std.mem.trim(u8, t, " \t\r\n");
-            if (trimmed.len == 0 or trimmed.len > cards.max_title_len)
+            if (!cards.titleLenOk(trimmed))
                 return lib.fail(out, "title must be 1-512 characters");
         }
         if (req.body) |b| {
@@ -442,7 +442,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
         .{ .action = "delete", .todo = req.id }
     else if (std.mem.eql(u8, op, "subtask_add")) blk: {
         const text = std.mem.trim(u8, req.text orelse "", " \t\r\n");
-        if (text.len == 0 or text.len > cards.max_title_len)
+        if (!cards.titleLenOk(text))
             return lib.fail(out, "subtask text must be 1-512 characters");
         if (req.parent_subtask_id) |parent| {
             const card = cards.get(list, req.id).?;

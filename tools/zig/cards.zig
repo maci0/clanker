@@ -61,6 +61,7 @@
 //!          "completion_tokens":0,"cost":0.0,"run":"<run id>"}
 
 const std = @import("std");
+const char_len = @import("char_len");
 
 /// One message from a room's log. Mirrors src/peers/chatrooms.zig's Message;
 /// declared here so the fold depends on nothing but std and can be tested on
@@ -76,8 +77,15 @@ pub const Message = struct {
 /// Message-text prefix marking a card action. Kept human-readable so the
 /// actions still make sense in plain chat_history output.
 pub const marker = "@todo ";
+/// Title caps are stated in characters, counted in codepoints: a 512-byte
+/// cap refused a 171-character CJK title while the message named the limit
+/// "512 characters". Bodies stay byte-capped (they are storage, not names).
 pub const max_title_len = 512;
 pub const max_body_len = 8 * 1024;
+
+pub fn titleLenOk(title: []const u8) bool {
+    return title.len != 0 and !char_len.longerThan(title, max_title_len);
+}
 
 /// The columns every room's board has. Not per-room state: a column set that
 /// replicated would need its own convergence rules for a value no caller has
@@ -1570,4 +1578,15 @@ test "fuzz: no message text makes the fold panic" {
         }
     };
     try std.testing.fuzz({}, Ctx.one, .{});
+}
+
+test "titleLenOk counts characters, not bytes" {
+    // 512 CJK characters are 1536 bytes: one title under any reading of the
+    // stated cap. 513 characters is over it whatever the bytes say.
+    const fits = "\u{65e5}" ** 512;
+    const over = "\u{65e5}" ** 513;
+    try std.testing.expect(titleLenOk(fits));
+    try std.testing.expect(!titleLenOk(over));
+    try std.testing.expect(!titleLenOk(""));
+    try std.testing.expect(titleLenOk("a" ** 512));
 }
