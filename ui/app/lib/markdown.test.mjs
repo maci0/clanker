@@ -66,6 +66,18 @@ test("renderMarkdown turns bold, lists and fences into elements", function () {
   assert.doesNotMatch(fenced, /```js/);
 });
 
+test("markdown images load lazily and decode off the streaming path", function () {
+  installDom();
+  var out = renderMarkdown("![diagram](https://example.com/a.png)");
+  var imgs = [];
+  (function walk(el) {
+    if (el.tagName === "IMG") imgs.push(el);
+    (el.childNodes || []).forEach(walk);
+  })(out);
+  assert.equal(imgs.length, 1);
+  assert.equal(imgs[0].loading, "lazy");
+  assert.equal(imgs[0].decoding, "async");
+});
 
 test("a citation chip carries the whole path, in whatever script the checkout is written in", function () {
   /* The citation's path is a filename on the operator's disk, so it is whatever

@@ -123,6 +123,7 @@ export function inlineInto(parent, text) {
         node.alt = tok.slice(2, isplit);
         node.className = "md-img";
         node.loading = "lazy";
+        node.decoding = "async";
       } else {
         node = document.createTextNode(tok);
       }

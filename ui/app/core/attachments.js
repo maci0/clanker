@@ -34,6 +34,7 @@ export function renderAttachments(els, iconFn, fmtBytesFn) {
     wrap.className = ATTACH_WRAP_CLASS;
     var thumb = document.createElement("img");
     thumb.className = ATTACH_IMG_CLASS;
+    thumb.decoding = "async";
     thumb.src = "data:" + img.mime + ";base64," + img.b64;
     thumb.alt = "Attached image " + (i + 1) + ", " + fmtBytesFn(img.bytes);
     wrap.appendChild(thumb);
