@@ -101,3 +101,7 @@ The renderer now requests `powerPreference: "low-power"` and
 `resize()` reapplies the devicePixelRatio so a display change takes
 effect. Verified: `bun test ui` 485 pass, `bun build --no-bundle` clean;
 `bun run lint` could not run (node_modules absent in this worktree).
+
+## 2026-12-11: DX review pass
+
+DX-review pass: gated the 51 bun JS suites and the clispec check in build.zig behind an empty -Dtest-filter (a filtered run previously spawned all of them and failed with FileNotFound on a bun-less PATH, verified both); named `zig build --fetch=all` in the configure-time patch refusal and the dep-patches gate detail (fresh-clone `zig build` named only apply-patches.sh, which cannot patch unextracted trees); listed yamllint alongside shellcheck/ruff in setup.sh's toolchain report, verify.sh's header and CONTRIBUTING (verify.sh hard-requires it, setup never mentioned it). Verified: filtered test run passes without bun, unfiltered spot suites pass, shellcheck clean.

@@ -35,8 +35,8 @@ exact rather than a 0.16.x range: `zig build`, `scripts/setup.sh` and the
 pre-commit hook each refuse any other patch release. Git, Bash, and patch are
 required too. Tests also need Bun for the JS suites
 and Python 3 for the process fixtures. Full verification additionally needs
-shellcheck and ruff; `scripts/verify.sh` installs the declared JS
-dependencies locally and refuses to exit 0 while any of those five is
+shellcheck, yamllint and ruff; `scripts/verify.sh` installs the declared JS
+dependencies locally and refuses to exit 0 while any of those six is
 missing, so a machine without one of them reads as "not verified" rather than
 as green. Ruff is pinned too, in `ruff.toml` as `required-version`, so a
 different release on PATH refuses to run rather than checking a rule set CI
@@ -54,7 +54,8 @@ Three speeds, slowest last:
   test`, which depends on it) to show a green compile.
 - `zig build test -Dtest-filter="<substring>"`: only tests whose name
   contains the substring are compiled in. A filter that matches nothing passes
-  with 0 tests; the JS suites still run.
+  with 0 tests; a filter also skips the JS suites and the clispec check, so
+  run `bun test ui` separately for the JS half.
 - `zig build test`: the full suite (Zig + JS), which takes minutes.
 
 `zig build fmt-fix` fixes what `quick-check` reports. Also:

@@ -5,6 +5,11 @@ numbers follow the policy in [RELEASES.md](RELEASES.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- A filtered `zig build test -Dtest-filter=...` run now skips the bun JS suites and the clispec check (they took no filter, cost ~50 bun spawns per Zig-only iteration, and failed the loop outright on a machine without bun). Unfiltered runs are unchanged.
+- A fresh clone's missing-patch refusal now names the full bootstrap (`zig build --fetch=all`, then `scripts/apply-patches.sh`) instead of a patch step that cannot work before extraction.
+
 ## [0.15.0] - 2026-12-12
 
 ### Added

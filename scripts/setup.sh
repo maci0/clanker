@@ -14,7 +14,8 @@
 # Usage: scripts/setup.sh
 #   Requires: zig, git, patch. Bun and python3 are checked too and reported
 #   as missing rather than fatal: `zig build` and `zig build tools` need
-#   neither, but `zig build test` drives the JS suites with bun.
+#   neither, but `zig build test` drives the JS suites with bun. shellcheck,
+#   yamllint and ruff are reported the same way for scripts/verify.sh.
 #   Runs from the repository root; pass the path if invoked elsewhere.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -40,6 +41,16 @@ for tool in python3 bun; do
         printf '  ok   %s (%s)\n' "$tool" "$(command -v "$tool")"
     else
         printf '  --   %s not found: needed by the test step, not by the build\n' "$tool" >&2
+    fi
+done
+# The shell/YAML/Python linters gate only the full pre-push check
+# (scripts/verify.sh), which exits 1 without them; say so here, at setup
+# time, instead of leaving the first verify run to name them one by one.
+for tool in shellcheck yamllint ruff; do
+    if command -v "$tool" >/dev/null 2>&1; then
+        printf '  ok   %s (%s)\n' "$tool" "$(command -v "$tool")"
+    else
+        printf '  --   %s not found: needed by scripts/verify.sh (full CI parity), not by the build\n' "$tool" >&2
     fi
 done
 if [ "$missing" -ne 0 ]; then

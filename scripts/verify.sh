@@ -12,7 +12,7 @@
 # knowledge.
 #
 # Usage: scripts/verify.sh
-#   Requires: zig, python3, shellcheck, ruff, bun. Every tool CI's verify job
+#   Requires: zig, python3, shellcheck, yamllint, ruff, bun. Every tool CI's
 #   uses is one this script now needs: a missing one used to print a
 #   "skipping" line, leave status at 0, and end in
 #   "verify: all CI-equivalent checks passed", so a machine without shellcheck

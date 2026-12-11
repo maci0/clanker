@@ -117,7 +117,8 @@ The edit loop has three speeds, slowest last:
   compile the WASM guests under `tools/zig/`; that is `zig build tools`.
 - `zig build test -Dtest-filter="<substring>"`: compiles the Zig binary with
   only the matching tests registered (a filter that matches nothing passes with
-  0 tests; the JS suites still run).
+  0 tests; a filter also skips the JS suites and the clispec check, so run
+  `bun test ui` separately for the JS half).
 - `zig build test`: the full suite (Zig + JS), which takes minutes.
 
 `zig build fmt-fix` rewrites the formatting `quick-check` reports. For a

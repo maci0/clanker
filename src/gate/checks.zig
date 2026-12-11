@@ -2997,7 +2997,7 @@ pub fn depPatchesGate(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) !Gate
     // stderr share one owned copy, freed exactly once by deinit.
     const owned = try std.fmt.allocPrint(
         gpa,
-        "the dependency trees under {s}/ are missing local patches, so this tree builds and tests against pristine upstream code. Run `zig build` (to extract the dependencies) and then `scripts/apply-patches.sh`: {s}",
+        "the dependency trees under {s}/ are missing local patches, so this tree builds and tests against pristine upstream code. Run `zig build --fetch=all` (to extract the dependencies) and then `scripts/apply-patches.sh`: {s}",
         .{ dep_pkg_dir, miss_w.buffered() },
     );
     return .{ .ok = false, .label = "dep-patches", .detail = owned, .stderr = owned };

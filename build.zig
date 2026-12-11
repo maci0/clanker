@@ -132,7 +132,9 @@ fn requireDependencyPatches(
                 \\No target here builds correctly against the pristine upstream
                 \\package; patches/README.md documents what each patch carries.
                 \\
-                \\Run:   scripts/apply-patches.sh
+                \\On a fresh clone first extract the pinned trees, then patch:
+                \\  zig build --fetch=all
+                \\  scripts/apply-patches.sh
                 \\Then:  zig build
                 \\
             ,
@@ -358,9 +360,12 @@ pub fn build(b: *std.Build) void {
     // --test suites) is minutes, so a contributor iterating on one `test`
     // block needs a tight loop. The filter is a substring match applied at
     // compile time (Zig 0.16's `zig test --test-filter`), so the test binary
-    // only registers matching tests. The bun test suites still run; for a
-    // JS-only loop run `bun test <file>` directly.
-    const test_filter = b.option([]const u8, "test-filter", "run only Zig unit tests whose name contains this substring (a filter matching nothing passes with 0 tests)") orelse "";
+    // only registers matching tests. A filter also unhooks the bun JS suites
+    // and the clispec binary check below: they take no filter, so running
+    // them made the one-test loop spawn ~50 bun processes (and fail outright
+    // with no bun on PATH) for a Zig-only change. Unfiltered runs them all;
+    // for a JS-only loop run `bun test <file>` directly.
+    const test_filter = b.option([]const u8, "test-filter", "run only Zig unit tests whose name contains this substring (a filter matching nothing passes with 0 tests; also skips the bun JS suites and clispec check)") orelse "";
     const test_filters: []const []const u8 = if (test_filter.len > 0) &.{test_filter} else &.{};
     // Tests run on the host's own architecture, so `zig build test` works on any
     // dev machine rather than only an x86_64 linux one. Deliberately not
@@ -427,222 +432,222 @@ pub fn build(b: *std.Build) void {
     });
     const run_clispec = b.addRunArtifact(clispec_check);
     run_clispec.addArtifactArg(exe);
-    test_step.dependOn(&run_clispec.step);
+    if (test_filter.len == 0) test_step.dependOn(&run_clispec.step);
     // Chat scroll math lives in the shipped ESM helper; bun test drives
     // that file, not a Zig reimplementation.
     const scroll_js_test = b.addSystemCommand(&.{ "bun", "test" });
     scroll_js_test.addFileArg(b.path("ui/app/core/scroll.test.mjs"));
-    test_step.dependOn(&scroll_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&scroll_js_test.step);
     // The critical-path preloads and the lazy-view failure path are contracts
     // of the served HTML/JS; pin them against the embedded files.
     const webui_load_js_test = b.addSystemCommand(&.{ "bun", "test" });
     webui_load_js_test.addFileArg(b.path("ui/app/webui-load.test.mjs"));
-    test_step.dependOn(&webui_load_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&webui_load_js_test.step);
     // Radii and type steps are tokens, not literals: a stray `border-radius:
     // 12px` reads as no bug at all, so nothing catches the sheet drifting back
     // toward the rounded-card default one declaration at a time.
     const design_tokens_js_test = b.addSystemCommand(&.{ "bun", "test" });
     design_tokens_js_test.addFileArg(b.path("ui/app/design-tokens.test.mjs"));
-    test_step.dependOn(&design_tokens_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&design_tokens_js_test.step);
     // The Tailwind sheet is a committed build product, so a utility written
     // into markup and never regenerated would silently style nothing.
     const tailwind_js_test = b.addSystemCommand(&.{ "bun", "test" });
     tailwind_js_test.addFileArg(b.path("ui/app/tailwind.test.mjs"));
-    test_step.dependOn(&tailwind_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&tailwind_js_test.step);
     // The component kit's variant table is a table of class strings: a typo in
     // it renders a view with no styling and nothing else would notice.
     const kit_js_test = b.addSystemCommand(&.{ "bun", "test" });
     kit_js_test.addFileArg(b.path("ui/app/core/kit.test.mjs"));
-    test_step.dependOn(&kit_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&kit_js_test.step);
     // What a visitor actually downloads, and what it is allowed to grow to.
     // These numbers are the regression record for the critical path.
     const weight_budget_js_test = b.addSystemCommand(&.{ "bun", "test" });
     weight_budget_js_test.addFileArg(b.path("ui/app/weight-budget.test.mjs"));
-    test_step.dependOn(&weight_budget_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&weight_budget_js_test.step);
     // Operator vs Chat column widths live in the shipped stylesheet.
     const layout_js_test = b.addSystemCommand(&.{ "bun", "test" });
     layout_js_test.addFileArg(b.path("ui/app/core/layout.test.mjs"));
-    test_step.dependOn(&layout_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&layout_js_test.step);
     // Which call sites may write the screen-reader-only live region by hand:
     // an action that writes only it announces to a screen reader and stays
     // invisible to everyone else.
     const session_notice_js_test = b.addSystemCommand(&.{ "bun", "test" });
     session_notice_js_test.addFileArg(b.path("ui/app/session-notice.test.mjs"));
-    test_step.dependOn(&session_notice_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&session_notice_js_test.step);
     // The page shell and the class lists views build it from: each case is a
     // defect the browser recovered from silently.
     const shell_js_test = b.addSystemCommand(&.{ "bun", "test" });
     shell_js_test.addFileArg(b.path("ui/app/shell.test.ts"));
-    test_step.dependOn(&shell_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&shell_js_test.step);
     // WCAG AA contrast for the cabinet palettes and every named theme.
     const contrast_js_test = b.addSystemCommand(&.{ "bun", "test" });
     contrast_js_test.addFileArg(b.path("ui/app/contrast.test.ts"));
-    test_step.dependOn(&contrast_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&contrast_js_test.step);
     const markdown_js_test = b.addSystemCommand(&.{ "bun", "test" });
     markdown_js_test.addFileArg(b.path("ui/app/lib/markdown.test.mjs"));
-    test_step.dependOn(&markdown_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&markdown_js_test.step);
     // The graph node's duration bar is a share of the slowest step, which is
     // a division that once had a node object on the denominator.
     const graph_js_test = b.addSystemCommand(&.{ "bun", "test" });
     graph_js_test.addFileArg(b.path("ui/app/lib/graph.test.mjs"));
-    test_step.dependOn(&graph_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&graph_js_test.step);
     // The Runs list derives a date and a state from a summary that carries
     // neither directly; its clock has to agree with graph_listing.runOrderKey.
     const runs_list_js_test = b.addSystemCommand(&.{ "bun", "test" });
     runs_list_js_test.addFileArg(b.path("ui/app/lib/runs-list.test.mjs"));
-    test_step.dependOn(&runs_list_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&runs_list_js_test.step);
     // The Activity timeline merges two feeds that are each incomplete alone.
     const board_js_test = b.addSystemCommand(&.{ "bun", "test" });
     board_js_test.addFileArg(b.path("ui/app/lib/board.test.mjs"));
-    test_step.dependOn(&board_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&board_js_test.step);
     const labels_js_test = b.addSystemCommand(&.{ "bun", "test" });
     labels_js_test.addFileArg(b.path("ui/app/core/labels.test.mjs"));
-    test_step.dependOn(&labels_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&labels_js_test.step);
     // The provider-availability contract: rows marked usable:false stay
     // listed as inventory but never reach the chat picker's set.
     const utils_js_test = b.addSystemCommand(&.{ "bun", "test" });
     utils_js_test.addFileArg(b.path("ui/app/core/utils.test.mjs"));
-    test_step.dependOn(&utils_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&utils_js_test.step);
     // Every Refresh button in the page reaches a handler that gives busy
     // feedback: three shipped with no listener at all.
     const refresh_js_test = b.addSystemCommand(&.{ "bun", "test" });
     refresh_js_test.addFileArg(b.path("ui/app/core/refresh.test.mjs"));
-    test_step.dependOn(&refresh_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&refresh_js_test.step);
     // The plugin host's three contracts with the page: `refresh` is reachable
     // on re-entry, each plugin announces into its own live region, and the rail
     // is navigated in rail order rather than registration order.
     const plugin_host_js_test = b.addSystemCommand(&.{ "bun", "test" });
     plugin_host_js_test.addFileArg(b.path("ui/app/core/plugins.test.mjs"));
-    test_step.dependOn(&plugin_host_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&plugin_host_js_test.step);
     const activity_js_test = b.addSystemCommand(&.{ "bun", "test" });
     activity_js_test.addFileArg(b.path("ui/plugins/activity/activity.test.mjs"));
-    test_step.dependOn(&activity_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&activity_js_test.step);
     const files_js_test = b.addSystemCommand(&.{ "bun", "test" });
     files_js_test.addFileArg(b.path("ui/plugins/files/files.test.mjs"));
-    test_step.dependOn(&files_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&files_js_test.step);
     // Registered here because build.zig names each JS suite by hand: a suite
     // nobody lists is never run, and a test that is never run is not a gate.
     const files_icons_js_test = b.addSystemCommand(&.{ "bun", "test" });
     files_icons_js_test.addFileArg(b.path("ui/plugins/files/icons.test.mjs"));
-    test_step.dependOn(&files_icons_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&files_icons_js_test.step);
     const music_js_test = b.addSystemCommand(&.{ "bun", "test" });
     music_js_test.addFileArg(b.path("ui/plugins/music/music.test.mjs"));
-    test_step.dependOn(&music_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&music_js_test.step);
     const music_dock_js_test = b.addSystemCommand(&.{ "bun", "test" });
     music_dock_js_test.addFileArg(b.path("ui/plugins/music/dock.test.ts"));
-    test_step.dependOn(&music_dock_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&music_dock_js_test.step);
     const office_js_test = b.addSystemCommand(&.{ "bun", "test" });
     office_js_test.addFileArg(b.path("ui/plugins/office/office.test.mjs"));
-    test_step.dependOn(&office_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&office_js_test.step);
     const arena3d_js_test = b.addSystemCommand(&.{ "bun", "test" });
     arena3d_js_test.addFileArg(b.path("ui/plugins/arena3d/arena3d.test.mjs"));
-    test_step.dependOn(&arena3d_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&arena3d_js_test.step);
     const composer_suggest_js_test = b.addSystemCommand(&.{ "bun", "test" });
     composer_suggest_js_test.addFileArg(b.path("ui/app/composer-suggest.test.mjs"));
-    test_step.dependOn(&composer_suggest_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&composer_suggest_js_test.step);
     const board_card_js_test = b.addSystemCommand(&.{ "bun", "test" });
     board_card_js_test.addFileArg(b.path("ui/app/features/board-card.test.mjs"));
-    test_step.dependOn(&board_card_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&board_card_js_test.step);
     // The board and goals views hand each other over at bind time instead of
     // importing each other; this suite walks ui/'s import graph and fails on
     // any cycle, so a mutual import cannot come back unnoticed.
     const board_goals_cycle_js_test = b.addSystemCommand(&.{ "bun", "test" });
     board_goals_cycle_js_test.addFileArg(b.path("ui/app/features/board-goals-cycle.test.mjs"));
-    test_step.dependOn(&board_goals_cycle_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&board_goals_cycle_js_test.step);
     const harden_js_test = b.addSystemCommand(&.{ "bun", "test" });
     harden_js_test.addFileArg(b.path("ui/app/core/harden.test.mjs"));
-    test_step.dependOn(&harden_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&harden_js_test.step);
     const theme_js_test = b.addSystemCommand(&.{ "bun", "test" });
     theme_js_test.addFileArg(b.path("ui/app/core/theme.test.mjs"));
-    test_step.dependOn(&theme_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&theme_js_test.step);
     const slash_js_test = b.addSystemCommand(&.{ "bun", "test" });
     slash_js_test.addFileArg(b.path("ui/app/core/slash.test.mjs"));
-    test_step.dependOn(&slash_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&slash_js_test.step);
     const distill_js_test = b.addSystemCommand(&.{ "bun", "test" });
     distill_js_test.addFileArg(b.path("ui/app/core/distill.test.mjs"));
-    test_step.dependOn(&distill_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&distill_js_test.step);
     const run_metrics_js_test = b.addSystemCommand(&.{ "bun", "test" });
     run_metrics_js_test.addFileArg(b.path("ui/app/core/run-metrics.test.mjs"));
-    test_step.dependOn(&run_metrics_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&run_metrics_js_test.step);
     const models_js_test = b.addSystemCommand(&.{ "bun", "test" });
     models_js_test.addFileArg(b.path("ui/app/features/models.test.mjs"));
-    test_step.dependOn(&models_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&models_js_test.step);
     // Settings fields are typed by the descriptor's declared config_types,
     // not by typeof on whatever value happens to be saved.
     const tools_js_test = b.addSystemCommand(&.{ "bun", "test" });
     tools_js_test.addFileArg(b.path("ui/app/core/tools.test.mjs"));
-    test_step.dependOn(&tools_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&tools_js_test.step);
     const compare_js_test = b.addSystemCommand(&.{ "bun", "test" });
     compare_js_test.addFileArg(b.path("ui/plugins/compare/compare.test.mjs"));
-    test_step.dependOn(&compare_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&compare_js_test.step);
     const search_js_test = b.addSystemCommand(&.{ "bun", "test" });
     search_js_test.addFileArg(b.path("ui/plugins/search/search.test.mjs"));
-    test_step.dependOn(&search_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&search_js_test.step);
     const mesh_js_test = b.addSystemCommand(&.{ "bun", "test" });
     mesh_js_test.addFileArg(b.path("ui/plugins/mesh/mesh.test.mjs"));
-    test_step.dependOn(&mesh_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&mesh_js_test.step);
     // A plugin.json capability declaration must name what that addon's app.js
     // actually calls, and every pluginApi member needs a declarable name.
     const plugin_caps_js_test = b.addSystemCommand(&.{ "bun", "test" });
     plugin_caps_js_test.addFileArg(b.path("ui/plugins/capabilities.test.mjs"));
-    test_step.dependOn(&plugin_caps_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&plugin_caps_js_test.step);
     const arena_js_test = b.addSystemCommand(&.{ "bun", "test" });
     arena_js_test.addFileArg(b.path("ui/app/features/arena.test.mjs"));
-    test_step.dependOn(&arena_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&arena_js_test.step);
     // The run graph's shell: the minimap's pointer gestures have a keyboard
     // spelling, and both share one jump implementation.
     const runs_graph_js_test = b.addSystemCommand(&.{ "bun", "test" });
     runs_graph_js_test.addFileArg(b.path("ui/app/features/runs-graph.test.mjs"));
-    test_step.dependOn(&runs_graph_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&runs_graph_js_test.step);
     // The Skills panel renders its cards into the container; the shipped
     // loadSkills is driven over the DOM stub.
     const skills_js_test = b.addSystemCommand(&.{ "bun", "test" });
     skills_js_test.addFileArg(b.path("ui/app/core/skills.test.mjs"));
-    test_step.dependOn(&skills_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&skills_js_test.step);
     // The chat composer's steering ledger: what was sent mid-run, in what
     // order, and what the run never consumed.
     const steer_js_test = b.addSystemCommand(&.{ "bun", "test" });
     steer_js_test.addFileArg(b.path("ui/app/core/steer.test.mjs"));
-    test_step.dependOn(&steer_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&steer_js_test.step);
     // Which model and reasoning effort a conversation runs on: the per-chat
     // pin, its bound, and the browser default it falls back to.
     const chatprefs_js_test = b.addSystemCommand(&.{ "bun", "test" });
     chatprefs_js_test.addFileArg(b.path("ui/app/core/chatprefs.test.mjs"));
-    test_step.dependOn(&chatprefs_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&chatprefs_js_test.step);
     const modelpicker_js_test = b.addSystemCommand(&.{ "bun", "test" });
     modelpicker_js_test.addFileArg(b.path("ui/app/core/modelpicker.test.mjs"));
-    test_step.dependOn(&modelpicker_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&modelpicker_js_test.step);
     // The Chat search box's answer ordering: a debounced query whose older
     // request lands last must not repaint the panel.
     const chat_js_test = b.addSystemCommand(&.{ "bun", "test" });
     chat_js_test.addFileArg(b.path("ui/app/core/chat.test.mjs"));
-    test_step.dependOn(&chat_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&chat_js_test.step);
     // The shared copy path's fallback, which every copy button takes on a
     // plain-http origin, the clipboard API being withheld there.
     const vendor_js_test = b.addSystemCommand(&.{ "bun", "test" });
     vendor_js_test.addFileArg(b.path("ui/app/core/vendor.test.mjs"));
-    test_step.dependOn(&vendor_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&vendor_js_test.step);
     // Reduced motion as a setting: which rules in the only first-party sheet
     // move something, and whether the one unlayered guard names every one.
     const motion_js_test = b.addSystemCommand(&.{ "bun", "test" });
     motion_js_test.addFileArg(b.path("ui/app/motion.test.mjs"));
-    test_step.dependOn(&motion_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&motion_js_test.step);
     // The overlay focus trap: what it counts as a tab stop, so a disclosure fold
     // inside a dialog cannot walk Tab off the end of the dialog.
     const overlay_js_test = b.addSystemCommand(&.{ "bun", "test" });
     overlay_js_test.addFileArg(b.path("ui/app/core/overlay.test.mjs"));
-    test_step.dependOn(&overlay_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&overlay_js_test.step);
     // The Jump palette has to answer on the first Ctrl+K, before any lazy view
     // module has loaded, so the shipped stand-in refs are part of its contract.
     const palette_js_test = b.addSystemCommand(&.{ "bun", "test" });
     palette_js_test.addFileArg(b.path("ui/app/core/palette.test.mjs"));
-    test_step.dependOn(&palette_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&palette_js_test.step);
     // The two list states a panel reports: "loaded, and there is nothing" and
     // "could not load, here is why, try again". A call site hand-rolling
     // either one is how they drifted apart, so both are tested where they live.
     const ui_js_test = b.addSystemCommand(&.{ "bun", "test" });
     ui_js_test.addFileArg(b.path("ui/app/core/ui.test.mjs"));
-    test_step.dependOn(&ui_js_test.step);
+    if (test_filter.len == 0) test_step.dependOn(&ui_js_test.step);
 
     // Logic that lives in a tool rather than in src/ still needs its tests run.
     // `zig build test` compiled only src/main.zig, so every `test` block under
