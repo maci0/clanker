@@ -3260,7 +3260,19 @@ fn cmdGate(init: std.process.Init, opts: Options) !void {
 /// only `tests: FAIL` and the reason has to be reproduced locally to be read
 /// at all.
 fn reportGate(io: std.Io, name: []const u8, result: gate_checks.GateResult) !void {
-    log.log(.info, "{s}: {s}", .{ name, if (result.ok) "PASS" else "FAIL" });
+    // A passing gate says what it passed on, not just that it passed: several
+    // gates are no-ops on an empty or missing input set (fmt/lint over no
+    // .zig files, the *-inventory and coverage gates over a missing dir),
+    // and a bare PASS hid which shape ran -- indistinguishable, in a CI log,
+    // from the gate having scanned the whole tree. The detail is one short
+    // clause on those shapes and empty on a full run, so the common line is
+    // unchanged. It rides this same log record rather than a second one:
+    // log.log flattens newlines, which is fine for one clause.
+    if (result.ok and result.detail.len > 0) {
+        log.log(.info, "{s}: PASS ({s})", .{ name, result.detail });
+    } else {
+        log.log(.info, "{s}: {s}", .{ name, if (result.ok) "PASS" else "FAIL" });
+    }
     if (result.ok) return;
     if (result.detail.len > 0) {
         try writeStdErr(io, "--- ");

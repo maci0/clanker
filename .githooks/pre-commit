@@ -61,6 +61,13 @@ if command -v shellcheck >/dev/null 2>&1; then
     if [ -n "$(staged '*.sh' '.githooks/pre-commit' | tr -d '\0')" ]; then
         staged '*.sh' '.githooks/pre-commit' | xargs -0 shellcheck || fail "shellcheck failed"
     fi
+else
+    # A skip that passes silently reads as a pass: name it, or a machine
+    # without shellcheck commits scripts CI then rejects, with nothing in
+    # this output saying the check never ran.
+    if [ -n "$(staged '*.sh' '.githooks/pre-commit' | tr -d '\0')" ]; then
+        echo "pre-commit: skipping shellcheck (not installed; CI runs it)" >&2
+    fi
 fi
 
 # YAML, when yamllint is installed (CI runs it regardless). Same
@@ -76,13 +83,25 @@ if command -v yamllint >/dev/null 2>&1; then
         # emptiness test above is the whole guard.
         staged '*.yml' '*.yaml' '.yamllint.yml' | xargs -0 yamllint -c .yamllint.yml || fail "yamllint failed"
     fi
+else
+    if [ -n "$(staged '*.yml' '*.yaml' '.yamllint.yml' | tr -d '\0')" ]; then
+        echo "pre-commit: skipping YAML lint (yamllint not installed; CI runs it)" >&2
+    fi
 fi
 
 # Brand outputs, when bun is installed: docs/brand/ and the favicon and
 # masthead in ui/app/index.html are generated from the tokens and the icon
-# grid, so a change to either must carry its regenerated files.
-if [ -n "$(staged 'docs/brand/*' 'ui/app/index.html' 'ui/app/tailwind.src.css' 'ui/app/core/icons.js' 'scripts/brand.ts' | tr -d '\0')" ] && command -v bun >/dev/null 2>&1; then
-    bun scripts/brand.ts --check || fail "brand outputs are stale (run: bun scripts/brand.ts)"
+# grid, so a change to either must carry its regenerated files. The trigger
+# is every input scripts/brand.ts reads (renderAll): the tailwind tokens,
+# the icon grid, the brand guide whose contrast table it rewrites, and
+# index.html itself -- a guide or token edit that regenerated nothing
+# slipped past a trigger naming only the outputs and two of the inputs.
+if [ -n "$(staged 'docs/brand/*' 'ui/app/index.html' 'ui/app/tailwind.src.css' 'ui/app/core/icons.js' 'scripts/brand.ts' | tr -d '\0')" ]; then
+    if command -v bun >/dev/null 2>&1; then
+        bun scripts/brand.ts --check || fail "brand outputs are stale (run: bun scripts/brand.ts)"
+    else
+        echo "pre-commit: skipping brand check (bun not installed; CI runs it)" >&2
+    fi
 fi
 
 # Python lint, when ruff is installed (CI runs it regardless). Same config
@@ -94,6 +113,10 @@ fi
 if command -v ruff >/dev/null 2>&1; then
     if [ -n "$(staged '*.py' | tr -d '\0')" ]; then
         staged '*.py' | xargs -0 ruff check || fail "ruff check failed"
+    fi
+else
+    if [ -n "$(staged '*.py' 'ruff.toml' | tr -d '\0')" ]; then
+        echo "pre-commit: skipping Python lint (ruff not installed; CI runs it)" >&2
     fi
 fi
 
@@ -121,11 +144,14 @@ if [ -n "$(staged '*.js' '*.mjs' '*.ts' 'tools/oxlint/baseline.json' '.oxlintrc.
 fi
 
 # Tool manifests, when a built clanker is present. The same validation runs
-# as a unit test in CI, so a missing binary is a skip, not a failure.
-if [ -x zig-out/bin/clanker ]; then
-    if [ -n "$(staged 'tools/manifests/*.tool.json' | tr -d '\0')" ]; then
+# as a unit test in CI, so a missing binary is a skip, not a failure -- but
+# a skip that says nothing reads as a pass, so name it with the reason.
+if [ -n "$(staged 'tools/manifests/*.tool.json' | tr -d '\0')" ]; then
+    if [ -x zig-out/bin/clanker ]; then
         staged 'tools/manifests/*.tool.json' | xargs -0 -n1 zig-out/bin/clanker plugins validate ||
             fail "manifest validation failed"
+    else
+        echo "pre-commit: skipping manifest validation (no built clanker at zig-out/bin/clanker; run zig build, CI runs it)" >&2
     fi
 fi
 

@@ -71,7 +71,10 @@ pub fn toolsGate(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, extra_args
 /// Runs `zig fmt --check` on exactly the files changed by a proposal, so
 /// pre-existing formatting debt in untouched files cannot block promotion.
 pub fn fmtGate(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, changed_files: []const []const u8) !GateResult {
-    if (changed_files.len == 0) return .{ .ok = true, .label = "zig fmt --check" };
+    // The no-work shapes carry a detail naming the skip, so a PASS in a CI
+    // log says it checked nothing rather than every file (reportGate prints
+    // a passing detail; the improve engine reads only ok/detail-on-failure).
+    if (changed_files.len == 0) return .{ .ok = true, .label = "zig fmt --check", .detail = "no files to check" };
     var argv: std.ArrayList([]const u8) = .empty;
     defer argv.deinit(gpa);
     try argv.append(gpa, "zig");
@@ -81,7 +84,7 @@ pub fn fmtGate(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, changed_file
     for (changed_files) |f| {
         if (std.mem.endsWith(u8, f, ".zig")) try argv.append(gpa, f);
     }
-    if (argv.items.len == 3) return .{ .ok = true, .label = "zig fmt --check" };
+    if (argv.items.len == 3) return .{ .ok = true, .label = "zig fmt --check", .detail = "no .zig files among the changed files" };
     return runZigArgs(gpa, io, dir, argv.items, "zig fmt --check");
 }
 
@@ -123,6 +126,13 @@ fn readWholeFile(dir: std.Io.Dir, io: std.Io, gpa: std.mem.Allocator, path: []co
 
 /// Source-hygiene scan of exactly the files changed by a proposal.
 pub fn lintGate(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, changed_files: []const []const u8) !GateResult {
+    // A PASS over no .zig files scanned nothing; say so in the detail the
+    // same way fmtGate does, so the two gates' no-work passes read alike.
+    var zig_count: usize = 0;
+    for (changed_files) |f| if (std.mem.endsWith(u8, f, ".zig")) {
+        zig_count += 1;
+    };
+    if (zig_count == 0) return .{ .ok = true, .label = "lint", .detail = "no .zig files to scan" };
     // Split so this file does not match its own scan: spelled whole, the
     // needles make lintGate fail on checks.zig every single run.
     const forbidden = [_][]const u8{ "TO" ++ "DO", "FIX" ++ "ME", "HA" ++ "CK", "XX" ++ "X" };
