@@ -114,10 +114,26 @@ pub fn open(arena: std.mem.Allocator) !sqlite.Connection {
 /// so a rolled-back append also rolls back the count and is re-derived (and
 /// re-inserted) next time.
 pub fn replaceSession(arena: std.mem.Allocator, session_id: []const u8, messages: []const types.Message) void {
-    var conn = open(arena) catch return;
+    // Fail-open like `removeSession`, but named: this runs on every save, so a
+    // silently broken index (disk full, read-only state dir) would otherwise
+    // look exactly like a healthy one that simply has no hits -- search
+    // degrades to the linear scan either way, but only one of those is worth
+    // an operator's attention. Each early return below is a stage that left
+    // the previously committed index untouched (the defer rolls back), so
+    // the warning says which stage and that the next save retries.
+    var conn = open(arena) catch |err| {
+        log.log(.warn, "session search: index unavailable, session {s} not indexed ({s})", .{ session_id, @errorName(err) });
+        return;
+    };
     defer conn.close();
-    const key = indexKey(arena, session_id) orelse return;
-    var tx = sqlite.Transaction.begin(&conn) catch return;
+    const key = indexKey(arena, session_id) orelse {
+        log.log(.warn, "session search: could not build the index key for session {s}; its text is not indexed", .{session_id});
+        return;
+    };
+    var tx = sqlite.Transaction.begin(&conn) catch |err| {
+        log.log(.warn, "session search: no transaction to index session {s} ({s}); its text is not indexed", .{ session_id, @errorName(err) });
+        return;
+    };
     defer tx.rollback();
 
     // Incremental append only when the stored prefix state matches what the
@@ -129,15 +145,27 @@ pub fn replaceSession(arena: std.mem.Allocator, session_id: []const u8, messages
     else
         false;
 
-    var ins = conn.prepare("INSERT INTO session_fts (session_id, role, content) VALUES (?1, ?2, ?3);") catch return;
+    var ins = conn.prepare("INSERT INTO session_fts (session_id, role, content) VALUES (?1, ?2, ?3);") catch |err| {
+        log.log(.warn, "session search: could not prepare the index insert for session {s} ({s}); its old indexed text stays", .{ session_id, @errorName(err) });
+        return;
+    };
     defer ins.finalize();
     const from: usize = if (prefix_ok)
         stored.?.count
     else blk: {
-        var del = conn.prepare("DELETE FROM session_fts WHERE session_id = ?1;") catch return;
+        var del = conn.prepare("DELETE FROM session_fts WHERE session_id = ?1;") catch |err| {
+            log.log(.warn, "session search: could not prepare the index rebuild for session {s} ({s}); its old indexed text stays", .{ session_id, @errorName(err) });
+            return;
+        };
         defer del.finalize();
-        del.bindText(1, session_id) catch return;
-        _ = del.step() catch return;
+        del.bindText(1, session_id) catch |err| {
+            log.log(.warn, "session search: could not bind the index rebuild for session {s} ({s}); its old indexed text stays", .{ session_id, @errorName(err) });
+            return;
+        };
+        _ = del.step() catch |err| {
+            log.log(.warn, "session search: rebuilding the index for session {s} failed ({s}); its old indexed text stays", .{ session_id, @errorName(err) });
+            return;
+        };
         break :blk 0;
     };
     for (messages[from..]) |m| {
@@ -149,13 +177,30 @@ pub fn replaceSession(arena: std.mem.Allocator, session_id: []const u8, messages
         // index does not hold as indexed forever. The defer rolls back the
         // partial inserts and any rebuild's deletes, leaving the previous
         // committed state; the next save re-derives and retries.
-        ins.bindText(1, session_id) catch return;
-        ins.bindText(2, m.role.asStr()) catch return;
-        ins.bindText(3, content) catch return;
-        _ = ins.step() catch return;
+        ins.bindText(1, session_id) catch |err| {
+            log.log(.warn, "session search: indexing session {s} failed ({s}); the previous index state stays and the next save retries", .{ session_id, @errorName(err) });
+            return;
+        };
+        ins.bindText(2, m.role.asStr()) catch |err| {
+            log.log(.warn, "session search: indexing session {s} failed ({s}); the previous index state stays and the next save retries", .{ session_id, @errorName(err) });
+            return;
+        };
+        ins.bindText(3, content) catch |err| {
+            log.log(.warn, "session search: indexing session {s} failed ({s}); the previous index state stays and the next save retries", .{ session_id, @errorName(err) });
+            return;
+        };
+        _ = ins.step() catch |err| {
+            log.log(.warn, "session search: indexing session {s} failed ({s}); the previous index state stays and the next save retries", .{ session_id, @errorName(err) });
+            return;
+        };
     }
-    writeIndexState(&conn, key, .{ .count = messages.len, .hash = hashContents(messages) }) catch return;
-    tx.commit() catch return;
+    writeIndexState(&conn, key, .{ .count = messages.len, .hash = hashContents(messages) }) catch |err| {
+        log.log(.warn, "session search: could not record index progress for session {s} ({s}); the next save retries", .{ session_id, @errorName(err) });
+        return;
+    };
+    tx.commit() catch |err| {
+        log.log(.warn, "session search: committing the index for session {s} failed ({s}); the next save retries", .{ session_id, @errorName(err) });
+    };
 }
 
 /// Removes a deleted session's rows from the index: without this, the full

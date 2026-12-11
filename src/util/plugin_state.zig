@@ -12,6 +12,7 @@
 
 const std = @import("std");
 const atomic_write = @import("atomic_write.zig");
+const ensure_dir = @import("ensure_dir.zig");
 const log = @import("log.zig");
 
 /// Ceiling for one state file. A list longer than this is not an enabled-list
@@ -76,7 +77,13 @@ pub fn saveEnabled(
     for (enabled) |name| try s.write(name);
     try s.endArray();
     try s.endObject();
-    if (std.fs.path.dirname(state_path)) |dir| base.createDirPath(io, dir) catch {};
+    // `ensureDir`, not `createDirPath`: an isolated run's `state` is a symlink
+    // to the checkout's, and `createDirPath` there answers `NotDir`. The old
+    // `catch {}` swallowed that, and the write below then failed with a
+    // misleading FileNotFound instead of the mkdir cause. Propagate: callers
+    // (the TUI toggle, the CLI) report the error to the operator, and a
+    // toggle that does not persist must not read as one that did.
+    if (std.fs.path.dirname(state_path)) |dir| try ensure_dir.ensureDir(base, io, dir);
     try atomic_write.writeFilePerms(io, base, state_path, out.written(), atomic_write.private_file);
 }
 
@@ -120,4 +127,19 @@ test "loadEnabled reads a saved list; missing file means everything off" {
     try testing.expectEqual(@as(usize, 2), loaded.len);
     try testing.expectEqualStrings("one", loaded[0]);
     try testing.expect(isEnabled(loaded, "two"));
+
+    // An isolated run's `state` is a symlink to a real directory. Plain
+    // createDirPath answers NotDir there, which the old catch {} swallowed
+    // until the write below failed FileNotFound with no cause.
+    try env.tmp.dir.createDir(io, "real_state", .default_dir);
+    try env.tmp.dir.symLink(io, "real_state", "linked_state", .{ .is_directory = true });
+    try saveEnabled(io, testing.allocator, env.tmp.dir, "linked_state/plugins.json", &.{"neo"});
+    const loaded2 = loadEnabled(io, env.arena(), env.tmp.dir, "linked_state/plugins.json", "Test");
+    try testing.expectEqual(@as(usize, 1), loaded2.len);
+    try testing.expectEqualStrings("neo", loaded2[0]);
+
+    // A plain file where the directory belongs is a genuine failure and must
+    // reach the caller, never a silent no-op toggle.
+    try env.tmp.dir.writeFile(io, .{ .sub_path = "blocked", .data = "" });
+    try testing.expectError(error.NotDir, saveEnabled(io, testing.allocator, env.tmp.dir, "blocked/plugins.json", &.{"neo"}));
 }

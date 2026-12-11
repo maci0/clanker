@@ -7879,7 +7879,9 @@ fn cmdCommit(init: std.process.Init, opts: Options) !void {
 /// this lock covers the clanker-mediated commit path — raw `git` writers
 /// remain the runbook's problem, since nothing in this process can flock them.
 fn acquireCommitLock(io: std.Io, base: std.Io.Dir, state_dir: []const u8, arena: std.mem.Allocator) !std.Io.File {
-    ensure_dir.ensureDir(base, io, state_dir) catch {};
+    // Propagated: swallowing it turned a state dir clanker cannot create
+    // into a FileNotFound from the lock open below, with the cause gone.
+    try ensure_dir.ensureDir(base, io, state_dir);
     const path = try std.fmt.allocPrint(arena, "{s}/commit.lock", .{state_dir});
     return file_lock.createFileRetry(io, base, path, .{
         .truncate = false,

@@ -457,7 +457,15 @@ pub const History = struct {
         for (files) |f| {
             const dst = try std.fmt.allocPrint(self.gpa, "{s}/{s}/{s}", .{ self.history_dir, id, f });
             defer self.gpa.free(dst);
-            ensure_dir.ensureDir(self.base, self.io, std.fs.path.dirname(dst) orelse ".") catch {};
+            ensure_dir.ensureDir(self.base, self.io, std.fs.path.dirname(dst) orelse ".") catch |err| {
+                // Named, unlike the copy below: a snapshot dir that cannot be
+                // created loses this file's pre-promotion copy, and the copy
+                // error that follows (FileNotFound for the missing parent)
+                // would otherwise be the only evidence, pointing at the copy
+                // rather than at the directory.
+                log.log(.warn, "snapshot directory for '{s}' could not be created: {s}", .{ f, @errorName(err) });
+                continue;
+            };
             copyFile(self.io, self.gpa, self.base, f, dst) catch |err| {
                 // A new file has no previous version to snapshot; that is not
                 // a failure and should not hide real snapshot problems.

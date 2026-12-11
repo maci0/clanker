@@ -78,7 +78,13 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
         return lib.fail(out, try gh_format.statusMessage(lib.alloc, url, 429, body, reset));
     }
 
-    cachePut(url, token, body);
+    // The body is in hand either way; a cache write that fails is reported
+    // rather than silently handing back an uncached read as if it were
+    // cached for the TTL (`state/gh_cache/` is this tool's only fs grant, so
+    // a refusal there is a manifest or disk problem worth naming).
+    cachePut(url, token, body) catch |err| {
+        return lib.failErr(out, err, "caching the response for {s} under state/gh_cache/");
+    };
     const text = formatBody(ref, body) catch body;
     try lib.okText(out, text);
 }
@@ -115,14 +121,19 @@ fn cacheGet(url: []const u8, token: []const u8) ?[]const u8 {
     return rec.body;
 }
 
-fn cachePut(url: []const u8, token: []const u8, body: []const u8) void {
-    lib.fsMkdir(gh_cache.dir) catch {};
+fn cachePut(url: []const u8, token: []const u8, body: []const u8) !void {
+    // Errors propagate: a body the caller was handed as a cached read for
+    // `gh_cache.ttl_s` that never reached disk would be re-fetched (and
+    // re-rate-limited) on the next call with nothing saying why. The caller
+    // reports the mkdir/write failure by name instead. `sweepExpired` stays
+    // best-effort -- it only drops records past their TTL.
+    try lib.fsMkdir(gh_cache.dir);
     var path_buf: [80]u8 = undefined;
-    const path = gh_cache.filePath(&path_buf, gh_cache.key(url, token)) catch return;
+    const path = try gh_cache.filePath(&path_buf, gh_cache.key(url, token));
     const now: i64 = @trunc(lib.nowSeconds());
     var req: std.Io.Writer.Allocating = .init(lib.alloc);
-    gh_cache.writeRecord(&req.writer, url, token, now, body) catch return;
-    lib.fsWrite(path, req.written()) catch {};
+    try gh_cache.writeRecord(&req.writer, url, token, now, body);
+    try lib.fsWrite(path, req.written());
     sweepExpired(now);
 }
 

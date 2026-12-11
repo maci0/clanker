@@ -282,7 +282,9 @@ fn fireOne(
 /// there reads as abandoned and gets taken over. A kernel-held flock needs no
 /// liveness check, it is released when the process dies, however it dies.
 fn acquireRunLock(io: std.Io, base: std.Io.Dir) !std.Io.File {
-    ensure_dir.ensureDir(base, io, store.ledger_dir) catch {};
+    // Propagated: swallowing it turned a state dir clanker cannot create
+    // into a FileNotFound from the lock open below, with the cause gone.
+    try ensure_dir.ensureDir(base, io, store.ledger_dir);
     return file_lock.createFileRetry(io, base, run_lock_path, .{
         .truncate = false,
         .lock = .exclusive,

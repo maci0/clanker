@@ -10,6 +10,7 @@ const types = @import("../llm/types.zig");
 const sqlite = @import("../util/sqlite.zig");
 const session_events = @import("session_events.zig");
 const session_fts = @import("session_fts.zig");
+const ensure_dir = @import("../util/ensure_dir.zig");
 const test_env = @import("../util/test_env.zig");
 const utf8 = @import("../util/utf8.zig");
 
@@ -282,7 +283,13 @@ fn encodeToolCalls(arena: std.mem.Allocator, calls: ?[]const types.ToolCall) ![]
 /// in one transaction. The events table is never touched here.
 pub fn saveSession(io: std.Io, arena: std.mem.Allocator, sessions_dir: []const u8, session: Session) !void {
     if (!validSessionId(session.id)) return error.InvalidSessionId;
-    std.Io.Dir.cwd().createDirPath(io, sessions_dir) catch {};
+    // `ensureDir`, not `createDirPath` + `catch {}`: an isolated run's
+    // sessions dir sits under the symlinked `state`, where createDirPath
+    // answers NotDir on the link itself. Swallowing that made the open below
+    // fail FileNotFound with the mkdir cause gone -- and on a real failure
+    // (a file in the way, no permission) the caller never learned the save
+    // could not create its directory.
+    try ensure_dir.ensureDir(std.Io.Dir.cwd(), io, sessions_dir);
 
     var conn = try openDb(arena, sessions_dir, session.id);
     defer conn.close();
