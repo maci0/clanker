@@ -2,9 +2,9 @@
 
 ## Status
 
-In progress — 2026-08-22. ACP client/headless/pickers shipped 2026-08-22 (src/acp/{client,fallback_spawn,driver,vendor}.zig, --backend). Image/prompt capabilities for grok/claude/codex are not forwarded yet — Goal 6.
+In progress — 2026-08-22, Goal 6 image forwarding shipped 2026-08-23. ACP client/headless/pickers shipped 2026-08-22 (src/acp/{client,fallback_spawn,driver,vendor}.zig, --backend). Images reach grok/claude/codex as ACP image ContentBlocks over HTTP (32996ced); the TUI `/attach` path carries them the same way.
 
-Live (Goals 1–5): src/acp/client.zig, src/acp/fallback_spawn.zig, src/acp/driver.zig, src/acp/vendor.zig, plus --backend / [agent] backend in src/cli.zig and src/config.zig, pickers in ui/app/core/modelpicker.js and src/tui/repl.zig. Open (Goal 6): image ContentBlocks are not sent; HTTP/TUI still gate attachments on the LLM model image_in capability, which backends do not have.
+Live (Goals 1–6): src/acp/client.zig, src/acp/fallback_spawn.zig, src/acp/driver.zig, src/acp/vendor.zig, plus --backend / [agent] backend in src/cli.zig and src/config.zig, pickers in ui/app/core/modelpicker.js and src/tui/repl.zig. The `image_in` gate and vision-provider swap do not run for a backend run (`src/cli.zig`); headless fallback with images refuses with `error.HeadlessImagesUnsupported` rather than spawning text-only.
 
 ## Problem
 
@@ -110,9 +110,9 @@ Policy when images are attached:
 - [x] Spawn is harness-native, not ck_job and not ck_exec's allowlist. (Goal 5)
 - [x] The web UI model picker (and TUI /model) lists installed coding-agent backends in their own group, headed as a local CLI backend rather than an API-key provider; choosing one is what POST /api/run and run/repl/goal send as the backend. (Operator surface)
 - [x] Image attachments on grok, claude, and codex backends reach the child as ACP image ContentBlocks (`type`/`mimeType`/`data`) (Goal 6). Pinned by a driver.run test against the fake ACP agent, not a pre-built Graph. The fake agent echoes the blocks it received, so the assertion is on what crossed the wire; the test goes red if the image loop is removed.
-- [ ] Selecting a backend does not disable composer attach and does not run the LLM image_in gate. (Goal 6) **Half done:** the `image_in` gate and the vision-provider swap no longer run for a backend run (`src/cli.zig`). Composer attach is untouched: `ui/app/core/modelpicker.js` still does not advertise `image` on backend rows.
+- [x] Selecting a backend does not disable composer attach and does not run the LLM image_in gate. (Goal 6) The `image_in` gate and the vision-provider swap do not run for a backend run (`src/cli.zig`, `run_cfg.agent.backend.len == 0` guard), and the web composer attach path (`ui/app/core/attachments.js`) is not gated on the selected row either, so backend rows need no `image` advertisement to attach.
 - [x] Headless fallback with images either uses vendor image flags pinned at that CLI help/docs, or refuses with a named error. It never strips the images and continues. (Goal 6) Refuses: `error.HeadlessImagesUnsupported`. No vendor argv is pinned, so refusal is the branch taken.
-- [ ] A backend run started from the TUI carries its attachments (Goal 6). `src/tui/repl.zig` still sets only `Agent.pending_images`, which the backend path does not read.
+- [x] A backend run started from the TUI carries its attachments (Goal 6). `src/tui/repl.zig` passes `args.pending_images` (the `/attach` queue) as `RunOpts.images` to `acp_driver.run`, alongside `Agent.pending_images` for the in-process loop.
 
 ## Open questions / future work
 

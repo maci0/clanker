@@ -1053,6 +1053,11 @@ fn runThreadMain(args: RunThreadArgs) void {
             .arena = self.arena,
             .name = name,
             .prompt = args.task,
+            // /attach images ride ACP image ContentBlocks on this path
+            // (PRD 0043 Goal 6); `Agent.pending_images` alone reaches only
+            // the in-process loop below, so without this the backend child
+            // saw text only and the turn still reported success.
+            .images = args.pending_images orelse &.{},
             .timeout_ms = self.cfg.agent.backend_timeout_ms,
             .acp_argv = self.cfg.agent.backend_acp_argv,
             .cfg = &self.cfg,

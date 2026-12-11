@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, and **not implemented as written**. Corrected 2026-08-23.
+Accepted, and **not implemented as written**. Corrected 2026-08-23; still open 2026-12-11 (the persist path is unchanged — see `src/config.zig` `Kernel`).
 
 The 2026-08-14 revision below declared the WASI path primary. That was never
 true of the code. `ck_kernel` reaches the persistent supervisor in

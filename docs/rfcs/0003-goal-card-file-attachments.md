@@ -1,8 +1,8 @@
-# RFC 0003: Attachments on a goal card (files and links)
+# RFC 0003 — Attachments on a goal card (files and links)
 
 ## Status
 
-Discussion, opened 2026-08-16, revised the same day to cover links
+Discussion — opened 2026-08-16, revised the same day to cover links
 (http(s), Google Drive, and other URIs), not only uploaded files.
 
 ## Overview

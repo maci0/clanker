@@ -1,8 +1,8 @@
-# RFC 0005: First-run onboarding
+# RFC 0005 — First-run onboarding
 
 ## Status
 
-Decided, 2026-08-16. Choice recorded in
+Decided — 2026-08-16. Choice recorded in
 [ADR 0016](../adrs/0016-first-run-readiness-verdict.md).
 
 ## Overview

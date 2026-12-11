@@ -89,16 +89,16 @@ its current text.
 - [ADR 0049 — A guest reads response headers through an allowlisted envelope on a second HTTP entry point](0049-a-guest-reads-response-headers-through-an-allowlisted.md) — Accepted
 - [ADR 0048 — Preparing a hand-made worktree is an explicit verb, not a config-load fallback](0048-preparing-a-hand-made-worktree-is-an-explicit-verb-not-a.md) — Accepted
 - [ADR 0047 — REPL mid-stream inject is the existing steer queue](0047-repl-mid-stream-inject-is-the-existing-steer-queue.md) — Accepted; shipped as composer-as-steer-box, no `/steer` command
-- [ADR 0046 — Nested explore/plan/coder types are shipped presets named by subagent_type](0046-nested-explore-plan-coder-types-are-shipped-presets-named.md) — Accepted
-- [ADR 0045 — A goal queue starts the next objective only when the current goal completes](0045-a-goal-queue-starts-the-next-objective-only-when-the.md) — Accepted
+- [ADR 0046 — Nested explore/plan/coder types are shipped presets named by subagent_type](0046-nested-explore-plan-coder-types-are-shipped-presets-named.md) — Accepted, not yet implemented (no explore/plan/coder presets in tree)
+- [ADR 0045 — A goal queue starts the next objective only when the current goal completes](0045-a-goal-queue-starts-the-next-objective-only-when-the.md) — Accepted, not yet implemented
 - [ADR 0044 — Markdown session export is a second renderer in the session_export guest](0044-markdown-session-export-is-a-second-renderer-in-the.md) — Accepted
 - [ADR 0043 — Operator /compact is the existing summarizer plus an optional hint](0043-operator-compact-is-the-existing-summarizer-plus-an.md) — Accepted
-- [ADR 0042 — Session permission modes sit on confirm_writes; the sandbox always-denied tier never lifts](0042-session-permission-modes-sit-on-confirm-writes-the-sandbox.md) — Accepted
+- [ADR 0042 — Session permission modes sit on confirm_writes; the sandbox always-denied tier never lifts](0042-session-permission-modes-sit-on-confirm-writes-the-sandbox.md) — Accepted, not yet implemented
 - [ADR 0041 — Composer @path mentions expand through a host-tested helper into the saved user message](0041-composer-path-mentions-expand-through-a-host-tested-helper.md) — Accepted
-- [ADR 0040 — Browser is a first-class catalog tool; phase 1 is status and setup](0040-browser-is-a-first-class-catalog-tool-phase-1-is-status.md) — Accepted
-- [ADR 0039 — Foreign transcripts import as new clanker sessions, Claude Code JSONL first](0039-foreign-transcripts-import-as-new-clanker-sessions-claude.md) — Accepted
-- [ADR 0038 — Live sessions get advisory file-touch notify from a host read-set](0038-live-sessions-get-advisory-file-touch-notify-from-a-host.md) — Accepted
-- [ADR 0037 — Every Agent.run turn injects memory hits through the existing guest](0037-every-agent-run-turn-injects-memory-hits-through-the.md) — Accepted
+- [ADR 0040 — Browser is a first-class catalog tool; phase 1 is status and setup](0040-browser-is-a-first-class-catalog-tool-phase-1-is-status.md) — Accepted, not yet implemented (no browser catalog tool)
+- [ADR 0039 — Foreign transcripts import as new clanker sessions, Claude Code JSONL first](0039-foreign-transcripts-import-as-new-clanker-sessions-claude.md) — Accepted, not yet implemented
+- [ADR 0038 — Live sessions get advisory file-touch notify from a host read-set](0038-live-sessions-get-advisory-file-touch-notify-from-a-host.md) — Accepted, not yet implemented
+- [ADR 0037 — Every Agent.run turn injects memory hits through the existing guest](0037-every-agent-run-turn-injects-memory-hits-through-the.md) — Accepted, not yet implemented (memorySearch still only on /api/run)
 - [ADR 0036 — repo_search attaches enclosing symbols to grep hits](0036-repo-search-attaches-enclosing-symbols-to-grep-hits.md) — Accepted
 - [ADR 0035 — Anthropic cache-cold is a timestamp compare at request time](0035-anthropic-cache-cold-is-a-timestamp-compare-at-request-time.md) — Accepted
 - [ADR 0034 — openai_compat extra_body is a provider JSON object merged last](0034-openai-compat-extra-body-is-a-provider-json-object-merged.md) — Accepted
@@ -110,7 +110,7 @@ its current text.
 - [ADR 0028 — Loop-hygiene guard is deterministic canonical chain with advisory reminders](0028-loop-hygiene-guard-is-deterministic-canonical-chain-with.md) — Accepted
 - [ADR 0027 — Lifecycle hooks are a Claude-dialect bridge via execUnderPolicy](0027-lifecycle-hooks-are-a-claude-dialect-bridge-via.md) — Accepted
 - [ADR 0026 — ACP server is minimal automation-only over stdio](0026-acp-server-is-minimal-automation-only-over-stdio.md) — Accepted
-- [ADR 0025 — MCP client is a native bridge with qualified tool names and a registry dispatch kind](0025-mcp-client-is-a-native-bridge-with-qualified-tool-names.md) — Accepted
+- [ADR 0025 — MCP client is a native bridge with qualified tool names and a registry dispatch kind](0025-mcp-client-is-a-native-bridge-with-qualified-tool-names.md) — Accepted, not yet implemented (config parsing landed; no src/mcp_client)
 - [ADR 0024 — Config profiles are a file overlay with --profile and --dump-config](0024-config-profiles-are-a-file-overlay-with-profile-and-dump.md) — Accepted
 - [ADR 0023 — REPL image/multimodal input via /attach and drag-drop to image_in](0023-repl-image-multimodal-input-via-attach-and-drag-drop-to.md) — Accepted
 - [ADR 0022 — REPL multi-line input via Shift+Enter (Enter still submits)](0022-repl-multi-line-input-via-shift-enter-enter-still-submits.md) — Accepted

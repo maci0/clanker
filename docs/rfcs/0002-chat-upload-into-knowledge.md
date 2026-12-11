@@ -1,8 +1,8 @@
-# RFC 0002: Chat file upload into Knowledge / memory
+# RFC 0002 — Chat file upload into Knowledge / memory
 
 ## Status
 
-Decided, 2026-08-16. Choice recorded in
+Decided — 2026-08-16. Choice recorded in
 [ADR 0014](../adrs/0014-chat-uploads-land-in-knowledge.md).
 
 ## Overview

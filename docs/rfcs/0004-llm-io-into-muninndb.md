@@ -1,8 +1,8 @@
-# RFC 0004: Pipe LLM inputs and outputs into MuninnDB
+# RFC 0004 — Pipe LLM inputs and outputs into MuninnDB
 
 ## Status
 
-Decided, 2026-08-16. Choice recorded in
+Decided — 2026-08-16. Choice recorded in
 [ADR 0015](../adrs/0015-llm-io-journal-to-muninn.md).
 
 ## Overview
