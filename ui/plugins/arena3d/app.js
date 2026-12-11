@@ -124,23 +124,32 @@ export function mountArena3D(host) {
    may ignore, so the stage's key field is what the context actually used.
    Read once at mount, never per frame; masked (null) where the debug
    extension is unavailable, which the log says rather than inventing a
-   name. This is a record for anyone who later times this stage, not a
-   measurement of it, and the log line is the only output. */
+   name. The driver version rides VERSION (the only browser-visible
+   driver string) and the clock level is recorded as unpinned: WebGL
+   exposes no clock reading and no pin, so a stored number must not be
+   read later as a pinned one. This is a record for anyone who later
+   times this stage, not a measurement of it, and the log line is the
+   only output. */
 function gpuKeyOf(gl) {
   var ext = null;
   try { ext = gl.getExtension("WEBGL_debug_renderer_info"); } catch (_) { ext = null; }
   function param(pname) {
     try {
-      var v = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+      var v = gl.getParameter(pname);
       return typeof v === "string" && v ? v : "(unknown)";
     } catch (_) { return "(unknown)"; }
   }
   var vendor = "(unknown)";
-  var rendererName = param();
+  var rendererName = param(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
   if (ext) {
     try { vendor = String(gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) || "(unknown)"); } catch (_) { vendor = "(unknown)"; }
   }
-  return { vendor: vendor, renderer: rendererName, masked: !ext };
+  var version = "(unknown)";
+  try {
+    var v = gl.getParameter(gl.VERSION);
+    if (typeof v === "string" && v) version = v;
+  } catch (_) { version = "(unknown)"; }
+  return { vendor: vendor, renderer: rendererName, version: version, clock: "unpinned", masked: !ext };
 }
 
 function mountStage(host) {
@@ -151,7 +160,7 @@ function mountStage(host) {
      defaults (desktop GPU, preserved buffer) only cost power and memory. */
   var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "low-power", preserveDrawingBuffer: false });
   var gpu = gpuKeyOf(renderer.getContext());
-  console.info("[arena3d] gpu key vendor=" + gpu.vendor + " renderer=" + gpu.renderer + " unmasked=" + (!gpu.masked));
+  console.info("[arena3d] gpu key vendor=" + gpu.vendor + " renderer=" + gpu.renderer + " version=" + gpu.version + " clock=" + gpu.clock + " unmasked=" + (!gpu.masked));
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(w, h);
   renderer.domElement.style.width = "100%";

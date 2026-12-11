@@ -285,3 +285,19 @@ error. Verified: `zig build proxy`, filtered metric tests, `zig build test`,
 - Request: requirements/decision records contradicted by code. Audit of 59 PRDs, 50 ADRs, 28 RFCs; indexes matched files, all RFCs Decided with ADRs, no proposed-ADRs found. Most unchecked boxes in Shipped PRDs were already documented as deferred/open in their Status lines (0013 ttsr_fires, 0019 gh config/ETag, 0021 commit.model, 0026 e2e, 0034/0050/0051 Draft unbuilt cases verified absent in tree).
 - Fixes: `docs/prds/0005-repl-tui.md` gained the Known-issues section its Status promised (first-run hint gap per ADR 0016; drag-drop open per PRD 0041; truecolor shipped per its checked box/`theme.truecolorSupported`); `docs/prds/README.md` 0005 row corrected (truecolor shipped, hint+drag-drop open); `docs/prds/0012-surface-plugins.md` status lead normalized to `Shipped` to match inventory; `docs/prds/0030-acp-server.md` concurrent-prompt box checked (`prompt_busy` guard + test in `src/acp/server.zig`); `docs/prds/0046-anthropic-cache-cold-warning.md` phase-2 clarified (cache-hit-rate segment shipped in turn_stats, cold-warning segment open; warn/miss via `warnIfCacheCold`/`afterUsage` logs); `docs/prds/0016-eval-kernel.md` JS-engine and loopback-bridge boxes annotated Not shipped (kernel.zig is python3-only, no bridge/auth in tree); `docs/prds/0011-clanker-mesh.md` LEAVE box annotated (codec unit-tested, live disappearance not e2e-proven).
 - Verification: each claim checked with `rg` against the named code path before editing; `python3 .scratch/check*.py` inventory/status cross-checks; gate/tests per below. No code changed.
+
+## 2026-12-11: arena3d GPU key gains driver version and clock admission
+
+`ui/plugins/arena3d/app.js` `gpuKeyOf` is the stage's stored key (logged
+once at mount since `6a48a5bf`); it named vendor and renderer only, so a
+later timing stored under it would compare across driver updates and
+read as pinned when WebGL exposes no clock. The key now also records
+`version` from `gl.VERSION` (the only browser-visible driver string,
+`"(unknown)"` where unreadable) and `clock: "unpinned"`, and the mount
+log line carries both. `param(pname)` now honours its argument (it
+read `UNMASKED_RENDERER_WEBGL`/`RENDERER` regardless). No timer query,
+budget, or comparison reads the key; nothing rescaled. Verified:
+`bun test ui/plugins/arena3d` 10 pass (new assertions failed first on
+the missing fields), `bun test` with `features/arena` 15 pass, and
+`bun build --no-bundle` clean. No GPU run: WebGL cannot be timed or
+clock-pinned from here, and none was started.

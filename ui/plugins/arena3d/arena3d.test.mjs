@@ -89,10 +89,19 @@ test("the stage records which GPU answered, once at mount, and never times it", 
   assert.match(body, /WEBGL_debug_renderer_info/);
   assert.match(body, /UNMASKED_RENDERER_WEBGL/);
   assert.match(body, /\(unknown\)/, "a masked renderer is recorded as unknown, not invented");
+  // The key names the driver version and the clock admission beside the
+  // device: VERSION is the only browser-visible driver string, and a
+  // result stored without it compares across driver updates. WebGL
+  // exposes no clock at all, so the level is recorded as unpinned rather
+  // than left absent for a reader to assume pinned.
+  assert.match(body, /gl\.VERSION/, "the driver version is part of the key");
+  assert.match(body, /clock: "unpinned"/, "the clock level is recorded, not assumed");
 
   const stage = js.slice(js.indexOf("function mountStage("), js.indexOf("function resize()", js.indexOf("function mountStage(")));
   assert.match(stage, /gpuKeyOf\(renderer\.getContext\(\)\)/, "the key is read from the context that answered");
   assert.match(stage, /console\.info\("\[arena3d\] gpu key vendor=" /, "the key is logged once at mount");
+  assert.match(stage, /" version=" \+ gpu\.version/, "the version is logged with the key");
+  assert.match(stage, /" clock=" \+ gpu\.clock/, "the clock admission is logged with the key");
 
   const tickBody = js.slice(js.indexOf("function tick("), js.indexOf("function stepScene("));
   assert.doesNotMatch(tickBody, /gpuKeyOf|getParameter|getContext\(\)/, "never per frame");
