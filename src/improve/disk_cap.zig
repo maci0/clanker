@@ -8,9 +8,9 @@
 //! Dropping the local cache is cheap, which is what makes a hard cap the right
 //! answer rather than a careful eviction policy: the expensive artifacts live
 //! in zig's global cache, so the next build re-links them in about a second.
-
+//! Lives in `improve/` (not `util/`): the improve engine's cache cap is its only caller beside `cli.zig`.
 const std = @import("std");
-const log = @import("log.zig");
+const log = @import("../util/log.zig");
 
 /// Total bytes of the regular files under `rel`, following no symlinks.
 /// Missing directory means zero, not an error: there is nothing to cap.

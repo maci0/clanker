@@ -5,7 +5,7 @@
 //! colour decisions in `cli.zig` (streamed `run` output, the `serve` banner)
 //! only checked for presence, so `NO_COLOR=` meant two different things in one
 //! program: plain text from `clanker run`, colour from `clanker repl`.
-
+//! Lives in `tui/` (not `util/`): `theme.zig` and the CLI's colour decisions are its only callers.
 const std = @import("std");
 
 /// True when the environment asks for uncoloured output.

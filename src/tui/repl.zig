@@ -37,8 +37,8 @@
 
 const std = @import("std");
 const wait_budget = @import("../util/deadline.zig");
-const edit_distance = @import("../util/edit_distance.zig");
-const error_hint = @import("../util/error_hint.zig");
+const edit_distance = @import("edit_distance.zig");
+const error_hint = @import("error_hint.zig");
 const elapsed = @import("../util/elapsed.zig");
 const vaxis = @import("vaxis");
 const vxfw = vaxis.vxfw;
@@ -283,7 +283,7 @@ fn errorRecoveryHint(err: anyerror, detail: ?[]const u8) []const u8 {
 
 test "a provider error names a next action in the REPL, from the shared table" {
     // The class is shared with `clanker run` and the web UI
-    // (`util/error_hint.zig`); only the action is the medium's. Every one of
+    // (`error_hint.zig`); only the action is the medium's. Every one of
     // these used to be a bare error string in the scrollback, and a quota
     // refusal or an unreachable endpoint classified as nothing at all.
     try std.testing.expectEqualStrings(" (rate limited; wait a moment, or /model to switch)", errorRecoveryHint(error.RateLimited, "HTTP 429: rate limit reached"));

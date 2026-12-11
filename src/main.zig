@@ -209,10 +209,10 @@ comptime {
     _ = @import("util/plugin_state.zig");
     _ = @import("util/file_lock.zig");
     _ = @import("util/cas_lock.zig");
-    _ = @import("util/disk_cap.zig");
-    _ = @import("util/edit_distance.zig");
-    _ = @import("util/error_hint.zig");
-    _ = @import("util/no_color.zig");
+    _ = @import("improve/disk_cap.zig");
+    _ = @import("tui/edit_distance.zig");
+    _ = @import("tui/error_hint.zig");
+    _ = @import("tui/no_color.zig");
     _ = @import("util/elapsed.zig");
     _ = @import("sandbox/seed_rng.zig");
     _ = @import("util/ensure_dir.zig");

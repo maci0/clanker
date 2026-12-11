@@ -1,5 +1,5 @@
 //! Bounded Levenshtein-with-transpose used by "did you mean" suggestions.
-
+//! Lives in `tui/` (not `util/`): the REPL and the CLI's suggestion surfaces are its only callers.
 const std = @import("std");
 
 /// Inputs longer than this are not suggestion candidates.

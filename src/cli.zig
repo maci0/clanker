@@ -82,7 +82,7 @@ const update_mod = @import("cli/update.zig");
 const log = @import("util/log.zig");
 const redact = @import("util/redact.zig");
 const atomic_write = @import("util/atomic_write.zig");
-const disk_cap = @import("util/disk_cap.zig");
+const disk_cap = @import("improve/disk_cap.zig");
 const ensure_dir = @import("util/ensure_dir.zig");
 const run_lock = @import("util/run_lock.zig");
 const http_client = @import("util/http_client.zig");
@@ -111,9 +111,9 @@ const session_sync = @import("peers/session_sync.zig");
 // far smaller than these). Vendored rather than CDN-loaded so the page has
 // zero runtime network dependencies and needs no change to the webui CSP.
 const ui_vendor = @import("vendor");
-const edit_distance = @import("util/edit_distance.zig");
-const error_hint = @import("util/error_hint.zig");
-const no_color = @import("util/no_color.zig");
+const edit_distance = @import("tui/edit_distance.zig");
+const error_hint = @import("tui/error_hint.zig");
+const no_color = @import("tui/no_color.zig");
 const wait_budget = @import("util/deadline.zig");
 const elapsed = @import("util/elapsed.zig");
 const test_env = @import("util/test_env.zig");
@@ -17681,7 +17681,7 @@ fn enrichRunError(arena: std.mem.Allocator, provider_name: []const u8, had_image
         "; with image attachment, the provider/model may not support vision, or the image is invalid; check that the selected model is vision-capable and that modules.multimodal is enabled"
     else
         // The REPL composes the same sentence from the same table
-        // (`util/error_hint.zig`), so a 429 names one repair everywhere it
+        // (`tui/error_hint.zig`), so a 429 names one repair everywhere it
         // surfaces rather than one per surface.
         error_hint.suffix(error_hint.Kind.classify(detail), .cli);
     return std.fmt.allocPrint(arena, "{s}: {s}{s}", .{ provider_name, detail, suffix }) catch detail;

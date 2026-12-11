@@ -17,7 +17,7 @@
 //! guess is visible and self-correcting (`--theme mono`), not silent.
 
 const std = @import("std");
-const no_color = @import("../util/no_color.zig");
+const no_color = @import("no_color.zig");
 
 pub const Rgb24 = [3]u8;
 
