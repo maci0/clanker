@@ -34,7 +34,7 @@ warn() { printf 'warning: %s\n' "$*" >&2; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 usage() { sed -En '2,/^$/{s/^# ?//p;}' "$0"; }
 
-PROMPT_DIR="$HOME/review-prompts/prompts"
+PROMPT_DIR="${HOME:-}/review-prompts/prompts"
 OUT_DIR="state/reviews"
 PROVIDER=""
 MODEL=""

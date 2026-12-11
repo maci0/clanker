@@ -100,9 +100,9 @@ declare -A KEY_ENV=(
   [muse-spark]=META_AI_API_KEY
 )
 declare -A KEY_FILE=(
-  [deepseek]="$HOME/.secrets/deepseek.txt"
-  [kimi-k3]="$HOME/.secrets/kimi-api-key"
-  [muse-spark]="$HOME/.secrets/meta-llm-api"
+  [deepseek]="${HOME:-}/.secrets/deepseek.txt"
+  [kimi-k3]="${HOME:-}/.secrets/kimi-api-key"
+  [muse-spark]="${HOME:-}/.secrets/meta-llm-api"
 )
 
 # ------------------------------------------------------------- defaults --

@@ -211,7 +211,12 @@ fn runAcp(opts: RunOpts, g: *graph_mod.Graph, answer: *[]const u8) !AcpOutcome {
         .timeout_ms = opts.timeout_ms,
     };
     defer client.deinit();
-    const cwd = if (opts.cwd.len > 0) opts.cwd else "/tmp";
+    // ACP session cwd: the caller's checkout, not "/tmp". Every production
+    // caller leaves `opts.cwd` empty and the spawned vendor inherits this
+    // process's cwd above, so "." names that same directory on Linux and
+    // macOS alike; "/tmp" sent the vendor to work in the temp dir instead
+    // of the project the turn is about.
+    const cwd = if (opts.cwd.len > 0) opts.cwd else ".";
     const result = client.promptWith(cwd, opts.prompt, opts.images) catch |err| switch (err) {
         acp_client.Error.Hang => return .hang,
         acp_client.Error.CapabilityRefused => return .capability_refused,

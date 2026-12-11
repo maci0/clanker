@@ -13,7 +13,10 @@ cd "$(dirname "$0")/.."
 # a cache a build is currently writing. It holds the whole dependency tree and
 # every build artifact, so it goes on disk: TMPDIR is a tmpfs on most Linux
 # machines and on a laptop an in-RAM Zig cache is swapped out or OOMs.
-export ZIG_GLOBAL_CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/clanker-verify-zig-cache"
+# `${HOME:?}` names the missing variable: a bare `$HOME` under `set -u` dies
+# "HOME: parameter not set" when a scheduler/cron context provides neither
+# HOME nor XDG_CACHE_HOME, saying nothing about what to set.
+export ZIG_GLOBAL_CACHE_DIR="${XDG_CACHE_HOME:-${HOME:?set HOME or XDG_CACHE_HOME}/.cache}/clanker-verify-zig-cache"
 mkdir -p "$ZIG_GLOBAL_CACHE_DIR"
 
 # The focused names are also the machine-readable contract for this goal:

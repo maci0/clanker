@@ -13,7 +13,7 @@ OUT_DIR="${CLANKER_GRAMMAR_DIR:-$(cd "$(dirname "$0")" && pwd)}"
 # XDG, falling back to the same ~/.cache every other script in this repo uses
 # (scripts/verify-goal.sh reads XDG_CACHE_HOME first); a bare `$HOME/.cache`
 # ignores a set XDG_CACHE_HOME and clones into a second copy of the source.
-SRC_DIR="${CLANKER_GRAMMAR_SRC_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/clanker-grammars}"
+SRC_DIR="${CLANKER_GRAMMAR_SRC_DIR:-${XDG_CACHE_HOME:-${HOME:?set HOME, XDG_CACHE_HOME or CLANKER_GRAMMAR_SRC_DIR}/.cache}/clanker-grammars}"
 REPO_ZIG="https://github.com/tree-sitter-grammars/tree-sitter-zig.git"
 # Master tip that the 0.17-dev patch applies against (not crates.io 1.1.2).
 # Full SHA required: short form is not a fetchable remote ref.

@@ -93,7 +93,7 @@ if [ "$have_systemd" -eq 1 ]; then
     # converging. Link only when the unit is missing from the user unit dir or
     # points at a different checkout, and replace a stale link (the checkout
     # moved) first.
-    user_units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+    user_units="${XDG_CONFIG_HOME:-${HOME:?set HOME or XDG_CONFIG_HOME}/.config}/systemd/user"
     mkdir -p "$user_units"
 
     link_unit() {
@@ -122,7 +122,7 @@ if [ "$have_systemd" -eq 1 ]; then
     # units at the directory the launchers actually landed in. Editing the linked
     # copy in place would follow the symlink back into the checkout, so the
     # content is written through a real file the link is re-pointed at.
-    if [ "$user_bin" != "$HOME/.local/bin" ]; then
+    if [ "$user_bin" != "${HOME:-}/.local/bin" ]; then
         for unit in clanker-state-backup.service clanker-state-verify.service; do
             src="$script_dir/systemd/$unit"
             dst="$user_units/$unit"
@@ -155,7 +155,7 @@ fi
 # silently never existed. `clanker doctor` reads this same path for the same
 # reason. The unit *directory* below still follows XDG, because the systemd
 # user manager does resolve that one.
-backup_env_dir="$HOME/.config/clanker"
+backup_env_dir="${HOME:?set HOME}/.config/clanker"
 backup_env="$backup_env_dir/backup.env"
 mkdir -p "$backup_env_dir"
 if [ ! -e "$backup_env" ]; then
@@ -208,7 +208,7 @@ fi
 # read it (see above), so on a host with XDG_CONFIG_HOME set to a non-default
 # path every backup setting was configured and inert. Name it rather than
 # deleting it: it may hold the only copy of a destination the operator set.
-if [ -n "${XDG_CONFIG_HOME:-}" ] && [ "$XDG_CONFIG_HOME" != "$HOME/.config" ]; then
+if [ -n "${XDG_CONFIG_HOME:-}" ] && [ "$XDG_CONFIG_HOME" != "${HOME:-}/.config" ]; then
     xdg_backup_env="$XDG_CONFIG_HOME/clanker/backup.env"
     if [ -e "$xdg_backup_env" ]; then
         printf 'warning: %s is not read by any unit or by clanker doctor; move any setting from it into %s\n' \
