@@ -498,7 +498,7 @@ fn checkStateBackups(
             rep.line(
                 .warn,
                 "state",
-                "a real directory in the checkout, not a link into an external storage root; scripts/backup-state.sh refuses to back this up",
+                "a real directory in the checkout, not a link into external storage; scripts/backup-state.sh refuses to back this up",
             );
             return;
         },
@@ -549,7 +549,7 @@ fn checkStateBackups(
         } else if (age_s >= 90 * 60) {
             rep.line(.ok, "snapshots", try std.fmt.allocPrint(arena, "{d} present, newest {s} ({d} h old)", .{ count, newest, @divTrunc(age_s, 3600) }));
         } else {
-            rep.line(.ok, "snapshots", try std.fmt.allocPrint(arena, "{d} present, newest {s} ({d} min old)", .{ count, newest, @divTrunc(age_s, 60) }));
+            rep.line(.ok, "snapshots", try std.fmt.allocPrint(arena, "{d} present, newest {s}, {d} min old", .{ count, newest, @divTrunc(age_s, 60) }));
         }
     }
 
@@ -750,7 +750,7 @@ fn checkNetworkExposure(
             if (unprotected) .warn else .ok,
             "serve.proxy",
             if (unprotected)
-                try std.fmt.allocPrint(arena, "mounted on {s}{s} without an effective proxy_token_env; anyone who can reach the port spends the configured keys", .{ host.?, source })
+                try std.fmt.allocPrint(arena, "mounted on {s}{s} without proxy_token_env; anyone reaching it spends the configured keys", .{ host.?, source })
             else if (proxy.tokenInEffect(&cfg.serve, environ_map))
                 "mounted; proxy_token_env is set"
             else

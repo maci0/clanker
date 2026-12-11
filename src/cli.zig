@@ -2741,6 +2741,27 @@ fn writeSchemaCommand(s: *std.json.Stringify, arena: std.mem.Allocator, spec: *c
         for (spec.flags) |f| {
             if (f.global()) continue;
             try writeFlagArg(s, f);
+            // The negated spellings are accepted wherever the positive flag
+            // is (extraFlagAccepted) and documented in help, so a consumer
+            // building argv from the schema must see them too.
+            const negation: ?[]const u8 = switch (f) {
+                .worktree => "--no-worktree",
+                .proxy => "--no-proxy",
+                else => null,
+            };
+            if (negation) |spelling| {
+                try s.beginObject();
+                try s.objectField("name");
+                try s.write(spelling);
+                try s.objectField("type");
+                try s.write("boolean");
+                try s.objectField("description");
+                try s.write(if (f == .worktree)
+                    "work in the checkout even where --worktree is the default"
+                else
+                    "force the proxy off even if [serve].proxy enables it");
+                try s.endObject();
+            }
         }
         try s.endArray();
     }
