@@ -34,9 +34,11 @@ edit of `backups/`.
   to call), plus a `home-agents/` entry holding `~/.agents/AGENTS.md` (the
   device-global operator rules that open every system prompt; the checkout's
   `.agents` is a different, per-project directory), plus a `home-config/`
-  entry holding the backup unit's own `EnvironmentFile=` (the off-site
-  destination, the retention window, the drill's staleness bound, at
-  `$HOME/.config/clanker/backup.env`). The installer writes that file once and
+  entry holding the whole of `$HOME/.config/clanker/` — the backup unit's own
+  `EnvironmentFile=` (the off-site destination, the retention window, the
+  drill's staleness bound, at `$HOME/.config/clanker/backup.env`) and any
+  out-of-tree tools under `plugins/` named by `agent.tools_dir` (PRD 0022),
+  which live in no repository. The installer writes that file once and
   never rewrites it, so a re-install on a replacement machine reproduces the
   commented template; without the entry a restored store comes back with its
   second failure domain silently unset, which nothing reports as missing), plus
@@ -51,7 +53,8 @@ edit of `backups/`.
   `presets/`, `commands/`, `chains/`, `workflows/`, `hooks/`, the default
   `hooks.json`, `.cursor/workflows/`, `themes/`, `skills/`, `agency/` (the
   persona corpus `agency_sync` mirrors, gitignored as fetched data, so it is on
-  no other disk), the gitignored
+  no other disk), `vendor/python-wasi/` (the fetched WASI CPython the kernel
+  tool runs, rebuildable only with network), the gitignored
   `.claude/` and `.grok/` rule directories, `docs/ROADMAP.md`, and the
   record stores and runbooks (`docs/reports/`, `docs/rfcs/`, `docs/adrs/`,
   `docs/prds/`, `docs/research/`, `docs/runbooks/` — written by the record
@@ -158,10 +161,13 @@ this runbook can manufacture a snapshot that does not exist.
    On a host with a systemd user manager (the arrangement
    `scripts/install-state-backup.sh` sets up, and the one it links units for),
    `systemctl --user stop clanker-state-backup.timer` so a mid-restore run does
-   not snapshot the half-restored tree. The same installer deliberately
-   supports a host with no systemd, and there the scheduling is whatever you
-   set up yourself (cron, launchd): suspend that schedule instead, and the
-   weekly verify drill only reads snapshots, so it can keep running.
+   not snapshot the half-restored tree. On a launchd host (the installer
+   writes `~/Library/LaunchAgents/com.clanker.state-*.plist` there),
+   `launchctl unload ~/Library/LaunchAgents/com.clanker.state-backup.plist`
+   does the same. The same installer deliberately supports a host with
+   neither, and there the scheduling is whatever you set up yourself (cron):
+   suspend that schedule instead, and the weekly verify drill only reads
+   snapshots, so it can keep running.
 2. Restore into the *target* of the `state` link — the external storage root —
    not into the checkout, so the checkout's link keeps working. Anchor on the
    snapshot path you picked in Diagnose, not on `state`, which the incident
@@ -194,6 +200,9 @@ this runbook can manufacture a snapshot that does not exist.
    install -d -m 700 "$HOME/.config/clanker"
    install -m 600 "$SNAP/home-config/clanker/backup.env" \
      "$HOME/.config/clanker/backup.env" 2>/dev/null || true
+   # the rest of $HOME/.config/clanker (out-of-tree tools, PRD 0022), the same
+   # no---delete rule as home-plugins above
+   rsync -a "$SNAP/home-config/clanker/" "$HOME/.config/clanker/" 2>/dev/null || true
    # the operator-created checkout data (addons, plugin manifests, presets,
    # slash commands, workflows, hooks, themes, skills, agency/, .claude/.grok, docs/ROADMAP.md), back
    # into the checkout. No --delete: a snapshot of tracked files is older
@@ -216,8 +225,10 @@ this runbook can manufacture a snapshot that does not exist.
    systemctl --user start clanker-state-backup.timer
    ./scripts/backup-state.sh   # prove the restored store snapshots cleanly
    ```
-   On a host with no systemd (macOS), re-enable whatever you scheduled in step
-   1 and run the same `./scripts/backup-state.sh` line.
+   On a launchd host, `launchctl load -w
+   ~/Library/LaunchAgents/com.clanker.state-backup.plist` and the same
+   `./scripts/backup-state.sh` line. On a host with neither, re-enable
+   whatever you scheduled in step 1 and run that line.
 
 ## Verify
 

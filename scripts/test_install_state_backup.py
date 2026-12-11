@@ -10,6 +10,7 @@ stubbed `systemctl` and assert the file lands where the units read it.
 """
 
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -38,6 +39,12 @@ class InstallStateBackupTest(unittest.TestCase):
         # Stub units carry the one line the installer's ExecStart rewrite acts
         # on, so the drill can pin that rewrite without the fixture depending on
         # the rest of the shipped unit text.
+        (self.repo / "scripts" / "launchd").mkdir(parents=True, exist_ok=True)
+        launchd_src = SCRIPT.parent / "launchd"
+        for plist in ("com.clanker.state-backup.plist", "com.clanker.state-verify.plist"):
+            (self.repo / "scripts" / "launchd" / plist).write_bytes(
+                (launchd_src / plist).read_bytes()
+            )
         for unit in ("clanker-state-backup.service", "clanker-state-verify.service"):
             launcher = unit.removesuffix(".service")
             (self.repo / "scripts" / "systemd" / unit).write_text(
@@ -170,6 +177,53 @@ class InstallStateBackupTest(unittest.TestCase):
             text = (units / name).read_text()
             self.assertIn(f"ExecStart={bin_home}/{launcher}", text)
             self.assertNotIn(".local/bin", text)
+
+    def test_no_systemd_installs_launchd_agents_when_launchctl_exists(self) -> None:
+        # macOS ships no systemctl, and the installer used to stop there:
+        # launchers linked, backups never scheduled, and nothing said the
+        # schedule was the missing half. With launchctl present the install
+        # writes both agents with the launcher directory and HOME substituted
+        # (a plist holds no variables) and loads them.
+        (self.bin / "systemctl").unlink()
+        log = self.root / "launchctl.log"
+        stub = self.bin / "launchctl"
+        stub.write_text(f'#!/bin/sh\necho "$@" >> "{log}"\nexit 0\n')
+        stub.chmod(0o755)
+        # A PATH with every ordinary tool but no systemctl: unlinking the stub
+        # alone would find the host's real one and take the systemd branch.
+        farm = self.root / "path-no-systemctl"
+        farm.mkdir()
+        for name in (
+            "bash", "sh", "dirname", "basename", "readlink", "pwd", "rm", "mkdir",
+            "mktemp", "chmod", "sort", "find", "date", "du", "ls", "ln", "sed", "cat", "mv",
+        ):
+            found = shutil.which(name)
+            if found is not None:
+                (farm / name).symlink_to(found)
+        (farm / "launchctl").symlink_to(stub)
+        self.assertIsNone(shutil.which("systemctl", path=str(farm)))
+        result = self.run_install(None, PATH=str(farm))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        agents = self.home / "Library" / "LaunchAgents"
+        for name in ("com.clanker.state-backup.plist", "com.clanker.state-verify.plist"):
+            text = (agents / name).read_text()
+            self.assertNotIn("__USER_BIN__", text)
+            self.assertNotIn("__HOME__", text)
+            self.assertIn(".local/bin/clanker-state-", text)
+        self.assertIn(f"load -w {agents}/com.clanker.state-backup.plist", log.read_text())
+        self.assertNotIn("NOT scheduled", result.stderr)
+
+    def test_backup_scripts_read_the_env_file_launchd_names(self) -> None:
+        # A launchd job has no EnvironmentFile=, so the plist names the file
+        # in CLANKER_BACKUP_ENV_FILE and both scripts read its KEY=value
+        # lines themselves -- never by sourcing it, which would execute
+        # whatever a reader wrote there. The drill runs the shipped reader
+        # block against a hostile line and pins that it stays inert.
+        for script_name in ("backup-state.sh", "verify-backup.sh"):
+            text = (SCRIPT.parent / script_name).read_text()
+            self.assertIn("CLANKER_BACKUP_ENV_FILE", text)
+            self.assertNotIn('source "$CLANKER_BACKUP_ENV_FILE"', text)
+            self.assertNotIn('. "$CLANKER_BACKUP_ENV_FILE"', text)
 
     def test_the_default_install_leaves_the_shipped_units_alone(self) -> None:
         # No override, so no rewrite runs: the launchers and the shipped units

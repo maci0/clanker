@@ -37,6 +37,33 @@ set -euo pipefail
 # (and in the matching verify half) so backup and verify agree.
 export LC_ALL=C
 
+# A launchd job has no EnvironmentFile= (that is systemd), so the plist
+# names `~/.config/clanker/backup.env` in CLANKER_BACKUP_ENV_FILE and both
+# scripts read it themselves: KEY=value lines only, the same restricted
+# syntax doctor.zig parses (`envFileLookup`), so a line this file cannot
+# read the same way is skipped rather than executed. Unset under systemd,
+# where EnvironmentFile= already exported them. See backup-state.sh.
+if [ -n "${CLANKER_BACKUP_ENV_FILE:-}" ] && [ -f "$CLANKER_BACKUP_ENV_FILE" ]; then
+    while IFS= read -r env_line || [ -n "$env_line" ]; do
+        case "$env_line" in
+            ''|'#'*) continue ;;
+            *=*) ;;
+            *) continue ;;
+        esac
+        env_key=${env_line%%=*}
+        env_val=${env_line#*=}
+        case "$env_key" in
+            *[!A-Z0-9_]*) continue ;;
+        esac
+        case "$env_val" in
+            \"*\") env_val=${env_val#\"}; env_val=${env_val%\"} ;;
+            \'*\') env_val=${env_val#\'}; env_val=${env_val%\'} ;;
+        esac
+        export "$env_key=$env_val"
+    done < "$CLANKER_BACKUP_ENV_FILE"
+    unset env_line env_key env_val
+fi
+
 # rsync is required, not optional, and for the same reason
 # backup-state.sh says so: the drill's whole restore is one rsync out of the
 # snapshot, so a host without one reported the drill's own failure modes (a

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template: install-state-backup.sh substitutes __USER_BIN__ and
+     __HOME__ and writes the result to ~/Library/LaunchAgents/. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.clanker.state-backup</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>__USER_BIN__/clanker-state-backup</string>
+	</array>
+	<!-- launchd has no EnvironmentFile= (that is systemd), so this names
+	     the file and backup-state.sh reads its KEY=value lines itself.
+	     See the CLANKER_BACKUP_ENV_FILE block in backup-state.sh. -->
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>CLANKER_BACKUP_ENV_FILE</key>
+		<string>__HOME__/.config/clanker/backup.env</string>
+	</dict>
+	<key>StartCalendarInterval</key>
+	<array>
+		<dict>
+			<key>Minute</key>
+			<integer>0</integer>
+		</dict>
+		<dict>
+			<key>Minute</key>
+			<integer>30</integer>
+		</dict>
+	</array>
+	<!-- RunOnLoad is off: the timer's contract is a snapshot every 30
+	     minutes; a load-time run would snapshot a half-restored store
+	     during an incident rebuild. -->
+	<key>RunAtLoad</key>
+	<false/>
+	<key>ThrottleInterval</key>
+	<integer>60</integer>
+</dict>
+</plist>

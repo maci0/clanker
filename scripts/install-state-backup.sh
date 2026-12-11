@@ -222,11 +222,32 @@ if [ "$have_systemd" -eq 1 ]; then
     systemctl --user daemon-reload
     systemctl --user enable --now clanker-state-backup.timer
     systemctl --user enable --now clanker-state-verify.timer
+elif command -v launchctl >/dev/null 2>&1; then
+    # No systemd, but launchd (macOS, a claimed platform): the old installer
+    # stopped at "schedule them yourself", so a Mac install linked the
+    # launchers and never ran a backup until the operator hand-wrote a
+    # plist. The templates under scripts/launchd/ carry __USER_BIN__ and
+    # __HOME__ placeholders because a plist holds no variables; the
+    # generated copy in ~/Library/LaunchAgents is the operator's to edit,
+    # and a re-run rewrites it from the template, like the systemd override
+    # units above the XDG_BIN_HOME branch writes through real files.
+    launch_agents="${HOME:?set HOME}/Library/LaunchAgents"
+    mkdir -p "$launch_agents"
+    for plist in com.clanker.state-backup com.clanker.state-verify; do
+        sed -e "s|__USER_BIN__|$user_bin|g" -e "s|__HOME__|${HOME}|g" \
+            "$script_dir/launchd/$plist.plist" > "$launch_agents/.$plist.tmp"
+        mv -- "$launch_agents/.$plist.tmp" "$launch_agents/$plist.plist"
+        # unload first so a re-run converges instead of failing on an
+        # already-loaded label; `-w` keeps the label's disabled state from
+        # silently persisting across the reload (launchctl load honours it).
+        launchctl unload -w "$launch_agents/$plist.plist" 2>/dev/null || true
+        launchctl load -w "$launch_agents/$plist.plist"
+    done
 else
     cat >&2 <<'EOF'
-install-state-backup: no systemctl on PATH, so the backup timer and the
-weekly restore drill were NOT scheduled. The launchers are in place and
-`clanker-state-backup` / `clanker-state-verify` run by hand; schedule them
-yourself (cron, launchd, or a systemd user manager inside a Linux VM).
+install-state-backup: no systemctl and no launchctl on PATH, so the backup
+timer and the weekly restore drill were NOT scheduled. The launchers are in
+place and `clanker-state-backup` / `clanker-state-verify` run by hand;
+schedule them yourself (cron, or a systemd user manager inside a Linux VM).
 EOF
 fi

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template: install-state-backup.sh substitutes __USER_BIN__ and
+     __HOME__ and writes the result to ~/Library/LaunchAgents/. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.clanker.state-verify</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>__USER_BIN__/clanker-state-verify</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>CLANKER_BACKUP_ENV_FILE</key>
+		<string>__HOME__/.config/clanker/backup.env</string>
+	</dict>
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Weekday</key>
+		<integer>6</integer>
+		<key>Hour</key>
+		<integer>3</integer>
+		<key>Minute</key>
+		<integer>17</integer>
+	</dict>
+	<key>RunAtLoad</key>
+	<false/>
+	<key>ThrottleInterval</key>
+	<integer>60</integer>
+</dict>
+</plist>

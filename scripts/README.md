@@ -9,9 +9,15 @@ external storage root, install the user-level backup timer:
 ./scripts/install-state-backup.sh
 ```
 
-The timer is systemd's; on a host without `systemctl` the script installs the
-`~/.local/bin` launchers and the config file, says that nothing was scheduled,
-and exits 0. Run `clanker-state-backup` from cron or launchd there.
+The timer is systemd's where a user manager exists; on a host without
+`systemctl` but with `launchctl` (macOS) the installer writes
+`~/Library/LaunchAgents/com.clanker.state-{backup,verify}.plist` from the
+templates in `scripts/launchd/` and loads them — launchd has no
+`EnvironmentFile=`, so the plists name `~/.config/clanker/backup.env` in
+`CLANKER_BACKUP_ENV_FILE` and both scripts read its `KEY=value` lines
+themselves. With neither, the script installs the `~/.local/bin` launchers
+and the config file, says that nothing was scheduled, and exits 0; schedule
+`clanker-state-backup` yourself (cron) there.
 
 Run one backup immediately:
 
@@ -93,8 +99,10 @@ the checkout; when either is absent the backup skips it instead of aborting.
 that lives in the checkout rather than in the storage root and is written at
 runtime: `ui/plugins/`, `cli-plugins/`, `tui-plugins/`, `tools/manifests/`,
 `presets/`, `commands/`, `chains/`, `workflows/`, `hooks/`, `hooks.json`,
-`.cursor/workflows/`, `themes/`, `skills/`, `agency/`, the
-gitignored `.claude/` and `.grok/` rule directories, `docs/ROADMAP.md`, and
+`.cursor/workflows/`, `themes/`, `skills/`, `agency/`,
+`vendor/python-wasi/` (the fetched WASI CPython, rebuildable only with
+network), the gitignored `.claude/` and `.grok/` rule directories,
+`docs/ROADMAP.md`, and
 the record stores and runbooks (`docs/reports/`, `docs/rfcs/`, `docs/adrs/`,
 `docs/prds/`, `docs/research/`, `docs/runbooks/`),
 each at its checkout-relative path. Git only holds what a human committed, so
@@ -148,13 +156,16 @@ whole `EnvironmentFile=` both units read: the off-site mirror, the retention
 window, the drill's staleness bound and the scratch override. The installer
 writes it once and never rewrites it, so a re-install on a replacement machine
 reproduces the commented template rather than the destination the operator
-set. A snapshot therefore carries it as a `home-config/clanker/` entry,
-owner-only like the file (it can name a hostname and a username), and a host
-with no such file skips the entry rather than carrying a hollow one. Without
-it a restored store comes back with the second failure domain silently unset,
-which is the one backup setting nothing reports as missing: it only becomes
-visible when the volume dies, and the snapshot is on that volume. Restore puts
-it back at `$HOME/.config/clanker/backup.env`, owner-only.
+set. A snapshot therefore carries the whole of `~/.config/clanker/` as a
+`home-config/clanker/` entry — that file, and the out-of-tree tools PRD 0022
+puts under `plugins/` (`agent.tools_dir`), which are operator-built and in
+no repository — owner-only like the file (it can name a hostname and a
+username), and a host with no such directory skips the entry rather than
+carrying a hollow one. Without the backup configuration a restored store
+comes back with the second failure domain silently unset, which is the one
+backup setting nothing reports as missing: it only becomes visible when the
+volume dies, and the snapshot is on that volume. Restore puts it back at
+`$HOME/.config/clanker/backup.env`, owner-only.
 
 `state` must resolve into the shared storage root. A run whose resolved backup
 root would land inside the checkout itself (state never pointed at an external

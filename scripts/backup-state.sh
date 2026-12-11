@@ -6,6 +6,35 @@ set -euo pipefail
 # (and in the matching verify half) so backup and verify agree.
 export LC_ALL=C
 
+# A launchd job has no EnvironmentFile= (that is systemd), so the plist
+# names `~/.config/clanker/backup.env` in CLANKER_BACKUP_ENV_FILE and both
+# scripts source it themselves: KEY=value lines only, the same restricted
+# syntax doctor.zig parses (`envFileLookup`), so a line this file cannot
+# read the same way is skipped rather than executed. Sourcing through the
+# shell would run whatever a reader put in the file; this reads values.
+# Unset under systemd, where EnvironmentFile= already exported them.
+if [ -n "${CLANKER_BACKUP_ENV_FILE:-}" ] && [ -f "$CLANKER_BACKUP_ENV_FILE" ]; then
+    while IFS= read -r env_line || [ -n "$env_line" ]; do
+        case "$env_line" in
+            ''|'#'*) continue ;;
+            *=*) ;;
+            *) continue ;;
+        esac
+        env_key=${env_line%%=*}
+        env_val=${env_line#*=}
+        case "$env_key" in
+            *[!A-Z0-9_]*) continue ;;
+        esac
+        # Strip one pair of matching quotes, like EnvironmentFile= does.
+        case "$env_val" in
+            \"*\") env_val=${env_val#\"}; env_val=${env_val%\"} ;;
+            \'*\') env_val=${env_val#\'}; env_val=${env_val%\'} ;;
+        esac
+        export "$env_key=$env_val"
+    done < "$CLANKER_BACKUP_ENV_FILE"
+    unset env_line env_key env_val
+fi
+
 # rsync is required, not optional. Every copy in this script is an rsync
 # (`-a --link-dest` for the incremental snapshots, a plain `-a` for the
 # restore and the off-site mirror), so a host without one had no way to run
@@ -315,11 +344,12 @@ copy_home_plugins() {
 }
 copy_home_plugins
 
-# The backup's own configuration. `~/.config/clanker/backup.env` is the whole
-# EnvironmentFile both units read: it names the off-site mirror, the retention
-# window, the drill's staleness bound and the scratch override. It is written
-# once by `scripts/install-state-backup.sh` and never rewritten, so a re-install
-# on a replacement machine reproduces the commented template rather than the
+# The backup's own configuration, and the rest of `$HOME/.config/clanker`.
+# `~/.config/clanker/backup.env` is the whole EnvironmentFile both units read:
+# it names the off-site mirror, the retention window, the drill's staleness
+# bound and the scratch override. It is written once by
+# `scripts/install-state-backup.sh` and never rewritten, so a re-install on a
+# replacement machine reproduces the commented template rather than the
 # destination the operator set. Restoring a store without it brings back the
 # transcripts and the credentials and leaves the second failure domain silently
 # unset -- the one backup setting that stays invisible until the volume dies,
@@ -327,13 +357,20 @@ copy_home_plugins
 # `home-agents/`, because it belongs to `$HOME/.config` and not to the rules
 # directory, and because that path is fixed at `.config` and deliberately not
 # `$XDG_CONFIG_HOME` for the reason the units name it literally. Owner-only
-# like the file itself: it can carry a hostname and a username. An absent file
-# is a soft skip, like the entries above.
+# like the file itself: it can carry a hostname and a username.
+#
+# The whole directory, not just that file: PRD 0022 documents out-of-tree
+# tools under `$HOME/.config/clanker/plugins` (an `agent.tools_dir` entry
+# beside the checkout's `tools/manifests`), which is operator-built, in no
+# repository, and was left behind by a restore that carried only
+# `backup.env` -- the restored host came back with its credentials and its
+# second failure domain and none of its out-of-tree tools. An absent
+# directory is a soft skip, like the entries above.
 copy_home_config() {
     [ -n "${HOME:-}" ] || return 0
-    [ -f "$HOME/.config/clanker/backup.env" ] || return 0
-    mkdir -p -- "$staging/home-config/clanker"
-    cp -p -- "$HOME/.config/clanker/backup.env" "$staging/home-config/clanker/backup.env"
+    [ -d "$HOME/.config/clanker" ] || return 0
+    mkdir -p -- "$staging/home-config"
+    rsync -a --exclude='*.lock' "$HOME/.config/clanker/" "$staging/home-config/clanker/"
     chmod 700 -- "$staging/home-config" "$staging/home-config/clanker"
     copied="$copied home-config"
 }
@@ -368,6 +405,15 @@ copy_home_config
 # exist only on the disk they were fetched to and are otherwise rebuildable
 # only by re-running `agency_sync` a division at a time.
 #
+# `vendor/python-wasi/` is the same shape: `.gitignore` excludes the
+# ~25 MB WASI CPython the kernel tool runs, fetched by
+# `scripts/setup-python-wasi.sh` -- rebuildable, but only with network, so
+# on the host a restore is rebuilding (the disaster being recovered from
+# may be exactly what took the network path with it) the copy in the
+# snapshot is the difference between the kernel tool working and staying
+# dark until someone re-fetches. Hardlinked between snapshots like the
+# rest, so the 30-minute cadence costs it nothing extra.
+#
 # Copied as one `checkout-data` entry that preserves the checkout-relative
 # layout, so a restore is one rsync back into the checkout and a drill can
 # compare it like any other. The committed half rides along, which is the
@@ -397,6 +443,7 @@ checkout_data_dirs=(
     docs/prds
     docs/research
     docs/runbooks
+    vendor/python-wasi
 )
 checkout_data_files=(docs/ROADMAP.md hooks.json)
 copy_checkout_data() {

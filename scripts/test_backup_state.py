@@ -346,6 +346,51 @@ class BackupStateTest(unittest.TestCase):
             "CLANKER_BACKUP_OFFSITE_DEST=/mnt/second-disk/clanker-backups\n",
         )
 
+    def test_out_of_tree_tools_under_home_config_are_snapshotted(self) -> None:
+        # PRD 0022 documents out-of-tree tools at `$HOME/.config/clanker/plugins`
+        # (`agent.tools_dir` beside the checkout's `tools/manifests`). Those are
+        # operator-built, in no repository, and were left behind by a restore
+        # that carried only the backup configuration file from that directory:
+        # the whole directory rides now, so the restored host keeps its tools.
+        plugins = self.root / ".config" / "clanker" / "plugins"
+        plugins.mkdir(parents=True)
+        (plugins / "demo.tool.json").write_text("{}\n")
+
+        connection = self.open_db(self.session_db("s1"))
+        connection.close()
+        result = self.run_backup()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        self.assertEqual(
+            (self.latest() / "home-config" / "clanker" / "plugins" / "demo.tool.json").read_text(),
+            "{}\n",
+        )
+
+    def test_fetched_python_wasi_interpreter_rides_in_checkout_data(self) -> None:
+        # `vendor/python-wasi/` is gitignored fetched data (~25 MB WASI
+        # CPython, `scripts/setup-python-wasi.sh`), rebuildable only with
+        # network. Like `agency/` it rides in `checkout-data`, so a restore
+        # onto a host without that network path still brings the kernel
+        # tool's interpreter back.
+        interp = self.repo / "vendor" / "python-wasi" / "bin" / "python-3.12.0.wasm"
+        interp.parent.mkdir(parents=True)
+        interp.write_bytes(b"\0asm\x01\0\0\0")
+
+        connection = self.open_db(self.session_db("s1"))
+        connection.close()
+        result = self.run_backup()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        copied = (
+            self.latest()
+            / "checkout-data"
+            / "vendor"
+            / "python-wasi"
+            / "bin"
+            / "python-3.12.0.wasm"
+        )
+        self.assertEqual(copied.read_bytes(), b"\0asm\x01\0\0\0")
+
     def test_absent_backup_env_adds_no_entry(self) -> None:
         # A host whose installer never ran has no
         # `~/.config/clanker/backup.env`, and must not carry a hollow entry

@@ -305,3 +305,24 @@ clock-pinned from here, and none was started.
 ## 2026-12-11: threat model re-resolution after 34-commit drift
 
 - `docs/THREAT_MODEL.md`: 340 of 566 file:line citations were stale (the shipped-model test failed; header claim false again). Re-resolved every citation to its current definition/call site, rekeyed the `ASSERTED` table in `scripts/check-threat-model.py` to the new lines (same asserted text, re-read at each new line), and corrected three claims the intervening commits overtook: mesh HTTP admission is now source-host gated (`meshHttpAllowed`/`meshHttpAuthor`, `src/peers/mesh.zig:284`/`:298`) for `POST /api/chat/message` and the session-events pair (was recorded as unauthenticated owner-string trust); peer wire message ids are validated (`validMessageId`, `src/peers/chatrooms.zig:991`); unanswered requests answer/book 500 (`unansweredStatus`, `src/cli.zig:10442`). Also recorded: schedule `add` replay-safety (`findSame`, `tools/zig/schedule_logic.zig:170`), backup scope now including `workflows/`/`hooks/`/`hooks.json`, and Skills/Learnings/Alarms neutralized in `src/agent/system_prompt.zig`. `SECURITY.md` checked against `RELEASES.md` and `build.zig.zon` (0.15.0): private contact, current `0.MINOR` support line, and no-backport note all accurate; no claim needed correcting there. Verified: `python3 scripts/check-threat-model.py` 583 references, 0 stale; `python3 -B -m unittest scripts.test_check_threat_model` 16 pass. No vulnerability was fixed here; gaps remain threats for sec-review as recorded.
+
+
+## 2026-12-11: backup coverage gaps (home-config tools, fetched interpreter, launchd)
+
+- `scripts/backup-state.sh`: `copy_home_config` now rsyncs the whole
+  `$HOME/.config/clanker/` instead of only the backup env file, so
+  out-of-tree tools under `plugins/` (PRD 0022, `agent.tools_dir`) survive
+  a restore. `vendor/python-wasi/` (gitignored fetched WASI CPython) added
+  to `checkout_data_dirs`, hardlinked like the rest.
+- `scripts/launchd/com.clanker.state-{backup,verify}.plist` (new) and an
+  `install-state-backup.sh` launchctl branch: a no-systemd macOS host now
+  gets scheduled backups instead of "schedule them yourself". Both scripts
+  read the env file named by `CLANKER_BACKUP_ENV_FILE` as KEY=value lines
+  (never sourced, matching doctor.zig `envFileLookup`).
+- Tests: two new cases in `scripts/test_backup_state.py`, two in
+  `scripts/test_install_state_backup.py` (12 pass). Backup/verify suites
+  could not run here (no rsync on this host; they fail at the rsync gate,
+  same as baseline); verified end-to-end with a flag-compatible rsync
+  stand-in: snapshot carries both new entries, second run hardlinks,
+  `verify-backup.sh` restores and byte-compares them, hostile env-file
+  line does not execute.
