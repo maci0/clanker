@@ -46,6 +46,21 @@ verifies each wheel's hash against the index at resolve time, but nothing
 pins which release a run gets, so this file cannot name a transitive grant
 for them and the SBOM (which reads lockfiles in-tree) does not list them.
 
+## Fetched at run time (`bunx`, ACP backend adapters)
+
+| Component | Version | License | Source |
+|---|---|---|---|
+| @agentclientprotocol/claude-agent-acp | 0.117.1 | Apache-2.0 | <https://www.npmjs.com/package/@agentclientprotocol/claude-agent-acp> (exact-pinned in `src/acp/vendor.zig`, fetched by `bunx` only when `--backend claude` runs) |
+| @agentclientprotocol/codex-acp | 2.14.0 | Apache-2.0 | <https://www.npmjs.com/package/@agentclientprotocol/codex-acp> (exact-pinned in `src/acp/vendor.zig`, fetched by `bunx` only when `--backend codex` runs) |
+
+These two are neither vendored nor declared in a manifest: `bunx` fetches
+the pinned spec on first `--backend` use and executes it, so the pin in
+`src/acp/vendor.zig` is the whole supply-chain control over them. An unpinned
+spec would execute the registry's latest release; `scripts/sbom.py`
+inventories both (`acp_adapters()`), and its test fails if a pin stops being
+an exact version. Their transitive trees are resolved by `bunx` at run time,
+outside `bun.lock`.
+
 ## Vendored in-tree
 
 | Component | Version | License | Where | Provenance |

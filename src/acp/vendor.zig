@@ -47,11 +47,24 @@ pub const Name = enum {
 
 /// Default ACP spawn argv for this vendor. Grok speaks first-party
 /// `agent stdio`; Claude and Codex go through the published adapters.
+///
+/// The adapter specs are exact-pinned (`pkg@version`): an unpinned `bunx`
+/// spec resolves whatever the registry serves that day and executes it with
+/// the operator's credentials and filesystem access, so a registry compromise
+/// or a silent major release would run on the next `--backend` invocation
+/// with no code change in this tree. Bump the pin deliberately, the way
+/// `build.zig.zon` and `package.json` pins move. These two adapters are
+/// runtime-fetched dependencies, so `scripts/sbom.py` inventories them
+/// (`acp_adapters()` reads the pins from this function) and
+/// `THIRD_PARTY_LICENSES.md` names them.
+pub const claude_acp_spec = "@agentclientprotocol/claude-agent-acp@0.117.1";
+pub const codex_acp_spec = "@agentclientprotocol/codex-acp@2.14.0";
+
 fn defaultAcpArgv(name: Name) []const []const u8 {
     return switch (name) {
         .grok => &.{ "grok", "agent", "stdio" },
-        .claude => &.{ "bunx", "--bun", "@agentclientprotocol/claude-agent-acp" },
-        .codex => &.{ "bunx", "--bun", "@agentclientprotocol/codex-acp" },
+        .claude => &.{ "bunx", "--bun", claude_acp_spec },
+        .codex => &.{ "bunx", "--bun", codex_acp_spec },
     };
 }
 
@@ -127,11 +140,16 @@ test "ACP and headless argv match the published vendor interfaces" {
 
     const claude_acp = defaultAcpArgv(.claude);
     try std.testing.expectEqualStrings("bunx", claude_acp[0]);
-    try std.testing.expectEqualStrings("@agentclientprotocol/claude-agent-acp", claude_acp[2]);
+    try std.testing.expectEqualStrings(claude_acp_spec, claude_acp[2]);
+    // An unpinned spec would fetch and execute the registry's latest release.
+    const claude_at = std.mem.indexOfScalar(u8, claude_acp[2], '@').?;
+    try std.testing.expect(claude_acp[2].len > claude_at + 1);
 
     const codex_acp = defaultAcpArgv(.codex);
     try std.testing.expectEqualStrings("bunx", codex_acp[0]);
-    try std.testing.expectEqualStrings("@agentclientprotocol/codex-acp", codex_acp[2]);
+    try std.testing.expectEqualStrings(codex_acp_spec, codex_acp[2]);
+    const codex_at = std.mem.indexOfScalar(u8, codex_acp[2], '@').?;
+    try std.testing.expect(codex_acp[2].len > codex_at + 1);
 
     const grok_h = try headlessArgv(std.testing.allocator, .grok, "do the thing");
     defer std.testing.allocator.free(grok_h);

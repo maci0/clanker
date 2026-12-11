@@ -66,7 +66,52 @@ class SbomTest(unittest.TestCase):
         self.assertEqual(set(entry["dependsOn"]), {
             c["bom-ref"] for c in self.components.values()
             if c["name"] in sbom.npm_direct_devdeps()
+            or c.get("scope") == "required"
         })
+
+    def test_every_required_component_is_reachable_from_the_root(self) -> None:
+        # A required component no edge reaches is invisible to a scanner
+        # that walks the graph from the root component.
+        root = self.document["metadata"]["component"]["bom-ref"]
+        edges = {
+            d["ref"]: set(d.get("dependsOn", []))
+            for d in self.document["dependencies"]
+        }
+        for c in self.components.values():
+            if c.get("scope") == "required":
+                with self.subTest(component=c["purl"]):
+                    self.assertIn(c["bom-ref"], edges.get(root, set()))
+
+    def test_shipped_components_carry_an_explicit_scope(self) -> None:
+        for name in ("zwasm", "vaxis", "zig-toml", "sqlite", "d3-dag"):
+            with self.subTest(component=name):
+                matches = self.components_by_name(name)
+                self.assertTrue(matches)
+                self.assertEqual(matches[0].get("scope"), "required")
+
+    def components_by_name(self, name: str) -> list:
+        return [c for c in self.components.values() if c["name"] == name]
+
+    def test_acp_adapters_are_pinned_and_inventoried(self) -> None:
+        # `bunx <spec>` executes what the registry serves for that spec, so
+        # an unpinned or uninventoried adapter is remote code execution with
+        # no pin and no SBOM row.
+        adapters = sbom.acp_adapters()
+        self.assertTrue(adapters)
+        for a in adapters:
+            with self.subTest(adapter=a["spec"]):
+                self.assertIn("@", a["spec"])
+                self.assertTrue(sbom.is_exact_version(a["version"]))
+                component = self.components[sbom.purl(a["name"], a["version"])]
+                self.assertEqual(component["scope"], "optional")
+
+    def test_single_file_vendored_components_carry_a_hash(self) -> None:
+        for name, version in (("d3-dag", "1.x"), ("mermaid", "11.16.1")):
+            with self.subTest(component=name):
+                hashes = self.components[sbom.purl(name, version)]["hashes"]
+                self.assertEqual(len(hashes), 1)
+                self.assertEqual(hashes[0]["alg"], "SHA-256")
+                self.assertEqual(len(hashes[0]["content"]), 64)
 
     def test_dependency_graph_uses_cyclonedx_field(self) -> None:
         dependencies = self.document["dependencies"]
@@ -285,6 +330,7 @@ class SbomTest(unittest.TestCase):
         # component; the inventory claim covers fetched code too, so it
         # needs a row here or it ships named in the SBOM and nowhere else.
         names += ["python-wasi"]
+        names += [a["name"] for a in sbom.acp_adapters()]
         for name in names:
             with self.subTest(dependency=name):
                 self.assertIn(name, inventory)

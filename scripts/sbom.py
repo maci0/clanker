@@ -15,6 +15,7 @@ list anywhere:
 - ui/vendor/README.md      — vendored web UI JS/CSS
 - scripts/setup-python-wasi.sh — optional kernel CPython interpreter
 - grammars/build.sh        — optional ast-grep Zig grammar (commit-pinned)
+- src/acp/vendor.zig       — runtime-fetched ACP adapters (bunx, version-pinned)
 
 Every component is tied back to the exact in-tree artifact that pins it (the
 zig hash, the bun.lock registry digest, or the committed vendored file path), so
@@ -450,6 +451,30 @@ def python_wasi() -> dict | None:
     }
 
 
+# --- runtime-fetched ACP adapters (src/acp/vendor.zig) ----------------------
+
+# `clanker --backend claude|codex` spawns `bunx --bun <spec>`; bunx fetches
+# the spec from the registry and executes it. With an exact `@version` pin
+# that fetch is reproducible and reviewable, the way build.zig.zon pins its
+# tarballs; without one it executed whatever was latest that day. The pins
+# live as named constants in vendor.zig so a scanner (and this reader) has
+# exactly one place to look, and both adapters are Apache-2.0 (the
+# registries' declared license at the pinned versions).
+ACP_SPEC = re.compile(r'pub const (\w+_acp_spec) = "([^"]+)";')
+
+
+def acp_adapters() -> list:
+    """(name, version) for every pinned `bunx` ACP adapter in vendor.zig."""
+    out = []
+    for m in ACP_SPEC.finditer(read("src/acp/vendor.zig")):
+        spec = m.group(2)
+        name, sep, version = spec.rpartition("@")
+        if not sep or not name or not version or not is_exact_version(version):
+            die(f"src/acp/vendor.zig pins {spec!r}, which is not name@exact-version")
+        out.append({"name": name, "version": version, "spec": spec})
+    return out
+
+
 # --- optional ast-grep grammar (grammars/build.sh) ---------------------------
 
 # ast-grep ships no Zig parser, so structural search over this project's own
@@ -563,6 +588,7 @@ def build() -> dict:
             "version": z["version"],
             "license": "Apache-2.0" if z["name"] == "zwasm" else "MIT",
             "purl": p,
+            "scope": "required",
             "externalReferences": refs,
             "properties": props,
         }))
@@ -575,6 +601,7 @@ def build() -> dict:
             "version": t["version"],
             "license": t["license"],
             "purl": f"pkg:github/sam701/zig-toml@{t['version']}",
+            "scope": "required",
             "properties": [
                 {"name": "clanker:vendor-path", "value": "vendor/toml"},
                 {"name": "clanker:upstream-commit", "value": t["commit"]},
@@ -669,15 +696,31 @@ def build() -> dict:
         # second entry would repeat the bom-ref, which CycloneDX forbids.
         same = next((c for c in comps if c["bom-ref"] == web_purl), None)
         if same is not None:
+            # The vendored bytes ship in the binary; the npm entry is the
+            # type source for them (test_vendor_types_resolve_to_the_
+            # vendored_release pins the two to one release), so the shipped
+            # component is required even though the npm tree is dev-only.
+            same["scope"] = "required"
             same.setdefault("properties", []).extend(props)
         else:
-            comps.append(component({
+            comp = {
                 "name": name,
                 "version": e["version"],
                 "license": e["license"],
                 "purl": web_purl,
+                "scope": "required",
                 "properties": props,
-            }))
+            }
+            # One committed file, one digest: carry it as hashes[] so a
+            # scanner that reads only that field still verifies the bytes.
+            # A multi-file component (three) keeps digests in properties,
+            # where the per-file property names say which file each covers.
+            if len(e["digests"]) == 1:
+                comp["hashes"] = [{
+                    "alg": "SHA-256",
+                    "content": e["digests"][0]["value"],
+                }]
+            comps.append(component(comp))
 
     # A vendored bundle with no license notice in its own bytes carries the
     # grant as a sibling file, so the copy is a property of that component
@@ -741,6 +784,19 @@ def build() -> dict:
             ],
         }))
 
+    # Runtime-fetched ACP adapters (bunx at spawn; not shipped, so optional,
+    # and version-pinned by the spec read above).
+    comps.extend(component({
+        "name": a["name"],
+        "version": a["version"],
+        "license": "Apache-2.0",
+        "purl": f"pkg:npm/{a['name'].replace('@', '%40')}@{a['version']}",
+        "scope": "optional",
+        "externalReferences": [{"type": "distribution",
+                                "url": "https://www.npmjs.com/package/" + a["name"]}],
+        "properties": [{"name": "clanker:pin", "value": "src/acp/vendor.zig:" + a["spec"]}],
+    }) for a in acp_adapters())
+
     comps.sort(key=lambda c: c["purl"])
     for c in comps:
         c["properties"].sort(key=lambda p: p["name"])
@@ -752,6 +808,12 @@ def build() -> dict:
         by_name.setdefault(c["name"], c["purl"])
     rels = []
     direct = [by_name[n] for n in npm_direct_devdeps() if n in by_name]
+    # Every required component ships in (or was compiled into) the binary,
+    # so the root component depends on it: a graph that linked only the npm
+    # devDeps left zwasm, vaxis, SQLite and the vendored web bundles as
+    # orphans a scanner following edges would never reach.
+    required = [c["purl"] for c in comps if c.get("scope") == "required"]
+    direct = sorted(set(direct) | set(required))
     if direct:
         rels.append({"ref": "clanker", "dependsOn": direct})
     for n in npm:

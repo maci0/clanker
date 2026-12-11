@@ -43,13 +43,16 @@ ever actually needed.
 together from the same Three.js release.
 
 `d3-dag.min.js` is the one row whose Version cell is a range rather than a
-release. d3-dag ships only an ESM `dist/d3dag.min.js` built by rollup with no
-version constant in the output, so the committed bytes carry no release to
-read back; `1.x` is what we know of it and the SHA-256 column is the real pin.
-A re-vendor must set the cell to the concrete release it took, the way every
-other row does, so the two stop disagreeing about how tight this dependency
-is. Nothing reads the cell for a decision today — the SBOM reports `1.x`
-verbatim, which is honest about it — so this is bookkeeping, not a live risk.
+release, and the range cannot be narrowed from the bytes: the committed file
+is a hand-built UMD bundle (banner plus `!function…` body) whose body matches
+no shipped `*.min.js` of d3-dag 0.11.5–1.3.0 at the byte level, and it carries
+no version constant to read back. `1.x` is what is actually known of it and
+the SHA-256 column is the real pin: the SBOM repeats `1.x` verbatim and also
+carries that digest as a `SHA-256` hash, so a scanner verifies the bytes
+without trusting the version cell. A re-vendor must replace the file with a
+shipped bundle from one concrete release and set the cell to that release,
+the way every other row does — do not just edit the cell to a guessed
+release, which would claim a provenance the bytes do not prove.
 
 Bundles whose own bytes carry no license text (a minifier strips the header)
 ship the grant beside them in `ui/vendor/licenses/`, which
