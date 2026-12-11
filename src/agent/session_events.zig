@@ -81,8 +81,9 @@ pub const EventKind = struct {
 /// The per-session schema. `kind` is a closed enum, so it carries the same
 /// CHECK the `messages.role` column does: a kind nothing in this tree writes
 /// is refused at the insert rather than stored for a reader that cannot decode
-/// it. Only databases created here carry it, since `CREATE TABLE IF NOT
-/// EXISTS` leaves an existing table's shape alone.
+/// it. `CREATE TABLE IF NOT EXISTS` leaves an existing table's shape alone,
+/// so a database created before the CHECK keeps the unconstrained table; the
+/// guard below refuses the same writes there without touching stored rows.
 pub const schema =
     \\CREATE TABLE IF NOT EXISTS events (
     \\  seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -100,6 +101,16 @@ pub const schema =
     \\BEGIN SELECT RAISE(ABORT, 'events is append-only'); END;
 ;
 
+/// The `kind` CHECK as a trigger, for a table created before the CHECK
+/// existed. Mirrors the `messages` guards in `session.zig`: refusing new
+/// writes only, so a stored row with an unknown kind still loads.
+const kind_guard =
+    \\CREATE TRIGGER IF NOT EXISTS events_kind_guard
+    \\BEFORE INSERT ON events
+    \\WHEN NEW.kind NOT IN ('system_prompt', 'task', 'assistant', 'tool_call', 'tool_result', 'llm', 'reasoning', 'subagent', 'injection', 'compaction')
+    \\BEGIN SELECT RAISE(ABORT, 'CHECK constraint failed: events.kind'); END;
+;
+
 pub const Store = struct {
     conn: sqlite.Connection = .{},
     arena: std.mem.Allocator,
@@ -111,6 +122,10 @@ pub const Store = struct {
         var s = Store{ .arena = arena, .path = path };
         try s.conn.open(path);
         s.conn.exec(schema) catch |err| {
+            s.conn.close();
+            return err;
+        };
+        s.conn.exec(kind_guard) catch |err| {
             s.conn.close();
             return err;
         };
@@ -276,6 +291,37 @@ test "the events CHECK covers every kind the tree writes" {
     defer bad.finalize();
     try std.testing.expectError(sqlite.Error.StepFailed, bad.step());
     try std.testing.expectEqual(@as(i64, declared.len), try store.count());
+}
+
+test "a legacy events table rejects a kind outside the enum" {
+    var env: test_env.Env = .init();
+    defer env.deinit();
+    const arena = env.arena();
+    const path = try dbPath(arena, &env, "legacykinds");
+    {
+        var conn: sqlite.Connection = .{};
+        try conn.open(path);
+        defer conn.close();
+        try conn.exec(
+            \\CREATE TABLE events (
+            \\  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+            \\  ts_ms INTEGER NOT NULL,
+            \\  kind TEXT NOT NULL,
+            \\  payload TEXT NOT NULL
+            \\);
+            \\INSERT INTO events (ts_ms, kind, payload) VALUES (1, 'task', '{}');
+        );
+    }
+    // `CREATE TABLE IF NOT EXISTS` leaves the legacy table as it was, so the
+    // guard installed by `Store.open` is what keeps an unknown kind out of a
+    // database written before the CHECK existed.
+    var store = try Store.open(arena, path);
+    defer store.close();
+    try std.testing.expectError(sqlite.Error.StepFailed, store.append(2, "not_a_kind", "{}"));
+    try std.testing.expect(std.mem.indexOf(u8, store.conn.last_error, "CHECK constraint failed") != null);
+    try std.testing.expectEqual(@as(i64, 1), try store.count());
+    _ = try store.append(3, EventKind.task, "{}");
+    try std.testing.expectEqual(@as(i64, 2), try store.count());
 }
 
 test "the store is append-only: UPDATE and DELETE are refused by trigger" {

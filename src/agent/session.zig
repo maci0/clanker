@@ -108,6 +108,35 @@ pub const added_message_columns = [_][:0]const u8{
     "ALTER TABLE messages ADD COLUMN steered INTEGER NOT NULL DEFAULT 0;",
 };
 
+/// Enforcement for a `messages` table created before its CHECKs existed.
+/// `CREATE TABLE IF NOT EXISTS` never rewrites an existing table, so a legacy
+/// database keeps the unconstrained shape forever and accepts a role no
+/// reader can map (`loadStored` fails the whole transcript on one). A CHECK
+/// can only be added by rebuilding the table, which rewrites the transcript
+/// and fails on the rows it exists to refuse; these triggers refuse the same
+/// writes on the legacy table without touching stored rows, so a database
+/// already holding a bad role still loads. Fresh tables carry the real
+/// CHECKs and these are inert there. Installed after `added_message_columns`,
+/// which the `steered` trigger references.
+pub const added_message_guards = [_][:0]const u8{
+    \\CREATE TRIGGER IF NOT EXISTS messages_role_guard
+    \\BEFORE INSERT ON messages
+    \\WHEN NEW.role NOT IN ('system', 'user', 'assistant', 'tool')
+    \\BEGIN SELECT RAISE(ABORT, 'CHECK constraint failed: messages.role'); END;
+    \\CREATE TRIGGER IF NOT EXISTS messages_role_guard_update
+    \\BEFORE UPDATE OF role ON messages
+    \\WHEN NEW.role NOT IN ('system', 'user', 'assistant', 'tool')
+    \\BEGIN SELECT RAISE(ABORT, 'CHECK constraint failed: messages.role'); END;
+    \\CREATE TRIGGER IF NOT EXISTS messages_steered_guard
+    \\BEFORE INSERT ON messages
+    \\WHEN NEW.steered NOT IN (0, 1)
+    \\BEGIN SELECT RAISE(ABORT, 'CHECK constraint failed: messages.steered'); END;
+    \\CREATE TRIGGER IF NOT EXISTS messages_steered_guard_update
+    \\BEFORE UPDATE OF steered ON messages
+    \\WHEN NEW.steered NOT IN (0, 1)
+    \\BEGIN SELECT RAISE(ABORT, 'CHECK constraint failed: messages.steered'); END;
+};
+
 /// Opens (creating if needed) the per-session database at
 /// `<sessions_dir>/<id>.db` with the schema in place. The path is built and
 /// sentinel-terminated in the arena.
@@ -135,6 +164,14 @@ fn openDb(arena: std.mem.Allocator, sessions_dir: []const u8, id: []const u8) !s
             return err;
         }
     };
+    // After the ALTERs: the `steered` guard names a column a pre-migration
+    // table does not have until the ALTER above has run.
+    for (added_message_guards) |ddl| {
+        conn.exec(ddl) catch |err| {
+            conn.close();
+            return err;
+        };
+    }
     return conn;
 }
 
@@ -1656,6 +1693,49 @@ test "a session written before the steered column still opens and saves" {
     });
     const after = try loadSession(io, std.testing.allocator, arena, dir, "legacy");
     try std.testing.expect(after.messages[1].steered);
+}
+
+test "a legacy messages table rejects a role outside the enum" {
+    var env: test_env.Env = .init();
+    defer env.deinit();
+    const arena = env.arena();
+    const dir = try testDir(arena, &env);
+    const path = try std.fmt.allocPrint(arena, "{s}/legacyrole{s}", .{ dir, db_suffix });
+    const pathz = try arena.dupeZ(u8, path);
+    {
+        var conn: sqlite.Connection = .{};
+        try conn.open(pathz);
+        defer conn.close();
+        try conn.exec(
+            \\CREATE TABLE messages (
+            \\  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+            \\  role TEXT NOT NULL,
+            \\  content TEXT,
+            \\  images TEXT,
+            \\  tool_calls TEXT,
+            \\  tool_call_id TEXT
+            \\);
+            \\INSERT INTO messages (role, content) VALUES ('user', 'old');
+        );
+    }
+    // Opening the shipped path migrates the legacy table (adds `steered`);
+    // the enum guard must ride along, or every database written before the
+    // CHECK existed stays writable with a role no reader can map.
+    var conn = try openDb(arena, dir, "legacyrole");
+    defer conn.close();
+    var bad = try conn.prepare("INSERT INTO messages (role, content) VALUES (?1, ?2);");
+    defer bad.finalize();
+    try bad.bindText(1, "root");
+    try bad.bindText(2, "x");
+    try std.testing.expectError(sqlite.Error.StepFailed, bad.step());
+    try std.testing.expect(std.mem.indexOf(u8, conn.last_error, "CHECK constraint failed") != null);
+    var bad_steered = try conn.prepare("INSERT INTO messages (role, steered) VALUES ('user', 7);");
+    defer bad_steered.finalize();
+    try std.testing.expectError(sqlite.Error.StepFailed, bad_steered.step());
+    var stmt = try conn.prepare("SELECT COUNT(*) FROM messages;");
+    defer stmt.finalize();
+    _ = try stmt.step();
+    try std.testing.expectEqual(@as(i64, 1), stmt.columnInt(0));
 }
 
 test "listing batches metadata into one query" {

@@ -18,11 +18,20 @@ const types = @import("../llm/types.zig");
 pub var index_path: []const u8 = "state/session_fts.db";
 
 const schema: [:0]const u8 =
+    \\CREATE TABLE IF NOT EXISTS session_docs (
+    \\  rowid INTEGER PRIMARY KEY AUTOINCREMENT,
+    \\  session_id TEXT NOT NULL,
+    \\  role TEXT,
+    \\  content TEXT
+    \\);
+    \\CREATE INDEX IF NOT EXISTS session_docs_by_session ON session_docs (session_id);
     \\CREATE VIRTUAL TABLE IF NOT EXISTS session_fts USING fts5(
     \\  session_id UNINDEXED,
     \\  role UNINDEXED,
     \\  content,
-    \\  tokenize = 'trigram'
+    \\  tokenize = 'trigram',
+    \\  content = 'session_docs',
+    \\  content_rowid = 'rowid'
     \\);
     \\CREATE TABLE IF NOT EXISTS fts_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 ;
@@ -101,7 +110,57 @@ pub fn open(arena: std.mem.Allocator) !sqlite.Connection {
         conn.close();
         return err;
     };
+    migrateLegacyIndex(&conn) catch |err| {
+        conn.close();
+        return err;
+    };
     return conn;
+}
+
+/// Moves a pre-split index database onto the external-content shape. The old
+/// table stored its text in FTS5 shadow tables, where `session_id` is
+/// UNINDEXED: every per-session delete, rebuild and row count scanned the
+/// whole index (all sessions' text) to find one session's rows.
+/// `session_docs` holds the same columns as a plain table with a
+/// `session_id` index, and the FTS table tokenizes it externally.
+///
+/// `CREATE VIRTUAL TABLE IF NOT EXISTS` cannot tell the two shapes apart by
+/// name, so detection is by storage: an external-content FTS table has no
+/// `<name>_content` shadow table. The move copies each row under its
+/// existing rowid, drops the old table (shadow tables included), recreates
+/// the external one and rebuilds — one transaction, so a crash leaves either
+/// shape whole. A database with neither table gets the fresh schema above and
+/// nothing to move.
+fn migrateLegacyIndex(conn: *sqlite.Connection) !void {
+    const legacy: bool = blk: {
+        var probe = try conn.prepare(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'session_fts_content';",
+        );
+        defer probe.finalize();
+        if ((try probe.step()) != .row) break :blk false;
+        break :blk probe.columnInt(0) != 0;
+    };
+    if (!legacy) return; // already external-content (or absent)
+
+    var tx = try sqlite.Transaction.begin(conn);
+    defer tx.rollback();
+    try conn.exec(
+        \\INSERT INTO session_docs (rowid, session_id, role, content)
+        \\SELECT rowid, session_id, role, content FROM session_fts;
+    );
+    try conn.exec("DROP TABLE session_fts;");
+    try conn.exec(
+        \\CREATE VIRTUAL TABLE session_fts USING fts5(
+        \\  session_id UNINDEXED,
+        \\  role UNINDEXED,
+        \\  content,
+        \\  tokenize = 'trigram',
+        \\  content = 'session_docs',
+        \\  content_rowid = 'rowid'
+        \\);
+    );
+    try conn.exec("INSERT INTO session_fts (session_fts) VALUES ('rebuild');");
+    try tx.commit();
 }
 
 /// Brings a session's index rows in line with `messages`: appends only the
@@ -161,7 +220,7 @@ pub fn replaceSession(arena: std.mem.Allocator, session_id: []const u8, messages
         false;
     if (!prefix_ok) hasher = std.hash.Wyhash.init(0);
 
-    var ins = conn.prepare("INSERT INTO session_fts (session_id, role, content) VALUES (?1, ?2, ?3);") catch |err| {
+    var ins = conn.prepare("INSERT INTO session_docs (session_id, role, content) VALUES (?1, ?2, ?3);") catch |err| {
         log.log(.warn, "session search: could not prepare the index insert for session {s} ({s}); its old indexed text stays", .{ session_id, @errorName(err) });
         return;
     };
@@ -169,19 +228,10 @@ pub fn replaceSession(arena: std.mem.Allocator, session_id: []const u8, messages
     const from: usize = if (prefix_ok)
         stored.?.count
     else blk: {
-        var del = conn.prepare("DELETE FROM session_fts WHERE session_id = ?1;") catch |err| {
-            log.log(.warn, "session search: could not prepare the index rebuild for session {s} ({s}); its old indexed text stays", .{ session_id, @errorName(err) });
+        if (!deleteSessionRows(&conn, session_id)) {
+            log.log(.warn, "session search: rebuilding the index for session {s} failed; its old indexed text stays", .{session_id});
             return;
-        };
-        defer del.finalize();
-        del.bindText(1, session_id) catch |err| {
-            log.log(.warn, "session search: could not bind the index rebuild for session {s} ({s}); its old indexed text stays", .{ session_id, @errorName(err) });
-            return;
-        };
-        _ = del.step() catch |err| {
-            log.log(.warn, "session search: rebuilding the index for session {s} failed ({s}); its old indexed text stays", .{ session_id, @errorName(err) });
-            return;
-        };
+        }
         break :blk 0;
     };
     for (messages[from..]) |m| {
@@ -209,6 +259,26 @@ pub fn replaceSession(arena: std.mem.Allocator, session_id: []const u8, messages
             log.log(.warn, "session search: indexing session {s} failed ({s}); the previous index state stays and the next save retries", .{ session_id, @errorName(err) });
             return;
         };
+        // External content: the base-table insert above does not tokenize
+        // itself into the FTS index. The matching row is the one just landed.
+        blk2: {
+            var sync = conn.prepare(
+                "INSERT INTO session_fts (rowid, session_id, role, content) VALUES (?1, ?2, ?3, ?4);",
+            ) catch |err| {
+                log.log(.warn, "session search: indexing session {s} failed ({s}); the previous index state stays and the next save retries", .{ session_id, @errorName(err) });
+                return;
+            };
+            defer sync.finalize();
+            sync.bindInt(1, conn.lastInsertRowid()) catch return;
+            sync.bindText(2, session_id) catch return;
+            sync.bindText(3, m.role.asStr()) catch return;
+            sync.bindText(4, content) catch return;
+            _ = sync.step() catch |err| {
+                log.log(.warn, "session search: indexing session {s} failed ({s}); the previous index state stays and the next save retries", .{ session_id, @errorName(err) });
+                return;
+            };
+            break :blk2;
+        }
     }
     if (prefix_ok) hashUpdate(&hasher, messages[from..]);
     writeIndexState(&conn, key, .{ .count = messages.len, .hash = if (prefix_ok) hasher.final() else hashContents(messages) }) catch |err| {
@@ -256,22 +326,43 @@ pub fn removeSession(arena: std.mem.Allocator, session_id: []const u8) void {
             return;
         };
     }
-    var del = conn.prepare("DELETE FROM session_fts WHERE session_id = ?1;") catch |err| {
-        log.log(.warn, "session search: could not prepare the row delete for session {s} ({s}); its text stays in the index", .{ session_id, @errorName(err) });
+    if (!deleteSessionRows(&conn, session_id)) {
+        log.log(.warn, "session search: deleting session {s} from the index failed; its text stays in the index", .{session_id});
         return;
-    };
-    defer del.finalize();
-    del.bindText(1, session_id) catch |err| {
-        log.log(.warn, "session search: could not bind the row delete for session {s} ({s}); its text stays in the index", .{ session_id, @errorName(err) });
-        return;
-    };
-    _ = del.step() catch |err| {
-        log.log(.warn, "session search: deleting session {s} from the index failed ({s}); its text stays in the index", .{ session_id, @errorName(err) });
-        return;
-    };
+    }
     tx.commit() catch |err| {
         log.log(.warn, "session search: committing the forget of session {s} failed ({s}); its text stays in the index", .{ session_id, @errorName(err) });
     };
+}
+
+/// Deletes one session's index rows from both stores, inside the caller's
+/// transaction: the FTS entries first (via the external-content `'delete'`
+/// command, which needs each row's current values), then the base rows the
+/// `session_id` index finds. A plain `DELETE FROM session_fts` cannot do the
+/// second half, and a base-row delete alone would leave the tokens behind.
+fn deleteSessionRows(conn: *sqlite.Connection, session_id: []const u8) bool {
+    var rows = conn.prepare(
+        "SELECT rowid, session_id, role, content FROM session_docs WHERE session_id = ?1;",
+    ) catch return false;
+    defer rows.finalize();
+    rows.bindText(1, session_id) catch return false;
+    var unindex = conn.prepare(
+        "INSERT INTO session_fts (session_fts, rowid, session_id, role, content) VALUES ('delete', ?1, ?2, ?3, ?4);",
+    ) catch return false;
+    defer unindex.finalize();
+    while ((rows.step() catch return false) == .row) {
+        unindex.reset();
+        unindex.bindInt(1, rows.columnInt(0)) catch return false;
+        unindex.bindText(2, rows.columnText(1) orelse "") catch return false;
+        unindex.bindText(3, rows.columnText(2) orelse "") catch return false;
+        unindex.bindText(4, rows.columnText(3) orelse "") catch return false;
+        _ = unindex.step() catch return false;
+    }
+    var del = conn.prepare("DELETE FROM session_docs WHERE session_id = ?1;") catch return false;
+    defer del.finalize();
+    del.bindText(1, session_id) catch return false;
+    _ = del.step() catch return false;
+    return true;
 }
 
 /// Safety bound on one FTS candidate page. Without it a common substring
@@ -297,7 +388,7 @@ pub fn candidates(arena: std.mem.Allocator, query: []const u8) ?[]const []const 
     defer conn.close();
     var quoted: std.ArrayList(u8) = .empty;
     quotePhrase(&quoted, arena, query) catch return null;
-    var stmt = conn.prepare("SELECT DISTINCT session_id FROM session_fts WHERE session_fts MATCH ?1 LIMIT ?2;") catch return null;
+    var stmt = conn.prepare("SELECT DISTINCT session_docs.session_id FROM session_fts JOIN session_docs ON session_docs.rowid = session_fts.rowid WHERE session_fts MATCH ?1 LIMIT ?2;") catch return null;
     defer stmt.finalize();
     stmt.bindText(1, quoted.items) catch return null;
     stmt.bindInt(2, @intCast(candidate_cap)) catch return null;
@@ -396,12 +487,88 @@ test "removeSession forgets a session's text; other sessions keep theirs" {
     try std.testing.expectEqualStrings("sess-kept", still[0]);
 }
 
-/// Row count for one session in the raw index table, so tests can tell an
+test "a pre-split index database migrates to external content on open" {
+    var env: test_env.Env = .init();
+    defer env.deinit();
+    const arena = env.arena();
+    const saved_index_path = index_path;
+    index_path = try testIndexPath(arena, &env);
+    defer index_path = saved_index_path; // restore before env.deinit frees the path
+
+    // The shipped shape before the split: one FTS table, text in its shadow
+    // tables, `session_id` UNINDEXED so every per-session delete scanned the
+    // whole index.
+    {
+        const pathz = try arena.dupeZ(u8, index_path);
+        var conn: sqlite.Connection = .{};
+        try conn.open(pathz);
+        defer conn.close();
+        try conn.exec(
+            \\CREATE VIRTUAL TABLE session_fts USING fts5(
+            \\  session_id UNINDEXED,
+            \\  role UNINDEXED,
+            \\  content,
+            \\  tokenize = 'trigram'
+            \\);
+            \\CREATE TABLE fts_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            \\INSERT INTO session_fts (session_id, role, content) VALUES ('sess-old', 'user', 'the legacyword turn');
+            \\INSERT INTO fts_meta (key, value) VALUES ('idx:sess-old', '1 42');
+        );
+    }
+
+    // Opening through the shipped path migrates it: the text stays findable,
+    // the base table holds the row behind its index, and `fts_meta` (the
+    // incremental progress records) survives the move.
+    const hits = candidates(arena, "legacyword") orelse return error.FtsUnavailable;
+    try std.testing.expectEqual(@as(usize, 1), hits.len);
+    try std.testing.expectEqualStrings("sess-old", hits[0]);
+    try std.testing.expectEqual(@as(usize, 1), try indexedRowCount(arena, "sess-old"));
+
+    var conn = try open(arena);
+    defer conn.close();
+    var probe = try conn.prepare(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'session_fts_content';",
+    );
+    defer probe.finalize();
+    _ = try probe.step();
+    try std.testing.expectEqual(@as(i64, 0), probe.columnInt(0));
+    const state = readIndexState(&conn, arena, "idx:sess-old").?;
+    try std.testing.expectEqual(@as(usize, 1), state.count);
+}
+
+test "per-session index rows live behind the session_id index" {
+    var env: test_env.Env = .init();
+    defer env.deinit();
+    const arena = env.arena();
+    const saved_index_path = index_path;
+    index_path = try testIndexPath(arena, &env);
+    defer index_path = saved_index_path; // restore before env.deinit frees the path
+
+    const many = [_]types.Message{.{ .role = .user, .content = "indexprobe text" }};
+    replaceSession(arena, "sess-probe", &many);
+    var conn = try open(arena);
+    defer conn.close();
+    var stmt = try conn.prepare("EXPLAIN QUERY PLAN SELECT COUNT(*) FROM session_docs WHERE session_id = ?1;");
+    defer stmt.finalize();
+    try stmt.bindText(1, "sess-probe");
+    var saw_search = false;
+    while ((try stmt.step()) == .row) {
+        if (std.mem.indexOf(u8, stmt.columnText(3) orelse "", "session_docs_by_session") != null) saw_search = true;
+    }
+    try std.testing.expect(saw_search);
+
+    removeSession(arena, "sess-probe");
+    try std.testing.expectEqual(@as(usize, 0), try indexedRowCount(arena, "sess-probe"));
+    const gone = candidates(arena, "indexprobe") orelse return error.FtsUnavailable;
+    try std.testing.expectEqual(@as(usize, 0), gone.len);
+}
+
+/// Row count for one session in the base table, so tests can tell an
 /// append from a duplicate-inserting one.
 fn indexedRowCount(arena: std.mem.Allocator, session_id: []const u8) !usize {
     var conn = try open(arena);
     defer conn.close();
-    var stmt = try conn.prepare("SELECT COUNT(*) FROM session_fts WHERE session_id = ?1;");
+    var stmt = try conn.prepare("SELECT COUNT(*) FROM session_docs WHERE session_id = ?1;");
     defer stmt.finalize();
     try stmt.bindText(1, session_id);
     if ((try stmt.step()) != .row) return error.TestUnexpectedResult;

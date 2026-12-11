@@ -868,6 +868,8 @@ fn ensureMessages(store: *session_events.Store) !void {
             if (std.mem.find(u8, store.conn.last_error, "duplicate column name") == null) return err;
         };
     }
+    // Same order as the owner's open: the guards name the added column.
+    for (session_mod.added_message_guards) |ddl| try store.conn.exec(ddl);
 }
 
 const TranscriptRow = struct {
