@@ -85,3 +85,42 @@ test("the retry is disabled while it runs and enabled again either way", async f
     restore();
   }
 });
+
+test("the create-channel dialog names itself after its heading", async function () {
+  const restore = installDom();
+  try {
+    const html = readFileSync(join(here, "..", "index.html"), "utf8");
+    assert.match(html, /id="chat-create-dialog"[^>]*aria-labelledby="chat-new-room-title"/);
+    assert.match(html, /<h3 id="chat-new-room-title">Create a channel<\/h3>/);
+  } finally {
+    restore();
+  }
+});
+
+test("every chat emoji button carries a spoken name, not just the glyph", async function () {
+  const restore = installDom();
+  try {
+    const appJs = readFileSync(join(here, "..", "app.js"), "utf8");
+    const at = appJs.indexOf("CHAT_EMOJI_PICKER_SET.forEach");
+    const seg = appJs.slice(at, at + 800);
+    assert.match(seg, /setAttribute\(/);
+    assert.match(seg, /aria-label/);
+  } finally {
+    restore();
+  }
+});
+
+test("closing chat search or pins returns focus to its toggle when focus was inside", async function () {
+  const restore = installDom();
+  try {
+    const appJs = readFileSync(join(here, "..", "app.js"), "utf8");
+    const pins = appJs.slice(appJs.indexOf("function closeChatPins"), appJs.indexOf("function closeChatPins") + 900);
+    assert.match(pins, /chatPinToggle/);
+    assert.match(pins, /contains\(document\.activeElement\)/);
+    const search = appJs.slice(appJs.indexOf("closeChatSearch = () =>"), appJs.indexOf("closeChatSearch = () =>") + 1200);
+    assert.match(search, /chatSearchToggle/);
+    assert.match(search, /contains\(document\.activeElement\)/);
+  } finally {
+    restore();
+  }
+});

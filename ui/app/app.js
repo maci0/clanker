@@ -3843,7 +3843,13 @@ if (el.chatRoomFilter) el.chatRoomFilter.addEventListener("input", function () {
   } else if (note) note.hidden = true;
 });
 
-function closeChatPins() { if (el.chatPinsPanel) el.chatPinsPanel.hidden = true; }
+function closeChatPins() {
+  if (!el.chatPinsPanel) return;
+  // Hiding the focused panel strands focus on hidden content; restore it.
+  var hadFocusInside = el.chatPinsPanel.contains(document.activeElement);
+  el.chatPinsPanel.hidden = true;
+  if (hadFocusInside && el.chatPinToggle) el.chatPinToggle.focus();
+}
 function loadChatPins(room) {
   if (!el.chatPinsList) return;
   el.chatPinsList.textContent = "Loading…";
@@ -3909,7 +3915,10 @@ const chatSearch = chatMessageSearch(),
   closeChatSearch = () => {
     if (!el.chatSearchBar) { return; }
 
+    // Restore focus to the toggle if it was inside (see closeChatPins).
+    var hadFocusInside = el.chatSearchBar.contains(document.activeElement);
     el.chatSearchBar.hidden = true;
+    if (hadFocusInside && el.chatSearchToggle) el.chatSearchToggle.focus();
     el.chatSearchResults.textContent = "";
     el.chatSearchInput.value = "";
 
@@ -4018,6 +4027,8 @@ if (el.chatEmojiBtn && el.chatEmojiPicker) {
       b.type = "button";
       b.className = "cursor-pointer rounded-plate-sm border-0 bg-transparent p-1 text-base hover:bg-surface-2";
       b.textContent = emoji;
+      // Glyph alone announces as "button"; name the insert action.
+      b.setAttribute("aria-label", "Insert emoji " + emoji);
       b.addEventListener("click", function () {
         var start = el.chatText.selectionStart || el.chatText.value.length;
         var end = el.chatText.selectionEnd || el.chatText.value.length;

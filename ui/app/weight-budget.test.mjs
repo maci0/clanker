@@ -290,7 +290,9 @@ test("eager JS stays inside its weight budget", function () {
   // a plain note rather than a row wearing the pickable option's classes
   // (~0.1K gz). core/palette.js is already in the eager closure — Ctrl+K is
   // bound at startup — so this costs a chat-only visit the bytes of a sentence.
-  assert.ok(eagerJsGz <= 165, `eager JS is ${eagerJsGz.toFixed(1)}K gz; budget is 165K`);
+  // Raised to 166 for the dialog names, emoji button names, and chat
+  // search/pins focus restore: executable bytes at 165.2K gz.
+  assert.ok(eagerJsGz <= 166, `eager JS is ${eagerJsGz.toFixed(1)}K gz; budget is 166K`);
 });
 
 test("first paint stays inside its weight budget", function () {
@@ -338,8 +340,10 @@ test("single large files stay inside their budgets", function () {
   // 266 for the thread-toggle expanded state and the edit-message field name
   // above (173 raw bytes, no wire growth past the strip), raised on purpose
   // per that instruction rather than by trimming a needed attribute.
+  // 267 for the chat emoji buttons' spoken names and the search/pins focus
+  // restore (executable bytes, ~0.2K gz on the 165 budget below).
   const appJsRaw = fileBytes("app.js").length / KiB;
-  assert.ok(appJsRaw <= 266, `app.js is ${appJsRaw.toFixed(1)}K raw; budget is 266K`);
+  assert.ok(appJsRaw <= 267, `app.js is ${appJsRaw.toFixed(1)}K raw; budget is 267K`);
   const htmlRaw = fileBytes("index.html").length / KiB;
   assert.ok(htmlRaw <= 108, `index.html is ${htmlRaw.toFixed(1)}K raw; budget is 108K`);
 });
