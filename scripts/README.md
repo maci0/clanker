@@ -89,7 +89,8 @@ the checkout; when either is absent the backup skips it instead of aborting.
 **Checkout data.** A `checkout-data/` entry carries the operator-created data
 that lives in the checkout rather than in the storage root and is written at
 runtime: `ui/plugins/`, `cli-plugins/`, `tui-plugins/`, `tools/manifests/`,
-`presets/`, `commands/`, `chains/`, `themes/`, `skills/`, `agency/`, the
+`presets/`, `commands/`, `chains/`, `workflows/`, `hooks/`, `hooks.json`,
+`.cursor/workflows/`, `themes/`, `skills/`, `agency/`, the
 gitignored `.claude/` and `.grok/` rule directories, and `docs/ROADMAP.md`,
 each at its checkout-relative path. Git only holds what a human committed, so
 without this entry a lost checkout brings the store back and leaves every addon

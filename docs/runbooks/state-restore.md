@@ -48,7 +48,8 @@ edit of `backups/`.
   entry holding the operator-created data that lives in the checkout and is
   written at runtime, at its checkout-relative path: `ui/plugins/` (the
   `webui_addon` views), `cli-plugins/`, `tui-plugins/`, `tools/manifests/`,
-  `presets/`, `commands/`, `chains/`, `themes/`, `skills/`, `agency/` (the
+  `presets/`, `commands/`, `chains/`, `workflows/`, `hooks/`, the default
+  `hooks.json`, `.cursor/workflows/`, `themes/`, `skills/`, `agency/` (the
   persona corpus `agency_sync` mirrors, gitignored as fetched data, so it is on
   no other disk), the gitignored
   `.claude/` and `.grok/` rule directories, and `docs/ROADMAP.md`. Git holds
@@ -59,8 +60,14 @@ edit of `backups/`.
   copies with build artifacts) is excluded too: regenerable, and it would
   dominate snapshot size and restore time.
 - Not covered: the rest of the checkout (`docs/` records, source — they live in
-  git, and the `checkout-data/` entry carries only the named trees) and any
-  provider credentials held outside those files. A snapshot
+  git, and the `checkout-data/` entry carries only the named trees, at their
+  default paths) and any provider credentials held outside those files. A
+  non-default `agent.workflows_dir`/`agent.chains_dir`/`hooks.config_path`, a
+  `tools_dir`/`skills_dir`/`system_prompt_file`/`learnings_file` pointing
+  outside the named trees, and an absolute
+  `agent.global_instructions_file` (the default `~/.agents/AGENTS.md` is
+  covered above) are likewise restore inputs the operator names from
+  `config.local.toml`. A snapshot
   taken before a key was added to `.env` cannot carry that key, so where the
   keys are actually kept stays a restore *input* for credentials no file in
   the checkout holds.
@@ -180,7 +187,7 @@ this runbook can manufacture a snapshot that does not exist.
    install -m 600 "$SNAP/home-config/clanker/backup.env" \
      "$HOME/.config/clanker/backup.env" 2>/dev/null || true
    # the operator-created checkout data (addons, plugin manifests, presets,
-   # slash commands, themes, skills, agency/, .claude/.grok, docs/ROADMAP.md), back
+   # slash commands, workflows, hooks, themes, skills, agency/, .claude/.grok, docs/ROADMAP.md), back
    # into the checkout. No --delete: a snapshot of tracked files is older
    # than the checkout by construction, and deleting what it no longer
    # carries would revert committed work. Copy the subtrees you need

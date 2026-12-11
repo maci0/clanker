@@ -444,6 +444,35 @@ class BackupStateTest(unittest.TestCase):
         self.assertEqual((data / ".claude" / "settings.json").read_text(), "{}\n")
         self.assertEqual((data / "docs" / "ROADMAP.md").read_text(), "- item\n")
 
+    def test_workflows_hooks_and_cursor_fallback_are_in_the_snapshot(self) -> None:
+        # `workflows/` (`agent.workflows_dir`), `hooks/` + the default
+        # `hooks.json` (`hooks.config_path`), and the `.cursor/workflows/`
+        # fallback the `workflows` guest reads are operator-written checkout
+        # data read on every run, like the trees above. They were absent from
+        # the checkout-data list, so a lost checkout brought the store back
+        # and left every workflow and hook behind -- the same gap this entry
+        # exists to close, one directory set over.
+        (self.repo / "workflows").mkdir()
+        (self.repo / "workflows" / "plan.md").write_text("# plan\n")
+        (self.repo / "hooks").mkdir()
+        (self.repo / "hooks" / "ponytail.json").write_text("{}\n")
+        (self.repo / "hooks.json").write_text('{"hooks":{}}\n')
+        (self.repo / ".cursor" / "workflows").mkdir(parents=True)
+        (self.repo / ".cursor" / "workflows" / "review.md").write_text("# review\n")
+
+        connection = self.open_db(self.session_db("s1"))
+        connection.close()
+        result = self.run_backup()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        data = self.latest() / "checkout-data"
+        self.assertEqual((data / "workflows" / "plan.md").read_text(), "# plan\n")
+        self.assertEqual((data / "hooks" / "ponytail.json").read_text(), "{}\n")
+        self.assertEqual((data / "hooks.json").read_text(), '{"hooks":{}}\n')
+        self.assertEqual(
+            (data / ".cursor" / "workflows" / "review.md").read_text(), "# review\n"
+        )
+
     def test_absent_checkout_data_adds_no_entry(self) -> None:
         # A checkout with none of those trees must not carry a hollow
         # `checkout-data/` that every later check reads as coverage.

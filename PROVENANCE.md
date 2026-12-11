@@ -2,6 +2,20 @@
 
 Append dated changes with their request, evidence, and verification.
 
+## 2026-12-11: back up workflows, hooks and cursor fallback
+
+- `scripts/backup-state.sh`: `checkout-data` omitted `workflows/`
+  (`agent.workflows_dir`, default `workflows`), `hooks/` + default
+  `hooks.json` (`hooks.config_path`), and `.cursor/workflows/` (the
+  `workflows` guest's fallback, `tools/zig/workflows.zig`); added all four.
+  Non-default/absolute config paths stay documented restore inputs.
+  `scripts/README.md` and `docs/runbooks/state-restore.md` list them.
+- Test: `test_workflows_hooks_and_cursor_fallback_are_in_the_snapshot`
+  drives the shipped backup script and asserts all four trees in the
+  snapshot. Verified: `py_compile`/`bash -n` clean; the drill itself needs
+  `rsync` (absent on this host, pre-existing 40 failures in
+  `test_backup_state`/`test_verify_backup` for that reason alone).
+
 ## 2026-12-11: error-handling hardening (silent discards, gate timeouts)
 
 - `src/toolhost/usage.zig`: pre-existing compile break (`keyIterator` removed

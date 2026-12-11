@@ -337,9 +337,16 @@ copy_home_config
 # Operator data that lives in the checkout and is written at runtime, by the
 # agent's own tools and by config loaders: the web UI addons `webui_addon`
 # creates under `ui/plugins/`, CLI/TUI plugin manifests, presets, slash
-# commands, chains, themes, skills, tool manifests, the per-project `.claude`
-# and `.grok` rule directories, the `agency/` persona corpus `agency_sync`
-# mirrors, and the ROADMAP `autolearn` rewrites. None of them is under
+# commands, chains, themes, skills, tool manifests, workflows and hooks
+# (`workflows/`, `hooks/` and the default `hooks.json` the loader reads, plus
+# the `.cursor/workflows/` fallback `workflows` reads), the per-project
+# `.claude` and `.grok` rule directories, the `agency/` persona corpus
+# `agency_sync` mirrors, and the ROADMAP `autolearn` rewrites. A non-default
+# `agent.workflows_dir`/`agent.chains_dir`/`hooks.config_path` or an absolute
+# `agent.global_instructions_file` cannot be listed here (the list is a fixed
+# set of checkout-relative paths, and an absolute path has no checkout-relative
+# spelling to restore to); those stay a restore input the operator names, like
+# credentials outside `config.local.*`/`.env`. None of them is under
 # `state/`, and git only holds the half a human committed, so a lost checkout
 # (the disaster the restore runbook opens with) brings the store back and
 # leaves every addon, preset and rule file the operator built behind it. A lost
@@ -366,13 +373,16 @@ checkout_data_dirs=(
     presets
     commands
     chains
+    workflows
+    hooks
+    .cursor/workflows
     themes
     skills
     agency
     .claude
     .grok
 )
-checkout_data_files=(docs/ROADMAP.md)
+checkout_data_files=(docs/ROADMAP.md hooks.json)
 copy_checkout_data() {
     local rel copied_any=0
     mkdir -p -- "$staging/checkout-data"
