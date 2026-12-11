@@ -140,6 +140,11 @@ already scans plugin sheets for the themes contract.
    what a screen reader reads (a throttle or a summary is not a "fix" that
    silently drops content).
 
+If available, use: the existing `ui/app/contrast.test.ts` and
+`ui/app/motion.test.mjs` suites (run them, do not re-derive their token
+checks by eye) and `axe-core` only where a suite already depends on it.
+Where none exists, the non-negotiable above already covers the fallback.
+
 ## Search recipes (run early)
 
 ```bash

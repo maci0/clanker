@@ -257,6 +257,10 @@ moved by the time you read this.
 
 ---
 
+If available, use: `repo_search` for native `ck_http`/`std.process.run`
+hits beside `ck_exec`-gated tools, and `ls tools/manifests/*.tool.json`
+to avoid proposing a duplicate. Never install a guest to prove placement.
+
 ## Search recipes (run early)
 
 ```bash

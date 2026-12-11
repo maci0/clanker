@@ -282,6 +282,12 @@ file under `tools/manifests/`, `src/sandbox/`, and any `tools/zig/*.zig` /
       string and the exact sink; "should be sanitized" with neither is not a
       finding.
 
+If available, use: `repo_search` mapped to every `pub fn ck…` in
+`src/sandbox/host.zig` against its `addFunc` registration in
+`src/sandbox/runtime.zig` (the `sandbox-abi` gate's own check), and
+`clanker gate`'s sandbox-abi verdict over eyeballing the diff. Never
+install a scanner to prove a finding.
+
 ## Search recipes (run early)
 
 ```bash

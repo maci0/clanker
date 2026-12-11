@@ -333,7 +333,9 @@ update both tables together:**
 | `src/cli.zig` (HTTP server read loops, `getrlimit(.NOFILE)`) | `std.posix.read`/`setsockopt(SO.RCVTIMEO)`/raw `fd_t`/`getrlimit` | Hand-rolled minimal HTTP server predates/sits below the `std.Io.net` request/response layer clanker uses elsewhere; no `std.Io` equivalent for rlimits |
 | `src/serve/mesh_net.zig` | `std.posix.read`, `setsockopt(SO.RCVTIMEO)`, raw `fd_t` | Mesh wire pump; same raw-socket shape as the HTTP server |
 | `src/serve/live.zig` | `std.posix.poll` (`POLLRDHUP`) | Idle SSE tick polls hangup; `std.posix.POLL` has no `RDHUP` on libc (maps to `EPOLL`) and `POLLHUP` is not a substitute (it needs both halves shut) |
-| `src/agent/subprocess.zig`, `src/sandbox/jobs.zig` | `std.posix.pid_t`, `std.posix.kill` | Session-keyed process table and job kill; no `std.Io` equivalent for pids/signals |
+| `src/agent/subprocess.zig`, `src/sandbox/jobs.zig`, `src/sandbox/kernel.zig`, `src/debug/dap.zig` | `std.posix.pid_t`, `std.posix.kill` | Session-keyed process table, job kill, kernel child, DAP adapter; no `std.Io` equivalent for pids/signals |
+| `src/agent/subprocess.zig` | `std.posix.poll` | Child-stdout readiness wait with a timeout; bounded poll before read |
+| `src/proxy_main.zig` | `std.posix.read`, `setsockopt(SO.RCVTIMEO)`, raw `fd_t` | Standalone proxy binary's raw socket pump; same shape as `src/cli.zig`'s server |
 | `src/util/run_lock.zig` | `std.posix.kill(pid, 0)` | Stale-owner probe for a pid-file lock; no `std.Io` equivalent |
 | `src/util/raw_http.zig` | raw `fd_t` writer (`writeAllFd`) | The HTTP server's raw-fd write path, moved out of `cli.zig` |
 | `src/sandbox/host.zig` (`ck_http`-adjacent socket read) | `std.posix.read` | Same shape as above: raw socket byte pump for the sandboxed HTTP path |
@@ -464,6 +466,11 @@ Return the following in the captured response:
 - Suggest `ast-grep` rules for recurring anti-patterns
 
 ---
+
+If available, use: `ast-grep`/`sg` for structural patterns the `rg` recipes
+below cannot express, `repo_search` (one pattern per call) where no shell
+exists, and `zig build test` on a touched module. Never install a linter to
+prove a finding.
 
 ## Search recipes (run early)
 

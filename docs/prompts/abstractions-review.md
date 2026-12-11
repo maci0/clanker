@@ -390,6 +390,11 @@ Any abstraction called from `on_token`, the agent-loop body, or per-tool-call:
 Could this be `std.Io` / `std.mem` / an existing util? If yes and the
 wrapper adds nothing, delete the wrapper.
 
+If available, use: `repo_search` for caller counts (zero hits outside the
+definition is the orphan signal; three differing consumers is the earned-
+abstraction signal) and `zig build test` on a touched helper. Never install
+an architecture checker to prove a boundary.
+
 ## Response contents
 
 Return these sections in the captured response:

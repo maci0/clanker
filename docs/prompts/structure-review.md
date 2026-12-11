@@ -158,6 +158,11 @@ pairing), `docs/` (numbering, stale cross-references), and the repository root
       `docs/prds/<oldname>.md`-style links, no doc describing a file that moved
       or was deleted.
 
+If available, use: `repo_search` plus `visit` over the tree to count
+`@import` reach per `.zig` and confirm orphan claims mechanically (zero
+hits outside the file itself, no `main.zig` registry line). Never install a
+linter to prove placement.
+
 ## Search recipes (run early)
 
 ```bash

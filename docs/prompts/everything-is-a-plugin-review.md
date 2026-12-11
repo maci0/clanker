@@ -173,6 +173,11 @@ Conclude with the top 3 candidates and whether any check was unverified.
 | **P2** | Shape drift that costs the next editor | A plugin view using capabilities its `plugin.json` does not declare honestly |
 | **P3** | Nit | Manifest wording |
 
+If available, use: `repo_search` for `toolJson(`/`toolText(` bridges in
+`src/cli.zig` and `switch (provider.kind)` outside `src/llm/providers/`,
+plus `clanker plugins validate` where it exists. Never install a plugin
+to prove a shape.
+
 ## Search recipes (run early)
 
 ```bash

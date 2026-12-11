@@ -233,6 +233,10 @@ every file under `src/improve/` plus `src/gate/checks.zig`.
       proposal that both weakens gating *and* edits config in the same
       patch is caught by anything, since neither check alone forbids it).
 
+If available, use: `repo_search` mapped to `allowed_prefixes`,
+`isAppendOnly`, and every `*Gate(` call site, then `zig build test` on the
+gate module. Never install a patch tool to prove a bypass.
+
 ## Search recipes (run early)
 
 ```bash

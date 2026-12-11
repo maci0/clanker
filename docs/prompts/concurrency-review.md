@@ -183,6 +183,12 @@ under `src/`, and every fire-and-forget path that owns a child process.
       unbounded `poll` or `read` in a path a test drives is a hang by
       construction.
 
+If available, use: `repo_search` (one pattern per call) mapped to every
+spawn/threadlocal/mutex hit below, and `zig build test` for the touched
+module. There is no race-detector run in this repo's test step; name the
+concrete interleaving from code instead of claiming a tool proved it, and
+never install one.
+
 ## Search recipes (run early)
 
 ```bash

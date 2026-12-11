@@ -250,10 +250,11 @@ rather than re-litigating the 0.16 facts here.
   `[*:0]const u8` argv for `std.os.linux.execve`): justified, each cast has
   an obvious sizes-match reason (C string / argv shape), but confirm new
   `@ptrCast` sites keep that same "obviously safe" bar.
-- `@intFromFloat`: the `src/config.zig` (`jsonInt`) and `src/agent/loop.zig`
-  (float tool-arg formatting) call sites have migrated to `@trunc`/`@floor`;
-  the only remaining hits are comment text in `src/sandbox/host.zig`'s
-  gate-denial fixture. Any *new* call site is exactly the deprecated-but-
+- `@intFromFloat`: `rg '@intFromFloat' src tools/zig` and classify every hit
+  rather than trusting this census (it rots). At last check the only live
+  call was `tools/zig/autoresearch_logic.zig`'s range-guarded ledger parse;
+  the rest were comment text in `src/sandbox/host.zig`'s gate-denial fixture
+  and `src/acp/client.zig`. Any *new* call site is exactly the deprecated-but-
   present case `zig-0.16-changelog-review.md` hunts for; do not re-litigate
   here, just cite it and move on.
 
@@ -314,6 +315,10 @@ control flow, no hidden allocations, no hidden copies). In clanker practice:
       streaming/loop paths.
 - [ ] One obvious way: no second tool-dispatch path, no second markdown
       renderer, no second session store.
+
+If available, use: `repo_search` plus `rg` recipes below for filenames,
+`pub fn` counts, and builtin hits; `zig build test` verifies a touched
+module. Never install a style checker to prove a finding.
 
 ## Search recipes (run early)
 

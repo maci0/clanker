@@ -211,6 +211,11 @@ every `tools/manifests/*.tool.json` alongside its `tools/zig/*.zig` or
       *some* HTTP route or slash command — an op nothing calls is dead code
       wearing a schema.
 
+If available, use: `repo_search` pairing every `tools/manifests/*.tool.json`
+against its guest source and `ck_*` imports, plus
+`clanker plugins validate` where it exists. Never install a schema tool to
+prove a mismatch.
+
 ## Search recipes (run early)
 
 ```bash

@@ -240,6 +240,11 @@ Review the paths named by the runner or user. If none are named, review
       models.dev entries can share one vendor's env var name); confirm nothing
       upgraded it to a primary match by mistake.
 
+If available, use: `repo_search` mapped to `src/config.zig` load/merge and
+every `switch (provider.kind)` / `p.kind` hit outside
+`src/llm/providers/` (the `provider-kind` gate's own check); never install
+a config linter to prove a finding.
+
 ## Search recipes (run early)
 
 ```bash

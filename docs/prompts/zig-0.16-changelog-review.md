@@ -178,7 +178,9 @@ blindly: it rots). Kept in lockstep with section 7 of
 | `src/cli.zig` (HTTP server accept/read loops, `getrlimit(.NOFILE)`) | `std.posix.read`, `setsockopt(SO.RCVTIMEO)`, raw `fd_t`, `getrlimit` | Minimal hand-rolled HTTP server; below the request/response abstraction the rest of the codebase uses; no `std.Io` equivalent for rlimits |
 | `src/serve/mesh_net.zig` | `std.posix.read`, `setsockopt(SO.RCVTIMEO)`, raw `fd_t` | Mesh wire pump; same raw-socket shape as the HTTP server |
 | `src/serve/live.zig` | `std.posix.poll` (`POLLRDHUP`) | Idle SSE tick polls hangup; `std.posix.POLL` has no `RDHUP` on libc (maps to `EPOLL`) and `POLLHUP` is not a substitute (it needs both halves shut) |
-| `src/agent/subprocess.zig`, `src/sandbox/jobs.zig` | `std.posix.pid_t`, `std.posix.kill` | Session-keyed process table and job kill; no `std.Io` equivalent for pids/signals |
+| `src/agent/subprocess.zig`, `src/sandbox/jobs.zig`, `src/sandbox/kernel.zig`, `src/debug/dap.zig` | `std.posix.pid_t`, `std.posix.kill` | Session-keyed process table, job kill, kernel child, DAP adapter; no `std.Io` equivalent for pids/signals |
+| `src/agent/subprocess.zig` | `std.posix.poll` | Child-stdout readiness wait with a timeout; bounded poll before read |
+| `src/proxy_main.zig` | `std.posix.read`, `setsockopt(SO.RCVTIMEO)`, raw `fd_t` | Standalone proxy binary's raw socket pump; same shape as `src/cli.zig`'s server |
 | `src/util/run_lock.zig` | `std.posix.kill(pid, 0)` | Stale-owner probe for a pid-file lock; no `std.Io` equivalent |
 | `src/util/raw_http.zig` | raw `fd_t` writer (`writeAllFd`) | The HTTP server's raw-fd write path, moved out of `cli.zig` |
 | `src/sandbox/host.zig` (`ck_http`-adjacent socket read) | `std.posix.read` | Same raw-socket-pump shape as the HTTP server |
@@ -224,9 +226,10 @@ blindly: it rots). Kept in lockstep with section 7 of
   new/touched code should prefer `find*`. Derive the current call sites from
   the search below rather than from a file list written into this prompt:
   that list is already stale, and a stale list sends the agent to files that
-  were migrated years ago while missing the ones that were not. The tree has
-  roughly 40 non-test sites across `src/serve/webui_strip.zig`,
-  `src/util/utf8.zig`, `src/gate/checks.zig` and others; all still work, so
+  were migrated years ago while missing the ones that were not. Derive the
+  count from the search below (it was 53 non-test sites at last check, led by
+  `src/serve/webui_strip.zig`, `src/util/utf8.zig`, `src/gate/checks.zig`);
+  all still work, so
   this is a **P2/P3 rename opportunity, not urgent**, unless the user asks
   for a full sweep.
 - New `cut`/`cutPrefix`/`cutSuffix`/`cutScalar`/`cutLast`/`cutLastScalar` are
@@ -273,6 +276,10 @@ managed `ArrayList(...).init(`, no `GenericReader`/`AnyReader`/
 That list records a scan, not a standing truth: the codebase self-modifies
 (`clanker improve-self`), so a spot-check is cheap and the one-line recipe
 above is the authority. Re-run it rather than trusting this paragraph.
+
+If available, use: the `rg` recipes below (state which ran; a recipe that
+could not run is "unavailable", never "clean") and `zig build test` on a
+touched module. Never install a 0.16 migration checker to prove drift.
 
 ## Search recipes (run early)
 

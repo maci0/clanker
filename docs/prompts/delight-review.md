@@ -249,6 +249,10 @@ takes no severity.
       driven through `clanker run`, the TUI, and the web UI is the canonical
       three-way probe.
 
+If available, use: an already-installed browser driver (`playwright` if
+present; never install) or `tmux` for the TUI, driving the real binary.
+Where neither exists, say the moment was read from code, not observed.
+
 ## Search recipes (run early, to ground findings in real code, not vibes)
 
 ```bash
