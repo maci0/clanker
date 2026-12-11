@@ -20,6 +20,7 @@
 
 const std = @import("std");
 const logic = @import("workflows_logic");
+const utf8 = @import("../util/utf8.zig");
 
 /// The workflow record, shared with the `workflows` WASM tool.
 pub const Workflow = logic.Workflow;
@@ -89,7 +90,7 @@ pub fn loadAllMerged(arena: std.mem.Allocator, io: std.Io, workflows_dir: []cons
     try out.appendSlice(arena, primary);
     for (extra) |wf| {
         var dupe = false;
-        for (primary) |p| if (std.mem.eql(u8, p.name, wf.name)) {
+        for (primary) |p| if (utf8.canonicalEqual(p.name, wf.name)) {
             dupe = true;
             break;
         };
@@ -103,10 +104,12 @@ pub fn loadAllMerged(arena: std.mem.Allocator, io: std.Io, workflows_dir: []cons
     return out.toOwnedSlice(arena);
 }
 
-/// Find a workflow by exact name (case-sensitive).
+/// Find a workflow by name (case-sensitive, canonical-equivalence aware:
+/// a workflow filed under an NFD name is found by its NFC spelling and
+/// the reverse, matching how a filesystem may spell it).
 pub fn findByName(workflows: []const Workflow, name: []const u8) ?Workflow {
     for (workflows) |w| {
-        if (std.mem.eql(u8, w.name, name)) return w;
+        if (utf8.canonicalEqual(w.name, name)) return w;
     }
     return null;
 }

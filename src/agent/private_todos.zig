@@ -95,7 +95,7 @@ pub fn applyTodoOp(
 
     if (std.mem.eql(u8, op, "todo_add")) {
         const t = title orelse "";
-        if (t.len == 0 or t.len > max_title_len) return fail(arena, "todo_add needs a \\\"title\\\" (max 512 chars)");
+        if (t.len == 0 or (std.unicode.utf8CountCodepoints(t) catch t.len) > max_title_len) return fail(arena, "todo_add needs a \\\"title\\\" (max 512 chars)");
         if (list.items.items.len >= max_items) return fail(arena, "private todo list is full; close items instead of adding more");
         const id = list.next_id;
         list.next_id += 1;

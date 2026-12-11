@@ -9583,7 +9583,7 @@ fn handleChatMessage(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Conf
     const parsed = jsonBody(ChatMessageBody, arena, body, stream) orelse return;
     const room = requiredField("room", parsed.room, stream) orelse return;
     const text = parsed.text orelse "";
-    if (text.len > chatrooms.max_text_len) {
+    if ((std.unicode.utf8CountCodepoints(text) catch text.len) > chatrooms.max_text_len) {
         respond(stream, 400, "Bad Request", "{\"ok\":false,\"error\":\"text too long\"}");
         return;
     }
@@ -9626,7 +9626,7 @@ test "fuzz: chat message body never crashes the parse/validate path" {
             const parsed = std.json.parseFromSliceLeaky(ChatMessageBody, arena, body, .{ .ignore_unknown_fields = true }) catch return;
             const room = parsed.room orelse return;
             const text = parsed.text orelse "";
-            if (text.len > chatrooms.max_text_len) return;
+            if ((std.unicode.utf8CountCodepoints(text) catch text.len) > chatrooms.max_text_len) return;
             _ = chatrooms.Message{
                 .room = room,
                 .from = parsed.from orelse "unknown",
@@ -9840,7 +9840,7 @@ fn handleChatSend(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config,
         respond(stream, 400, "Bad Request", "{\"ok\":false,\"error\":\"empty message\"}");
         return;
     }
-    if (text.len > chatrooms.max_text_len) {
+    if ((std.unicode.utf8CountCodepoints(text) catch text.len) > chatrooms.max_text_len) {
         respond(stream, 400, "Bad Request", "{\"ok\":false,\"error\":\"text too long\"}");
         return;
     }
@@ -9916,7 +9916,7 @@ fn handleChatReact(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config
     const emoji = requiredField("emoji", parsed.emoji, stream) orelse return;
     // Same cap as the guest `chat react` op (chatrooms.max_emoji_len), so a
     // reaction can never carry a whole payload or an empty label.
-    if (emoji.len == 0 or emoji.len > chatrooms.max_emoji_len) {
+    if (emoji.len == 0 or (std.unicode.utf8CountCodepoints(emoji) catch emoji.len) > chatrooms.max_emoji_len) {
         respond(stream, 400, "Bad Request", "{\"ok\":false,\"error\":\"emoji must be 1-64 characters\"}");
         return;
     }
@@ -9951,7 +9951,7 @@ fn handleChatEdit(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config,
         respond(stream, 400, "Bad Request", "{\"ok\":false,\"error\":\"empty message\"}");
         return;
     }
-    if (text.len > chatrooms.max_text_len) {
+    if ((std.unicode.utf8CountCodepoints(text) catch text.len) > chatrooms.max_text_len) {
         respond(stream, 400, "Bad Request", "{\"ok\":false,\"error\":\"text too long\"}");
         return;
     }
@@ -10027,7 +10027,7 @@ fn handleChatTopic(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config
     const topic = requiredField("topic", parsed.topic, stream) orelse return;
     // Same cap as the guest `chat set_topic` op (chatrooms.max_topic_len):
     // without it a topic could overflow the fixed room_meta.json frame.
-    if (topic.len > chatrooms.max_topic_len) {
+    if ((std.unicode.utf8CountCodepoints(topic) catch topic.len) > chatrooms.max_topic_len) {
         respond(stream, 400, "Bad Request", "{\"ok\":false,\"error\":\"topic too long\"}");
         return;
     }

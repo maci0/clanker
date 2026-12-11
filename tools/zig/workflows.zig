@@ -8,6 +8,7 @@
 const std = @import("std");
 const lib = @import("lib.zig");
 const logic = @import("workflows_logic.zig");
+const utf8 = @import("utf8");
 
 export fn run(ptr: u32, len: u32) callconv(.c) u64 {
     return lib.run(ptr, len, tool_main);
@@ -60,7 +61,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
             const wf = logic.parseWorkflow(lib.alloc, stem, fname, raw) catch continue;
             if (std.mem.trim(u8, wf.body, " \t\r\n").len == 0) continue;
             var is_dup = false;
-            for (catalog.items) |existing| if (std.mem.eql(u8, existing.name, wf.name)) {
+            for (catalog.items) |existing| if (utf8.canonicalEqual(existing.name, wf.name)) {
                 is_dup = true;
                 break;
             };
@@ -82,7 +83,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
     if (want.len == 0) return lib.fail(out, "workflow name must not be empty");
     var found: ?logic.Workflow = null;
     for (catalog.items) |wf| {
-        if (std.mem.eql(u8, wf.name, want)) {
+        if (utf8.canonicalEqual(wf.name, want)) {
             found = wf;
             break;
         }

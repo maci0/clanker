@@ -2625,7 +2625,7 @@ pub fn ckChat(caller: *zwasm.Caller, ptr: u32, len: u32) u32 {
         else
             return Err.invalid;
         const text = parsed.text orelse return Err.invalid;
-        if (room.len == 0 or text.len == 0 or text.len > chatrooms_mod.max_text_len) return Err.invalid;
+        if (room.len == 0 or text.len == 0 or (std.unicode.utf8CountCodepoints(text) catch text.len) > chatrooms_mod.max_text_len) return Err.invalid;
         // An id outside the alphabet is refused by sendMessageOpts, which
         // reaches here as Err.invalid, and the chat guest answers that with
         // one blanket "chat_fanout needs a room and a text" (chatFanout in
@@ -2781,7 +2781,7 @@ pub fn ckChat(caller: *zwasm.Caller, ptr: u32, len: u32) u32 {
     } else if (std.mem.eql(u8, op, "react")) {
         const msg_id = parsed.msg_id orelse return Err.invalid;
         const emoji = parsed.emoji orelse return Err.invalid;
-        if (emoji.len == 0 or emoji.len > chatrooms_mod.max_emoji_len) return Err.invalid;
+        if (emoji.len == 0 or (std.unicode.utf8CountCodepoints(emoji) catch emoji.len) > chatrooms_mod.max_emoji_len) return Err.invalid;
         const was_added = chatrooms_mod.toggleReaction(
             base,
             h.sandbox.io,
@@ -2809,7 +2809,7 @@ pub fn ckChat(caller: *zwasm.Caller, ptr: u32, len: u32) u32 {
     } else if (std.mem.eql(u8, op, "edit")) {
         const msg_id = parsed.msg_id orelse return Err.invalid;
         const new_text = parsed.text orelse return Err.invalid;
-        if (new_text.len == 0 or new_text.len > chatrooms_mod.max_text_len) return Err.invalid;
+        if (new_text.len == 0 or (std.unicode.utf8CountCodepoints(new_text) catch new_text.len) > chatrooms_mod.max_text_len) return Err.invalid;
         const msg = chatrooms_mod.editMessage(
             base,
             h.sandbox.io,
@@ -2864,7 +2864,7 @@ pub fn ckChat(caller: *zwasm.Caller, ptr: u32, len: u32) u32 {
     } else if (std.mem.eql(u8, op, "set_topic")) {
         const room = parsed.room orelse return Err.invalid;
         const new_topic = parsed.topic orelse return Err.invalid;
-        if (new_topic.len > chatrooms_mod.max_topic_len) return Err.invalid;
+        if ((std.unicode.utf8CountCodepoints(new_topic) catch new_topic.len) > chatrooms_mod.max_topic_len) return Err.invalid;
         chatrooms_mod.setTopic(base, h.sandbox.io, h.sandbox.gpa, arena, state_dir, room, new_topic) catch |err| {
             log.log(.warn, "[chat] set_topic failed: {s}", .{@errorName(err)});
             return Err.invalid;

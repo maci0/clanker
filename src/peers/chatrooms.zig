@@ -50,10 +50,15 @@ fn acquireChatroomLock(io: std.Io, base: std.Io.Dir, lock_path: []const u8) ?std
 pub const log_path = "chatrooms.jsonl";
 pub const sub_path = "chatrooms-sub.json";
 pub const cursor_path = "chatrooms-cursor.json";
+/// Message text cap, in codepoints: the guest `chat` tool promises "at most
+/// 4096 chars", so a CJK or emoji message is measured the way its author
+/// counts characters, not bytes. Byte-derived sizes (log caps) multiply by
+/// the UTF-8 maximum below.
 pub const max_text_len = 4096;
 /// Room topic length cap. Enforced by the guest `chat` tool host function
 /// (src/sandbox/host.zig) and by POST /api/chat/topic, so both entry points
 /// reject the same input.
+/// Topic cap, in codepoints (see `max_text_len`).
 pub const max_topic_len = 1024;
 /// Pins retained per room, newest kept. `togglePin` appends and the log
 /// trims to `max_history` under it, so without a bound the pin list is the
@@ -74,10 +79,10 @@ fn metaReadCap() usize {
     // 128 bytes per pinned id: a locally minted one is ~40 (`m<ts>-<seq>`)
     // and a peer's is operator-controlled input, the same trust level as
     // `max_envelope_bytes` above.
-    const per_room = max_topic_len * 2 + max_pins_per_room * 128 + 256;
+    const per_room = max_topic_len * 4 + max_pins_per_room * 128 + 256;
     return max_meta_rooms * per_room;
 }
-/// Reaction emoji length cap (bytes). Enforced by the guest `chat` tool host
+/// Reaction emoji length cap (codepoints). Enforced by the guest `chat` tool host
 /// function (src/sandbox/host.zig) and by POST /api/chat/react, so both entry
 /// points reject the same input.
 pub const max_emoji_len = 64;
@@ -108,7 +113,10 @@ const max_envelope_bytes: usize = 2048;
 /// the redelivery dedup walked the tail of the truncated prefix (the middle
 /// of the file) instead of the newest lines, so a retried message duplicated.
 fn logReadCap(max_history: u32) usize {
-    return @as(usize, max_history) * (max_text_len * 2 + max_envelope_bytes);
+    // `max_text_len` counts codepoints; a 4-byte codepoint is the widest, and
+    // JSON escaping at most doubles a 1-byte control character, so four
+    // bytes per character covers both worst cases.
+    return @as(usize, max_history) * (max_text_len * 4 + max_envelope_bytes);
 }
 
 /// The whole log under the cap the writer trims to. Every reader of
@@ -462,8 +470,7 @@ fn appendInner(base: std.Io.Dir, io: std.Io, gpa: std.mem.Allocator, arena: std.
 
     var line_buf: [64 * 1024]u8 = undefined;
     var w: std.Io.Writer = .fixed(&line_buf);
-    var s = std.json.Stringify{ .writer = &w, .options = .{ .emit_null_optional_fields = false } };
-    try s.write(msg);
+    try writeMessageJson(arena, &w, msg);
     const line = line_buf[0..w.end];
 
     const max = cfg.chatrooms.max_history;
@@ -614,14 +621,58 @@ pub fn receive(base: std.Io.Dir, io: std.Io, gpa: std.mem.Allocator, arena: std.
 // These ops modify an existing message in-place by rewriting the single
 // shared JSONL log (all rooms share one file).
 
-/// Serialise a Message into the JSONL buffer.
+/// Serialise a Message into the JSONL buffer, field by field through
+/// `utf8.writeJsonString`: `Stringify.write(struct)` on a slice field that
+/// is not valid UTF-8 emits a JSON array of codepoints instead of a string,
+/// which corrupts the log line (a peer can hand us such bytes in `text`).
 fn serialiseMessage(m: Message, out: *std.ArrayList(u8), gpa: std.mem.Allocator) !void {
     var w: std.Io.Writer.Allocating = .init(gpa);
     defer w.deinit();
-    var s = std.json.Stringify{ .writer = &w.writer, .options = .{ .emit_null_optional_fields = false } };
-    try s.write(m);
+    try writeMessageJson(gpa, &w.writer, m);
     try out.appendSlice(gpa, w.written());
     try out.append(gpa, '\n');
+}
+
+/// Write `m` as one JSON object with every string field valid UTF-8.
+fn writeMessageJson(gpa: std.mem.Allocator, writer: *std.Io.Writer, m: Message) !void {
+    var s = std.json.Stringify{ .writer = writer, .options = .{ .emit_null_optional_fields = false } };
+    try s.beginObject();
+    try s.objectField("room");
+    try utf8.writeJsonString(gpa, &s, m.room);
+    try s.objectField("from");
+    try utf8.writeJsonString(gpa, &s, m.from);
+    try s.objectField("text");
+    try utf8.writeJsonString(gpa, &s, m.text);
+    try s.objectField("ts");
+    try s.print("{d}", .{m.ts});
+    try s.objectField("id");
+    try utf8.writeJsonString(gpa, &s, m.id);
+    if (m.thread_ts) |tts| {
+        try s.objectField("thread_ts");
+        try utf8.writeJsonString(gpa, &s, tts);
+    }
+    if (m.reactions) |reactions| {
+        try s.objectField("reactions");
+        try s.beginArray();
+        for (reactions) |r| {
+            try s.beginObject();
+            try s.objectField("emoji");
+            try utf8.writeJsonString(gpa, &s, r.emoji);
+            try s.objectField("from");
+            try utf8.writeJsonString(gpa, &s, r.from);
+            try s.endObject();
+        }
+        try s.endArray();
+    }
+    if (m.edited) |edited| {
+        try s.objectField("edited");
+        try s.print("{d}", .{edited});
+    }
+    if (m.deleted) |deleted| {
+        try s.objectField("deleted");
+        try s.write(deleted);
+    }
+    try s.endObject();
 }
 
 /// Rewrite the entire log after mutations have been applied in-place.
@@ -1094,18 +1145,18 @@ fn encodeFanOut(enc: *std.Io.Writer.Allocating, msg: Message, skip: []const []co
     try s.objectField("action");
     try s.write("chat_fanout");
     try s.objectField("room");
-    try s.write(msg.room);
+    try utf8.writeJsonString(enc.allocator, &s, msg.room);
     try s.objectField("from");
-    try s.write(msg.from);
+    try utf8.writeJsonString(enc.allocator, &s, msg.from);
     try s.objectField("text");
-    try s.write(msg.text);
+    try utf8.writeJsonString(enc.allocator, &s, msg.text);
     try s.objectField("ts");
     try s.print("{d}", .{msg.ts});
     try s.objectField("id");
-    try s.write(msg.id);
+    try utf8.writeJsonString(enc.allocator, &s, msg.id);
     if (msg.thread_ts) |tts| {
         try s.objectField("thread_ts");
-        try s.write(tts);
+        try utf8.writeJsonString(enc.allocator, &s, tts);
     }
     try s.objectField("skip");
     try s.write(skip);
@@ -2247,6 +2298,28 @@ test "serialiseMessage scales past the former 64 KiB stack buffer" {
     const parsed = try std.json.parseFromSlice(std.json.Value, gpa, out.items[0 .. out.items.len - 1], .{});
     defer parsed.deinit();
     try std.testing.expectEqual(@as(usize, reaction_count), parsed.value.object.get("reactions").?.array.items.len);
+}
+
+test "serialiseMessage keeps invalid UTF-8 a string, not a codepoint array" {
+    const gpa = std.testing.allocator;
+    // A peer can hand us bytes that are not valid UTF-8. `Stringify.write`
+    // on a struct field emits those as a JSON array of codepoints, so the
+    // log line no longer parses back as a Message. Sanitised instead.
+    const msg = Message{
+        .room = "dev",
+        .from = "peer\xff",
+        .text = "hi\xffthere",
+        .ts = 2,
+        .id = "m2",
+    };
+    var out = std.ArrayList(u8).empty;
+    defer out.deinit(gpa);
+    try serialiseMessage(msg, &out, gpa);
+    const parsed = try std.json.parseFromSlice(std.json.Value, gpa, out.items[0 .. out.items.len - 1], .{});
+    defer parsed.deinit();
+    const text = parsed.value.object.get("text").?;
+    try std.testing.expect(text == .string);
+    try std.testing.expectEqualStrings("hi\xef\xbf\xbdthere", text.string);
 }
 
 test "listRooms orders rooms newest-first by last activity" {
