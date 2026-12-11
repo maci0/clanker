@@ -1400,3 +1400,34 @@ test "a whole scripted match resolves the way the protocol describes" {
     try std.testing.expectEqual(@as(?usize, 0), v.winner);
     try std.testing.expectEqual(Reason.points, v.reason);
 }
+
+/// True when a ledger dump already holds a finished row for `id`. The match
+/// file is written every round, so a rerun that reaches the end twice (a
+/// retried tool call, a crash after `persist` and before the reply) would
+/// append its row twice and list the same match twice; the id is the key the
+/// row is filed under, so a second row for it is a duplicate, not history.
+/// The `id` field is parsed, so an id that merely appears inside another
+/// string value (a question quoting it) never counts as stored.
+pub fn ledgerHasId(text: []const u8, id: []const u8) bool {
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        if (line.len == 0) continue;
+        const v = std.json.parseFromSliceLeaky(std.json.Value, std.heap.page_allocator, line, .{}) catch continue;
+        if (v != .object) continue;
+        const got = v.object.get("id") orelse continue;
+        if (got == .string and std.mem.eql(u8, got.string, id)) return true;
+    }
+    return false;
+}
+
+test "ledgerHasId finds a finished match id" {
+    const text = "{\"id\":\"arena-1-a\",\"winner\":\"x\"}\n{\"id\":\"arena-2-b\",\"winner\":\"y\"}\n";
+    try std.testing.expect(ledgerHasId(text, "arena-1-a"));
+    try std.testing.expect(ledgerHasId(text, "arena-2-b"));
+    try std.testing.expect(!ledgerHasId(text, "arena-3-c"));
+    try std.testing.expect(!ledgerHasId("", "arena-1-a"));
+    // A prefix of a stored id is a different match, not a duplicate.
+    try std.testing.expect(!ledgerHasId("{\"id\":\"arena-1-aaaa\"}\n", "arena-1-a"));
+    // An id that only appears inside another string value is not stored.
+    try std.testing.expect(!ledgerHasId("{\"id\":\"other\",\"question\":\"arena-1-a\"}\n", "arena-1-a"));
+}

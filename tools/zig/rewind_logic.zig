@@ -74,6 +74,65 @@ test "writeRecord is one json object per line" {
     try std.testing.expect(std.mem.endsWith(u8, w.buffered(), "}\n"));
 }
 
+/// Hashes already recorded in a rewind log dump, in file order. A snapshot
+/// whose `git stash create` produced a tree the log already holds is the
+/// same checkpoint arriving twice (a retried pre-mutating hook, or the
+/// loop's own snapshot racing a manual one), and appending it again only
+/// grows the log restore has to read. Unparseable lines are skipped, in
+/// `bestMetricOf`'s spirit: a torn tail must not hide the lines before it.
+pub fn loggedHashes(text: []const u8, buf: [][]const u8) [][]const u8 {
+    var n: usize = 0;
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        if (line.len == 0 or n >= buf.len) continue;
+        const v = std.json.parseFromSliceLeaky(std.json.Value, std.heap.page_allocator, line, .{}) catch continue;
+        if (v != .object) continue;
+        const h = v.object.get("hash") orelse continue;
+        if (h != .string or !isGitHash(h.string)) continue;
+        buf[n] = h.string;
+        n += 1;
+    }
+    return buf[0..n];
+}
+
+pub fn ledgerHasHash(text: []const u8, hash: []const u8) bool {
+    // A full scan, not one slot: loggedHashes stops at the buffer, so a
+    // one-slot probe would miss every hash after the first line.
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        if (line.len == 0) continue;
+        const v = std.json.parseFromSliceLeaky(std.json.Value, std.heap.page_allocator, line, .{}) catch continue;
+        if (v != .object) continue;
+        const h = v.object.get("hash") orelse continue;
+        if (h == .string and std.mem.eql(u8, h.string, hash)) return true;
+    }
+    return false;
+}
+
+test "ledgerHasHash skips a checkpoint the log already holds" {
+    const hash = "0123456789abcdef0123456789abcdef01234567";
+    const text = "{\"ts\":1,\"session\":\"s\",\"hash\":\"" ++ hash ++ "\",\"tool\":\"edit_file\"}\n";
+    try std.testing.expect(ledgerHasHash(text, hash));
+    try std.testing.expect(!ledgerHasHash(text, "ffffffffffffffffffffffffffffffffffffffff"));
+    try std.testing.expect(!ledgerHasHash("", hash));
+    // A hash-shaped substring in another field is not a stored checkpoint.
+    const stray = "{\"ts\":1,\"session\":\"s\",\"hash\":\"ffffffffffffffffffffffffffffffffffffffff\",\"tool\":\"" ++ hash ++ "\"}\n";
+    try std.testing.expect(!ledgerHasHash(stray, hash));
+}
+
+test "loggedHashes collects stored checkpoint hashes" {
+    const a = "0123456789abcdef0123456789abcdef01234567";
+    const b = "89abcdef0123456789abcdef0123456789abcdef";
+    const text = "{\"ts\":1,\"session\":\"s\",\"hash\":\"" ++ a ++ "\",\"tool\":\"t\"}\n" ++
+        "not json\n" ++
+        "{\"ts\":2,\"session\":\"s\",\"hash\":\"" ++ b ++ "\",\"tool\":\"t\"}\n";
+    var buf: [2][]const u8 = undefined;
+    const got = loggedHashes(text, &buf);
+    try std.testing.expectEqual(@as(usize, 2), got.len);
+    try std.testing.expectEqualStrings(a, got[0]);
+    try std.testing.expectEqualStrings(b, got[1]);
+}
+
 test "logPath maps invalid ids to default and fits the longest valid id" {
     var buf: [96]u8 = undefined;
     try std.testing.expectEqualStrings("state/rewinds/default.jsonl", try logPath("", &buf));

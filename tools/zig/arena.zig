@@ -1075,7 +1075,29 @@ fn appendLedger(setup: Setup, combatants: []const m.Combatant, v: m.Verdict, hea
     try s.write(head);
     try s.endObject();
     try w.writer.writeByte('\n');
-    try lib.fsAppend(ledger_path, w.written());
+    // One finished row per match id, however the match ended: a retried
+    // start or a crash after `persist` replays the finish, and the ledger
+    // listing would show the same match twice. The CAS is the other log
+    // stores' shape, so a concurrent finish cannot slip a second row in
+    // between the read that checked and the write that appends.
+    var attempt: u32 = 0;
+    while (attempt < 3) : (attempt += 1) {
+        const raw = lib.fsRead(ledger_path) catch |err| switch (err) {
+            error.NotFound => "",
+            else => return err,
+        };
+        if (m.ledgerHasId(raw, setup.id)) return;
+        const expected = try lib.hash(raw);
+        var merged_buf: [256 * 1024]u8 = undefined;
+        if (raw.len + w.written().len > merged_buf.len) return error.TooLarge;
+        @memcpy(merged_buf[0..raw.len], raw);
+        @memcpy(merged_buf[raw.len..][0..w.written().len], w.written());
+        lib.fsWriteIf(ledger_path, expected, merged_buf[0 .. raw.len + w.written().len]) catch |err| switch (err) {
+            error.Mismatch => continue,
+            else => return err,
+        };
+        return;
+    }
 }
 
 // ---------------------------------------------------------------- rendering

@@ -509,3 +509,32 @@ test "isSafeId keeps a comparison id inside its own directory" {
     try std.testing.expect(!isSafeId("a/../../b"));
     try std.testing.expect(!isSafeId("has space"));
 }
+
+/// True when a ledger dump already holds a finished row for `id`. The match
+/// file is written every round, so a rerun that reaches the end twice (a
+/// retried tool call, a crash after `persist` and before the reply) would
+/// append its row twice and list the same match twice; the id is the key the
+/// row is filed under, so a second row for it is a duplicate, not history.
+/// The `id` field is parsed, so an id that merely appears inside another
+/// string value (a question quoting it) never counts as stored.
+pub fn ledgerHasId(text: []const u8, id: []const u8) bool {
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        if (line.len == 0) continue;
+        const v = std.json.parseFromSliceLeaky(std.json.Value, std.heap.page_allocator, line, .{}) catch continue;
+        if (v != .object) continue;
+        const got = v.object.get("id") orelse continue;
+        if (got == .string and std.mem.eql(u8, got.string, id)) return true;
+    }
+    return false;
+}
+
+test "ledgerHasId finds a finished comparison id" {
+    const text = "{\"id\":\"compare-1-a\",\"winner\":\"x\"}\n{\"id\":\"compare-2-b\",\"winner\":\"y\"}\n";
+    try std.testing.expect(ledgerHasId(text, "compare-1-a"));
+    try std.testing.expect(ledgerHasId(text, "compare-2-b"));
+    try std.testing.expect(!ledgerHasId(text, "compare-3-c"));
+    try std.testing.expect(!ledgerHasId("", "compare-1-a"));
+    try std.testing.expect(!ledgerHasId("{\"id\":\"compare-1-aaaa\"}\n", "compare-1-a"));
+    try std.testing.expect(!ledgerHasId("{\"id\":\"other\",\"prompt\":\"compare-1-a\"}\n", "compare-1-a"));
+}

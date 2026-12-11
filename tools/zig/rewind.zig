@@ -43,7 +43,30 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
                 .tool = tool,
             });
             lib.fsMkdir("state/rewinds") catch {};
-            try lib.fsAppend(path, w.buffered());
+            // `git stash create` is deterministic for an unchanged tree, so
+            // a retried hook snapshots the same hash again. The log is the
+            // dedup record: append only when the hash is not already held,
+            // under the same CAS the other log stores use, so two hooks
+            // racing do not both append either. A duplicate is success --
+            // the checkpoint exists, which is all the caller asked for.
+            var attempt: u32 = 0;
+            while (attempt < 3) : (attempt += 1) {
+                const existing = lib.fsRead(path) catch |err| switch (err) {
+                    error.NotFound => "",
+                    else => return lib.failErr(out, err, "reading rewind log"),
+                };
+                if (logic.ledgerHasHash(existing, hash)) break;
+                const expected = try lib.hash(existing);
+                var merged_buf: [64 * 1024]u8 = undefined;
+                if (existing.len + w.buffered().len > merged_buf.len) return lib.fail(out, "rewind log too large");
+                @memcpy(merged_buf[0..existing.len], existing);
+                @memcpy(merged_buf[existing.len..][0..w.buffered().len], w.buffered());
+                lib.fsWriteIf(path, expected, merged_buf[0 .. existing.len + w.buffered().len]) catch |err| switch (err) {
+                    error.Mismatch => continue,
+                    else => return lib.failErr(out, err, "writing rewind log"),
+                };
+                break;
+            }
         }
         var w = lib.writer(out);
         var s = lib.json(&w);

@@ -182,6 +182,81 @@ test "entryLine renders the ledger shape" {
     try std.testing.expect(std.mem.endsWith(u8, line, "\n"));
 }
 
+/// True when `text` already holds an ok line for this run and iteration.
+/// The ledger is the dedup record: a rerun of the loop after a crash lands
+/// back on the same iteration and must not append its line a second time,
+/// which would double-read that iteration in `bestMetricOf`. A failed line
+/// (`ok: false`) does not count, so the retry that replaces it still appends.
+pub fn ledgerContains(text: []const u8, run: []const u8, iter: u32) bool {
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        if (line.len == 0) continue;
+        const v = std.json.parseFromSliceLeaky(std.json.Value, std.heap.page_allocator, line, .{}) catch continue;
+        if (v != .object) continue;
+        const ok_v = v.object.get("ok") orelse continue;
+        if (ok_v != .bool or !ok_v.bool) continue;
+        // Lines are filed per run (`state/autoresearch/<run>/ledger.jsonl`),
+        // so a line without a `run` field -- the shape `entryLine` renders --
+        // is already scoped to this run by its path. A line that does name a
+        // run must name this one.
+        if (v.object.get("run")) |run_v| {
+            if (run_v != .string or !std.mem.eql(u8, run_v.string, run)) continue;
+        }
+        const iter_v = v.object.get("iter") orelse continue;
+        const got = switch (iter_v) {
+            .integer => |i| i,
+            .float => |f| blk: {
+                if (!std.math.isFinite(f) or @trunc(f) != f or f < 0 or f > @as(f64, @floatFromInt(std.math.maxInt(i64)))) break :blk null;
+                break :blk @as(i64, @intFromFloat(f));
+            },
+            else => null,
+        } orelse continue;
+        if (got == @as(i64, @intCast(iter))) return true;
+    }
+    return false;
+}
+
+/// `text` plus `line` when the iteration is not stored yet, `text` unchanged
+/// when it is. A line that is not newline-terminated gets one first, so the
+/// append never glues onto a torn tail left by a crash mid-write.
+pub fn ledgerAppend(buf: []u8, text: []const u8, run: []const u8, iter: u32, line: []const u8) ![]const u8 {
+    if (ledgerContains(text, run, iter)) return text;
+    const sep: usize = if (text.len > 0 and text[text.len - 1] != '\n') @as(usize, 1) else 0;
+    if (text.len + sep + line.len > buf.len) return error.TooLarge;
+    if (text.len > 0) @memcpy(buf[0..text.len], text);
+    if (sep == 1) buf[text.len] = '\n';
+    if (line.len > 0) @memcpy(buf[text.len + sep ..][0..line.len], line);
+    return buf[0 .. text.len + sep + line.len];
+}
+
+test "ledgerContains finds a stored run and iteration" {
+    const text =
+        "{\"ok\":true,\"run\":\"r1\",\"iter\":1,\"uniq\":0}\n" ++
+        "{\"ok\":true,\"run\":\"r1\",\"iter\":2,\"uniq\":0}\n" ++
+        "{\"ok\":false,\"run\":\"r1\",\"iter\":3}\n";
+    try std.testing.expect(ledgerContains(text, "r1", 1));
+    try std.testing.expect(ledgerContains(text, "r1", 2));
+    try std.testing.expect(!ledgerContains(text, "r1", 3));
+    try std.testing.expect(!ledgerContains(text, "r1", 4));
+    try std.testing.expect(!ledgerContains(text, "r2", 1));
+    try std.testing.expect(!ledgerContains("", "r1", 1));
+    try std.testing.expect(!ledgerContains("{\"ok\":false,\"run\":\"r1\",\"iter\":1}\n", "r1", 1));
+    try std.testing.expect(!ledgerContains("{\"ok\":true,\"run\":\"x\",\"iter\":1,\"note\":\"r1\"}\n", "r1", 1));
+    // A line with no run field is filed under this run by its path, so it counts.
+    try std.testing.expect(ledgerContains("{\"ok\":true,\"iter\":1,\"metric\":2}\n", "r1", 1));
+}
+
+test "ledgerAppend refuses a second line for a stored run and iteration" {
+    const first = "{\"ok\":true,\"run\":\"r1\",\"iter\":1,\"metric\":2}\n";
+    var buf: [512]u8 = undefined;
+    const added = try ledgerAppend(&buf, first, "r1", 1, "{\"ok\":true,\"run\":\"r1\",\"iter\":1,\"metric\":2}\n");
+    try std.testing.expectEqualStrings(first, added);
+    const second = try ledgerAppend(&buf, first, "r1", 2, "{\"ok\":true,\"run\":\"r1\",\"iter\":2,\"metric\":3}\n");
+    try std.testing.expectEqualStrings(first ++ "{\"ok\":true,\"run\":\"r1\",\"iter\":2,\"metric\":3}\n", second);
+    const empty = try ledgerAppend(&buf, "", "r1", 1, "{\"ok\":true,\"run\":\"r1\",\"iter\":1,\"metric\":2}\n");
+    try std.testing.expectEqualStrings("{\"ok\":true,\"run\":\"r1\",\"iter\":1,\"metric\":2}\n", empty);
+}
+
 test "bestMetricOf reads a ledger dump" {
     const gpa = std.testing.allocator;
     var arena_state = std.heap.ArenaAllocator.init(gpa);

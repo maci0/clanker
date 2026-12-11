@@ -64,7 +64,34 @@ fn appendEntry(out: *lib.Out, obj: std.json.ObjectMap) !void {
     };
     const line = try logic.entryLine(alloc, entry);
     const path = try std.fmt.allocPrint(alloc, "state/autoresearch/{s}/ledger.jsonl", .{run_id});
-    lib.fsAppend(path, line) catch return lib.fail(out, "append failed");
+    // The engine loop retries a failed iteration by re-appending, and a
+    // crash between the append and the loop's next step replays the same
+    // iteration on restart. The ledger is the dedup record: an ok line for
+    // this (run, iter) already stored makes the append a no-op success, so
+    // `bestMetricOf` never reads one iteration twice. The CAS is the other
+    // log stores' shape, so a racing writer cannot append the same line in
+    // between the read and the write.
+    var attempt: u32 = 0;
+    while (attempt < 3) : (attempt += 1) {
+        const raw = lib.fsRead(path) catch |err| switch (err) {
+            error.NotFound => "",
+            else => return lib.fail(out, "append failed"),
+        };
+        if (entry.ok and logic.ledgerContains(raw, run_id, entry.iter)) break;
+        const expected = lib.hash(raw) catch return lib.fail(out, "append failed");
+        var merged_buf: [256 * 1024]u8 = undefined;
+        const merged = logic.ledgerAppend(&merged_buf, raw, run_id, entry.iter, line) catch return lib.fail(out, "append failed");
+        // `ledgerAppend` dedups on stored ok lines only, so a failed
+        // iteration retried onto the same (run, iter) still appends, while
+        // an ok line for a stored iteration returns `raw` unchanged and the
+        // write below is skipped.
+        if (std.mem.eql(u8, merged, raw)) break;
+        lib.fsWriteIf(path, expected, merged) catch |err| switch (err) {
+            error.Mismatch => continue,
+            else => return lib.fail(out, "append failed"),
+        };
+        break;
+    }
     return lib.okText(out, "{\"ok\":true}");
 }
 
