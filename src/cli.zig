@@ -8732,6 +8732,11 @@ fn respondSaturated(io: std.Io, stream: std.Io.net.Stream) void {
     defer log.clearContext();
     request_head = false;
     request_keep_alive = false;
+    // `respond` consumes and clears `response_allow`, but only on the way
+    // out: a stale value from a 405 served inline on this thread would ride
+    // onto the 503 as a bogus Allow header. Reset it with the other two, the
+    // same per-request discipline the saturated test pins for head/keep-alive.
+    response_allow = "";
     respond(stream, 503, "Service Unavailable", "{\"ok\":false,\"error\":\"too many concurrent connections\"}");
     recordHttpRequest(io, 503, 0);
     log.log(.warn, "serve: connection refused at the {d}-connection limit", .{max_connection_threads});
@@ -22031,6 +22036,10 @@ test "a 405 names the methods the path takes" {
 /// threadlocals deliberately left set, the way the accept thread can leave them
 /// after serving a request inline, and hands back what it wrote.
 fn saturatedCapture(buf: []u8, stale_head: bool, stale_keep_alive: bool) ![]const u8 {
+    return saturatedCaptureAllow(buf, stale_head, stale_keep_alive, "");
+}
+
+fn saturatedCaptureAllow(buf: []u8, stale_head: bool, stale_keep_alive: bool, stale_allow: []const u8) ![]const u8 {
     var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
     defer threaded.deinit();
     const io = threaded.io();
@@ -22041,13 +22050,16 @@ fn saturatedCapture(buf: []u8, stale_head: bool, stale_keep_alive: bool) ![]cons
     const saved_head = request_head;
     const saved_keep_alive = request_keep_alive;
     const saved_status = request_status;
+    const saved_allow = response_allow;
     defer {
         request_head = saved_head;
         request_keep_alive = saved_keep_alive;
         request_status = saved_status;
+        response_allow = saved_allow;
     }
     request_head = stale_head;
     request_keep_alive = stale_keep_alive;
+    response_allow = stale_allow;
 
     respondSaturated(io, .{ .socket = .{ .handle = pair[0], .address = undefined } });
     _ = std.c.close(pair[0]);
@@ -22101,6 +22113,14 @@ test "the saturation 503 is counted, logged, and does not inherit the last reque
     try std.testing.expectEqual(before_requests + 1, http_requests_total.load(.monotonic));
     try std.testing.expectEqual(before_errors + 1, http_errors_total.load(.monotonic));
     try std.testing.expectEqual(before_client_errors, http_client_errors_total.load(.monotonic));
+
+    // A stale Allow from a 405 this thread served inline must not ride onto
+    // the 503 either: `respond` clears it only after reading it, so without
+    // the reset in respondSaturated the refusal advertises the wrong verbs.
+    var stale_buf: [1024]u8 = undefined;
+    const stale = try saturatedCaptureAllow(&stale_buf, false, false, "GET, POST");
+    try std.testing.expect(std.mem.find(u8, stale, "Allow:") == null);
+    try std.testing.expect(std.mem.find(u8, stale, "HTTP/1.1 503") != null);
 
     // Control: with the flags clear, the same response comes out, so the reset
     // is what makes the two cases agree rather than a coincidence of framing.

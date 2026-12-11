@@ -160,12 +160,25 @@ pub fn receive(
 ) !ReceiveResult {
     var store = try replicaStore(io, arena, owner, id);
     defer store.close();
-    const cursor = try store.lastSeq();
-    var next: i64 = cursor;
     // The batch is one transaction: a crash or store error mid-batch leaves
     // the replica at its old cursor, and the sender's retry re-offers the
     // whole tail (duplicates are skipped by the cursor check).
+    //
+    // The cursor is read *inside* the transaction, and the transaction is
+    // BEGIN IMMEDIATE, so it takes the write lock before the read. Two
+    // connection threads delivering the same batch (a sender retry racing
+    // its own first attempt, which is exactly the at-least-once case this
+    // endpoint exists for) then serialize: the second waits on the busy
+    // timeout, starts after the first commits, and reads the cursor the
+    // first left behind, so every event is a duplicate. Reading before
+    // BEGIN let both threads see cursor 0, pass the check twice, and append
+    // the same events under two different AUTOINCREMENT seqs.
     var tx = try sqlite.Transaction.begin(&store.conn);
+    const cursor = store.lastSeq() catch |err| {
+        tx.rollback();
+        return err;
+    };
+    var next: i64 = cursor;
     defer tx.rollback();
     for (events) |e| {
         if (e.seq <= cursor) continue; // duplicate
@@ -578,6 +591,70 @@ test "receive accepts appends at cursor+1, drops duplicates, and reports gaps" {
     var store = try replicaStore(io, arena, "host-a", "sess-1");
     defer store.close();
     try std.testing.expectEqual(@as(i64, 2), try store.lastSeq());
+}
+
+test "concurrent duplicate deliveries append each event once" {
+    // Two connection threads deliver the same batch at once: a sender retry
+    // whose first attempt actually landed, the at-least-once case this
+    // endpoint exists for. Each thread opens its own connection, so the
+    // cursor read has to happen inside BEGIN IMMEDIATE or both threads read
+    // the same pre-batch cursor, both pass the duplicate check, and the
+    // same events land twice under two AUTOINCREMENT seqs.
+    var env: test_env.Env = .init();
+    defer env.deinit();
+    const io = env.io();
+    const arena = env.arena();
+    const owner = try std.fmt.allocPrint(arena, "race-{s}", .{&env.tmp.sub_path});
+    const owner_dir = try std.fmt.allocPrint(arena, "{s}/{s}", .{ replica_root, owner });
+    defer std.Io.Dir.cwd().deleteTree(io, owner_dir) catch {};
+
+    const events = [_]session_events.Event{
+        .{ .seq = 1, .ts_ms = 1000, .kind = "task", .payload = "first" },
+        .{ .seq = 2, .ts_ms = 2000, .kind = "assistant", .payload = "second" },
+        .{ .seq = 3, .ts_ms = 3000, .kind = "assistant", .payload = "third" },
+    };
+
+    const Worker = struct {
+        io: std.Io,
+        arena: std.mem.Allocator,
+        owner: []const u8,
+        events: []const session_events.Event,
+        result: ?i64 = null,
+        failed: bool = false,
+
+        fn run(self: *@This()) void {
+            const r = receive(self.io, self.arena, self.owner, "sess-race", self.events) catch {
+                self.failed = true;
+                return;
+            };
+            self.result = switch (r) {
+                .accepted => |last| last,
+                .gap => |have| -have - 1,
+            };
+        }
+    };
+
+    var workers: [2]Worker = .{
+        .{ .io = io, .arena = arena, .owner = owner, .events = &events },
+        .{ .io = io, .arena = arena, .owner = owner, .events = &events },
+    };
+    var threads: [2]std.Thread = undefined;
+    for (&workers, 0..) |*w, i| threads[i] = try std.Thread.spawn(.{}, Worker.run, .{w});
+    for (&threads) |*t| t.join();
+
+    for (workers) |w| {
+        try std.testing.expect(!w.failed);
+        try std.testing.expectEqual(@as(?i64, 3), w.result);
+    }
+    var store = try replicaStore(io, arena, owner, "sess-race");
+    defer store.close();
+    try std.testing.expectEqual(@as(i64, 3), try store.lastSeq());
+    const saved = try store.since(0);
+    try std.testing.expectEqual(@as(usize, 3), saved.len);
+    for (saved, events) |actual, expected| {
+        try std.testing.expectEqual(expected.seq, actual.seq);
+        try std.testing.expectEqualStrings(expected.payload, actual.payload);
+    }
 }
 
 test "eraseReplica deletes the replica the owner's erase names, sidecars included" {
