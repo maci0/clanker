@@ -4,7 +4,6 @@ const std = @import("std");
 const lib = @import("lib.zig");
 const logic = @import("commit_logic.zig");
 const model_reply = @import("model_reply.zig");
-const utf8 = @import("utf8");
 const num = @import("num");
 
 /// A grouping wider than this is one commit per file with nothing left to
@@ -431,17 +430,10 @@ fn prepend(a: []const u8, b: []const u8, rest: []const []const u8) ![]const []co
 const GroupPlan = struct { groups: []logic.Group, note: []const u8, degraded: bool = false };
 
 fn groupViaLlm(files: []const []const u8, diff: []const u8, max_commits: usize) !GroupPlan {
-    const prompt = try std.fmt.allocPrint(lib.alloc,
-        \\You are grouping a git diff into atomic commits. Group files by logical concern.
-        \\Reply with JSON only:
-        \\{{"commits": [{{"message": "<conventional commit message>", "files": ["path", ...]}}]}}
-        \\Use types: feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert
-        \\Files:
-        \\{s}
-        \\
-        \\Diff:
-        \\{s}
-    , .{ joinLines(files), utf8.cap(diff, 12000) });
+    // The prompt lives in commit_logic beside its tests: the diff is
+    // repository content, fenced there as untrusted evidence and capped,
+    // rather than pasted after a bare `Diff:` label.
+    const prompt = try logic.groupPrompt(lib.alloc, files, diff);
     const reply = lib.llm(prompt) catch return .{
         .groups = try oneGroup(files, "chore: update working tree"),
         .note = "llm call failed; fell back to one generic commit",
