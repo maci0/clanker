@@ -284,6 +284,14 @@ pub const Sandbox = struct {
     environ_map: *std.process.Environ.Map,
     /// Deterministic seed for the tool RNG (from agent.seed).
     seed: u64 = 0,
+    /// Per-invocation nonce mixed into the fresh-load RNG derivation (see
+    /// seed_rng.deriveWithNonce). 0 = legacy derivation, kept so a cached
+    /// module's stream and recorded replay seeds stay valid. Callers that
+    /// load a fresh module per tool call stamp a distinct nonce per load;
+    /// without it every fresh load under a pinned seed drew the identical
+    /// ck_random stream, so a call's numbers depended on which execution
+    /// path ran it and could not be replayed from the single seed.
+    rng_nonce: u64 = 0,
     /// Optional nested sub-agent runner (subagent tool).
     subagent_runner: ?SubagentRunner = null,
     /// Optional human prompt (ask_user tool); null outside the REPL.
@@ -5902,6 +5910,7 @@ pub fn ckTool(caller: *zwasm.Caller, ptr: u32, len: u32) u32 {
     // calls of the same tool in one run.
     const child_draw = h.rng.random().int(u64);
     const child_seed = if (child_sb.seed == 0) child_draw else (child_sb.seed ^ child_draw);
+    child_sb.rng_nonce = 0;
     child_host.* = .{
         .sandbox = &child_sb,
         .rng = std.Random.DefaultPrng.init(seed_rng.derive(child_seed, tool_name, h.sandbox.io)),

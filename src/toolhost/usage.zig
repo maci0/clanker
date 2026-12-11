@@ -154,13 +154,24 @@ pub const Usage = struct {
 /// write made an encoding failure (out of memory) look exactly like a save
 /// that had nothing to write.
 fn serialize(arena: std.mem.Allocator, out: *std.Io.Writer.Allocating, u: *const Usage) !void {
-    _ = arena;
+    // Sorted by name: a StringHashMap's iteration order depends on hash
+    // seeds and insertion history, so the tally file (and its merge hash)
+    // differed run-to-run for identical counts, breaking a byte-for-byte
+    // replay diff of a seeded run. `top` already tie-breaks by name.
+    var keys: std.ArrayList([]const u8) = .empty;
+    defer keys.deinit(arena);
+    var kit = u.counts.keyIterator();
+    while (kit.next()) |k| try keys.append(arena, k.*);
+    std.mem.sort([]const u8, keys.items, {}, struct {
+        fn lt(_: void, a: []const u8, b: []const u8) bool {
+            return std.mem.order(u8, a, b) == .lt;
+        }
+    }.lt);
     var s = std.json.Stringify{ .writer = &out.writer };
     try s.beginObject();
-    var it = u.counts.iterator();
-    while (it.next()) |kv| {
-        try s.objectField(kv.key_ptr.*);
-        try s.write(kv.value_ptr.*);
+    for (keys.items) |k| {
+        try s.objectField(k);
+        try s.write(u.get(k));
     }
     try s.endObject();
 }
@@ -304,4 +315,25 @@ test "a missing tally reads as empty, not as an error" {
     defer arena_state.deinit();
     const loaded = try Usage.load(io, arena_state.allocator(), tmp.dir);
     try std.testing.expectEqual(@as(usize, 0), loaded.counts.count());
+}
+
+test "serialize writes keys sorted, byte-identical for identical counts" {
+    var a1 = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer a1.deinit();
+    var a2 = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer a2.deinit();
+    var u_one = Usage{};
+    try u_one.record(a1.allocator(), "zebra");
+    try u_one.record(a1.allocator(), "alpha");
+    try u_one.record(a1.allocator(), "mid");
+    var u_two = Usage{};
+    try u_two.record(a2.allocator(), "mid");
+    try u_two.record(a2.allocator(), "zebra");
+    try u_two.record(a2.allocator(), "alpha");
+    var o1: std.Io.Writer.Allocating = .init(a1.allocator());
+    try serialize(a1.allocator(), &o1, &u_one);
+    var o2: std.Io.Writer.Allocating = .init(a2.allocator());
+    try serialize(a2.allocator(), &o2, &u_two);
+    try std.testing.expectEqualStrings(o1.written(), o2.written());
+    try std.testing.expectEqualStrings("{\"alpha\":1,\"mid\":1,\"zebra\":1}", o1.written());
 }

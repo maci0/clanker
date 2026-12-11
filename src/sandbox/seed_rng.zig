@@ -37,6 +37,34 @@ pub fn derive(seed: u64, salt: []const u8, io: std.Io) u64 {
     return h.final();
 }
 
+/// `derive` plus a per-invocation nonce salt. Nonzero nonce: hashed after
+/// the seed, before the module salt, so distinct loads of the same tool
+/// under one pinned seed draw distinct streams and the same nonce replays
+/// byte-for-byte. Zero nonce delegates to `derive` unchanged, so cached
+/// modules and recorded replay seeds keep their streams.
+pub fn deriveWithNonce(seed: u64, nonce: u64, salt: []const u8, io: std.Io) u64 {
+    if (nonce == 0) return derive(seed, salt, io);
+    var h = std.hash.Wyhash.init(0x6A09E667F3BCC909);
+    h.update(&std.mem.toBytes(std.mem.nativeTo(u64, seed, .little)));
+    if (seed == 0) {
+        const ts: u64 = @intCast(std.Io.Timestamp.now(io, .real).nanoseconds);
+        h.update(&std.mem.toBytes(std.mem.nativeTo(u64, ts, .little)));
+    }
+    h.update(&std.mem.toBytes(std.mem.nativeTo(u64, nonce, .little)));
+    h.update(salt);
+    return h.final();
+}
+
+test "deriveWithNonce: 0 delegates to derive, distinct nonces diverge, same nonce replays" {
+    var tp = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer tp.deinit();
+    const io = tp.io();
+    try std.testing.expectEqual(derive(7, "m", io), deriveWithNonce(7, 0, "m", io));
+    try std.testing.expect(deriveWithNonce(7, 1, "m", io) != deriveWithNonce(7, 2, "m", io));
+    try std.testing.expectEqual(deriveWithNonce(7, 1, "m", io), deriveWithNonce(7, 1, "m", io));
+    try std.testing.expect(deriveWithNonce(7, 1, "m", io) != derive(7, "m", io));
+}
+
 test "derive with a nonzero seed is clock-independent (same seed ⇒ same stream)" {
     var tp_a = std.Io.Threaded.init(std.testing.allocator, .{});
     defer tp_a.deinit();

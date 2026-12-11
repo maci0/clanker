@@ -320,6 +320,15 @@ pub const Agent = struct {
     /// compiled from so a rebuild on disk recompiles instead of serving the
     /// first build this run saw.
     modules: std.array_hash_map.String(ModuleEntry) = .empty,
+    /// Stamp for the next fresh (non-cached) tool-module load. Handed out
+    /// only on the main thread, before a worker spawns, so under a pinned
+    /// agent.seed the sequence of nonces -- and therefore the ck_random
+    /// stream of every fresh load -- is the replayable trace of the run,
+    /// independent of thread scheduling. Distinct calls must not share a
+    /// stream (they minted identical ids), and the cached path must not
+    /// consume one (its stream already advances by draws). The seed is
+    /// recorded in the run graph, so a replay re-stamps identically.
+    tool_rng_counter: u64 = 0,
     /// Loaded tool wasm bytes, keyed by the tool's wasm path (gpa-owned):
     /// read from disk once per distinct (path, size, mtime) — a module
     /// rebuilt under a long-running process (a `zig build tools` in another
@@ -3432,6 +3441,10 @@ pub const Agent = struct {
                 .tool = p.tool,
                 .arguments = p.eff_args,
                 .wasm_bytes = p.wasm_bytes,
+                .rng_nonce = blk: {
+                    self.tool_rng_counter += 1;
+                    break :blk self.tool_rng_counter;
+                },
                 .extras = self.snapshotSandboxExtras(),
                 .origin = log.Origin.capture(),
             };
@@ -3551,6 +3564,10 @@ pub const Agent = struct {
             .tool = tool,
             .arguments = eff_args,
             .wasm_bytes = wasm_bytes,
+            .rng_nonce = blk: {
+                self.tool_rng_counter += 1;
+                break :blk self.tool_rng_counter;
+            },
             .extras = self.snapshotSandboxExtras(),
             .origin = log.Origin.capture(),
         };
@@ -4116,6 +4133,9 @@ const ToolWorker = struct {
     tool: *const registry.Tool,
     arguments: []const u8,
     wasm_bytes: []const u8,
+    /// Per-invocation RNG nonce, stamped by the spawning thread before
+    /// the spawn (see Agent.tool_rng_counter): the worker only reads it.
+    rng_nonce: u64 = 0,
     extras: SandboxExtras = .{},
     out: ?[]u8 = null,
     err: ?anyerror = null,
@@ -4159,6 +4179,7 @@ const ToolWorker = struct {
         defer arena_state.deinit();
 
         var sb = try self.sandboxFor(arena_state.allocator(), io);
+        sb.rng_nonce = self.rng_nonce;
 
         log.log(.debug, "running tool '{s}' in sandbox args_bytes={d}", .{ self.tool.name, self.arguments.len });
         const t0 = std.Io.Timestamp.now(io, .awake);

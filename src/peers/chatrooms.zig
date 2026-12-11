@@ -71,7 +71,7 @@ const max_meta_rooms: usize = 4096;
 /// A cap below what `saveMeta` can produce would make the file unreadable to
 /// its own writer, which is the failure `logReadCap` documents for the log.
 fn metaReadCap() usize {
-    // 128 bytes per pinned id: a locally minted one is ~40 (`m<ts>-<pid>-<seq>`)
+    // 128 bytes per pinned id: a locally minted one is ~40 (`m<ts>-<seq>`)
     // and a peer's is operator-controlled input, the same trust level as
     // `max_envelope_bytes` above.
     const per_room = max_topic_len * 2 + max_pins_per_room * 128 + 256;
@@ -407,7 +407,7 @@ pub fn append(base: std.Io.Dir, io: std.Io, gpa: std.mem.Allocator, arena: std.m
 }
 
 /// Same as `append`, but for a message this process generated itself
-/// (`sendMessageOpts`): the id comes from `makeId` (pid + monotonic counter),
+/// (`sendMessageOpts`): the id comes from `makeId` (timestamp + monotonic counter),
 /// so it cannot already exist in the log, and skipping the dedup scan avoids
 /// JSON-parsing up to `max_history` lines of the retained window on every
 /// local send. A send that names its own id goes through `append` instead,
@@ -504,7 +504,7 @@ fn jsonlLineCount(raw: []const u8) usize {
 ///
 /// A line is only JSON-parsed when it plausibly carries the id: an exact
 /// `"id":"<id>"` field pattern must be present first. `makeId` ids are
-/// `m<ts>-<pid>-<seq>` — digits, letters, hyphens — which JSON never escapes,
+/// `m<ts>-<seq>` — digits, letters, hyphens — which JSON never escapes,
 /// so the byte pattern is exact for them. A match inside message *content*
 /// (someone types `{"id":"x"}`) still falls through to the real parse and is
 /// rejected by the `m.id` comparison, so a false byte match cannot drop a
@@ -1380,9 +1380,14 @@ pub fn writeCursor(base: std.Io.Dir, io: std.Io, gpa: std.mem.Allocator, state_d
 var id_counter = std.atomic.Value(u32).init(0);
 
 fn makeId(arena: std.mem.Allocator, ts: i64) ![]const u8 {
+    // No pid: it made every generated message id process-specific, so two
+    // runs of the same seeded scenario produced different ids and texts
+    // (and the ids are model-visible). The timestamp plus the process-
+    // wide monotonic counter already keep ids unique within a run; across
+    // processes the (id, from) pair and the room log's append order carry
+    // the distinction the pid used to.
     const seq = id_counter.fetchAdd(1, .monotonic) +% 1;
-    const pid = std.c.getpid();
-    return std.fmt.allocPrint(arena, "m{d}-{d}-{x}", .{ ts, pid, seq });
+    return std.fmt.allocPrint(arena, "m{d}-{x}", .{ ts, seq });
 }
 
 // ------------------------------------------------------------------- tests --
@@ -2284,4 +2289,20 @@ test "listRooms orders rooms newest-first by last activity" {
     try std.testing.expectEqual(@as(usize, 2), rooms.len);
     try std.testing.expectEqualStrings("ops", rooms[0].room);
     try std.testing.expectEqualStrings("dev", rooms[1].room);
+}
+
+test "makeId carries no pid or process identity" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const a = try makeId(arena, 1758000000);
+    const b = try makeId(arena, 1758000000);
+    try std.testing.expect(!std.mem.eql(u8, a, b));
+    try std.testing.expect(validMessageId(a));
+    // Format m<ts>-<seq>: exactly one hyphen, and the tail parses as hex.
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, a, "-"));
+    try std.testing.expect(std.mem.startsWith(u8, a, "m1758000000-"));
+    const tail = a["m1758000000-".len..];
+    try std.testing.expect(tail.len > 0);
+    for (tail) |c| try std.testing.expect(std.ascii.isHex(c));
 }

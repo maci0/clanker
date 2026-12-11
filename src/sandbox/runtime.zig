@@ -123,7 +123,7 @@ pub const ToolModule = struct {
 
         self.h = try gpa.create(host.Host);
         const replay_seed = if (sb.seed == 0) @max(1, seed_rng.derive(0, wasm_bytes, io)) else sb.seed;
-        const rng_seed = seed_rng.derive(replay_seed, wasm_bytes, io);
+        const rng_seed = seed_rng.deriveWithNonce(replay_seed, sb.rng_nonce, wasm_bytes, io);
         self.h.* = .{
             .sandbox = sb,
             .rng = std.Random.DefaultPrng.init(rng_seed),
@@ -243,6 +243,7 @@ pub fn loadNamedTool(
     const wasm_bytes = try cachedWasm(io, tool.wasm);
     const sb = try arena.create(host.Sandbox);
     sb.* = try host.sandboxFor(gpa, io, arena, environ_map, cfg, tool, llm_ctx);
+    sb.rng_nonce = WasmCache.nextNonce();
     return ToolModule.load(gpa, io, sb, wasm_bytes);
 }
 
@@ -272,6 +273,15 @@ const WasmCache = struct {
 
     fn lock() void {
         while (!mutex.tryLock()) std.Thread.yield() catch {};
+    }
+    /// Next nonce for a stateless fresh load (loadNamedTool / toolJson).
+    /// Atomic: connection threads race here, and the nonce only has to
+    /// differ per load, not be ordered -- nothing replays a bare HTTP
+    /// guest call from agent.seed alone. Production uniqueness under
+    /// agent.seed=0 comes from the clock already mixed into derive.
+    var nonce_counter: u64 = 0;
+    pub fn nextNonce() u64 {
+        return @atomicRmw(u64, &nonce_counter, .Add, 1, .monotonic) + 1;
     }
 };
 
@@ -3182,4 +3192,38 @@ test "plugins wasm tool declares each editable key's type from the descriptor de
     try std.testing.expectEqualStrings("boolean", types.get("loud").?.string);
     try std.testing.expect(types.get("shape") == null);
     try std.testing.expect(types.get("ghost") == null);
+}
+
+test "fresh load per call with distinct rng_nonce never repeats the stream, same nonce replays" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    var env_map = std.process.Environ.Map.init(std.testing.allocator);
+    defer env_map.deinit();
+    var sb = host.Sandbox{
+        .gpa = std.testing.allocator,
+        .io = io,
+        .root_dir = ".",
+        .network_allow = &.{},
+        .environ_map = &env_map,
+        .seed = 0x5eed_1234,
+    };
+    const input = "{\"kind\":\"uuid4\",\"count\":3}";
+    sb.rng_nonce = 1;
+    const a = try loadAsTool(std.testing.allocator, io, &sb, "id_gen");
+    defer a.deinit();
+    const first = try a.executeTool(input);
+    defer std.testing.allocator.free(first);
+    sb.rng_nonce = 2;
+    const b = try loadAsTool(std.testing.allocator, io, &sb, "id_gen");
+    defer b.deinit();
+    const second = try b.executeTool(input);
+    defer std.testing.allocator.free(second);
+    try std.testing.expect(!std.mem.eql(u8, first, second));
+    sb.rng_nonce = 1;
+    const c = try loadAsTool(std.testing.allocator, io, &sb, "id_gen");
+    defer c.deinit();
+    const replay = try c.executeTool(input);
+    defer std.testing.allocator.free(replay);
+    try std.testing.expectEqualStrings(first, replay);
 }
