@@ -29,6 +29,7 @@ const vertex_token = @import("llm/vertex_token.zig");
 const rate_limit = @import("llm/rate_limit.zig");
 const elapsed = @import("util/elapsed.zig");
 const build_options = @import("build_options");
+const build_mode = @import("util/build_mode.zig");
 
 const default_host = "127.0.0.1";
 const default_port: u16 = 17922;
@@ -121,7 +122,7 @@ pub fn main(init: std.process.Init) !void {
             const raw = args_it.next() orelse usageError("--port needs a port number", .{});
             port = std.fmt.parseInt(u16, raw, 10) catch usageError("--port wants a 16-bit port number, got '{s}'", .{raw});
         } else if (std.mem.eql(u8, arg, "--version")) {
-            try std.Io.File.stdout().writeStreamingAll(io, "clanker-proxy " ++ build_options.version ++ "\n");
+            try std.Io.File.stdout().writeStreamingAll(io, "clanker-proxy " ++ build_options.version ++ " optimize=" ++ build_mode.name ++ "\n");
             return;
         } else if (std.mem.eql(u8, arg, "--help") or std.mem.eql(u8, arg, "-h")) {
             // Asked-for help is the command's output, so stdout and exit 0,

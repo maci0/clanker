@@ -117,6 +117,7 @@ const no_color = @import("tui/no_color.zig");
 const wait_budget = @import("util/deadline.zig");
 const elapsed = @import("util/elapsed.zig");
 const test_env = @import("util/test_env.zig");
+const build_mode = @import("util/build_mode.zig");
 
 /// Sourced from build.zig.zon's `.version` field via the `build_options`
 /// module (see build.zig), so the two can no longer drift apart.
@@ -2797,6 +2798,8 @@ fn schemaBytes(arena: std.mem.Allocator, filter: []const u8, pretty: bool) ![]u8
     try s.write("clanker");
     try s.objectField("version");
     try s.write(version);
+    try s.objectField("optimize");
+    try s.write(build_mode.name);
     try s.objectField("description");
     try s.write("Self-improving agent harness.");
     try s.objectField("output");
@@ -2874,6 +2877,8 @@ fn writeVersionJson(io: std.Io) !void {
     try s.write("clanker");
     try s.objectField("version");
     try s.write(version);
+    try s.objectField("optimize");
+    try s.write(build_mode.name);
     try s.endObject();
     try w.writeByte('\n');
     try writeStdOut(io, buf[0..w.end]);
@@ -8931,7 +8936,7 @@ fn handleConnection(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Confi
     // and reopened per request on the same fd.
     var peer_buf: [64]u8 = undefined;
     const peer_host: []const u8 = blk: {
-        const addr = stream.socket.address orelse break :blk "";
+        const addr = stream.socket.address;
         // `{f}` on an IpAddress renders `host:port`; the admission check
         // compares hosts, so keep only the part before the port separator.
         const rendered = std.fmt.bufPrint(&peer_buf, "{f}", .{addr}) catch break :blk "";
@@ -20363,6 +20368,7 @@ test "a bare invocation starts the REPL, and --help still asks for help" {
 
 test "version matches build.zig.zon" {
     try std.testing.expectEqualStrings(@import("build_options").version, version);
+    try std.testing.expectEqualStrings(build_mode.name, @import("util/build_mode.zig").name);
 }
 
 test "every session-taking command rejects malformed ids during parsing" {

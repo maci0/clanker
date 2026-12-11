@@ -33,6 +33,7 @@ const worktree = @import("improve/worktree.zig");
 const records_common = @import("records/common.zig");
 const cron = @import("schedule_cron");
 const build_options = @import("build_options");
+const build_mode = @import("util/build_mode.zig");
 const plat_os: []const u8 = switch (@import("builtin").os.tag) {
     .linux => "linux",
     .macos => "macos",
@@ -1088,7 +1089,7 @@ pub fn cmdDoctor(init: std.process.Init, json_mode: bool) !bool {
     var out = std.Io.File.stdout().writer(io, &.{});
     var rep = Report{ .w = &out.interface, .json = json_mode, .arena = arena };
     if (!json_mode) {
-        rep.w.print("clanker doctor {s} ({s}/{s})\n", .{ build_options.version, plat_os, plat_arch }) catch {};
+        rep.w.print("clanker doctor {s} ({s}/{s}) optimize={s}\n", .{ build_options.version, plat_os, plat_arch, build_mode.name }) catch {};
     }
 
     try runChecks(io, arena, init.environ_map, &rep);
@@ -1114,8 +1115,8 @@ pub fn cmdDoctor(init: std.process.Init, json_mode: bool) !bool {
     // Compact diagnostic line designed for copy-paste into bug reports and
     // support threads: version, platform, and outcome in one string.
     ew.print(
-        "diagnostic: clanker/{s} {s}/{s} provider={s} failures={d} warnings={d}\n",
-        .{ build_options.version, plat_os, plat_arch, rep.default_provider, rep.failures, rep.warnings },
+        "diagnostic: clanker/{s} {s}/{s} optimize={s} provider={s} failures={d} warnings={d}\n",
+        .{ build_options.version, plat_os, plat_arch, build_mode.name, rep.default_provider, rep.failures, rep.warnings },
     ) catch {};
     ew.flush() catch {};
     return rep.failures > 0;

@@ -39,6 +39,7 @@ pub fn main(minimal: std.process.Init.Minimal) !void {
     try expectStr(root, "clispec", "0.3");
     try expectStr(root, "name", "clanker");
     const version = try fieldStr(root, "version");
+    const schema_optimize = try fieldStr(root, "optimize");
     const output = try fieldObj(root, "output");
     try expectStr(output, "tty", "text");
     try expectStr(output, "piped", "text");
@@ -84,6 +85,7 @@ pub fn main(minimal: std.process.Init.Minimal) !void {
     const ver = try parseObject(arena, version_json.stdout);
     try expectStr(ver, "name", "clanker");
     try expectStr(ver, "version", version);
+    try expectStr(ver, "optimize", schema_optimize);
 
     const bad = try run(gpa, io, bin, &.{ "-o", "json", "--not-a-flag" }, &env, quiet);
     try expectExit(bad, 2);

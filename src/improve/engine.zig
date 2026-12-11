@@ -35,6 +35,7 @@ const redact = @import("../util/redact.zig");
 const prompt_fence = @import("../util/prompt_fence.zig");
 const atomic_write = @import("../util/atomic_write.zig");
 const disk_cap = @import("disk_cap.zig");
+const build_mode = @import("../util/build_mode.zig");
 const worktree_mod = @import("worktree.zig");
 const agent_loop = @import("../agent/loop.zig");
 const test_env = @import("../util/test_env.zig");
@@ -3025,7 +3026,7 @@ const GateTimer = struct {
 
     fn lap(self: *GateTimer, name: []const u8) void {
         const now = std.Io.Timestamp.now(self.io, .awake).nanoseconds;
-        log.log(.info, "gate timing: {s} {d}ms", .{ name, @divTrunc(now - self.last, std.time.ns_per_ms) });
+        log.log(.info, "gate timing: {s} {d}ms optimize={s}", .{ name, @divTrunc(now - self.last, std.time.ns_per_ms), build_mode.name });
         self.last = now;
     }
 };
@@ -3414,7 +3415,7 @@ fn checksZigShapeBroken(src: []const u8) ?[]const u8 {
         .{ .sig = "fn testGate(", .required = "return runZig(gpa, io, dir, &.{ \"build\", \"test\", \"--summary\", \"all\" }, \"zig build test\")", .allow = &.{}, .indent = 4 },
         .{ .sig = "fn toolsGate(", .required = "return runZigArgs(gpa, io, dir, argv.items, \"zig build tools\", gate_timeout_ms)", .allow = &.{}, .indent = 4 },
         .{ .sig = "fn fmtGate(", .required = "return runZigArgs(gpa, io, dir, argv.items, \"zig fmt --check\", gate_timeout_ms)", .allow = &.{ "changed_files.len == 0", "argv.items.len == 3" }, .indent = 4 },
-        .{ .sig = "fn lintGate(", .required = "hits += 1", .allow = &.{ "zig_count == 0" }, .indent = 16 },
+        .{ .sig = "fn lintGate(", .required = "hits += 1", .allow = &.{"zig_count == 0"}, .indent = 16 },
         .{ .sig = "fn toolDescriptorGate(", .required = "if (problems.items.len > 0)", .allow = &.{"FileNotFound"}, .indent = 4 },
         .{ .sig = "fn gitDenyGuardGate(", .required = "hasGitInExecAllow(", .allow = &.{}, .indent = 20 },
         // The one engine-called gate with no needle of its own in

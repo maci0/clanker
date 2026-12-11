@@ -234,6 +234,7 @@ comptime {
     _ = @import("util/http_client.zig");
     _ = @import("util/deadline.zig");
     _ = @import("util/sanitize.zig");
+    _ = @import("util/build_mode.zig");
     // The lock every subsystem without an `Io` handle shares (process table,
     // job table, A2A cache). Its exclusion property is only observable across
     // threads, so it carries its own test, and a `test` in a `src/` module
