@@ -25,7 +25,7 @@
 # Each review is written to <out>/<timestamp>-<prompt>.md. The agent reads the
 # repository with its own tools; nothing is patched unless --fix is given.
 
-set -uo pipefail
+set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT" || exit 1
 

@@ -299,6 +299,10 @@ pub fn build(b: *std.Build) void {
             // in a shipped binary had no stack guard behind it. Native
             // modules only: the wasm guests below have no protector runtime.
             .stack_protector = true,
+            // Position-independent code for the executable (ASLR). Zig 0.16
+            // has no `.pie` on `addExecutable` options; the field lives on
+            // the Compile step, set just below (`exe.pie = true`).
+            .pic = true,
             .imports = linkedHelperImports(b, exe_target, optimize, &.{
                 .{ .name = "zwasm", .module = zwasm_mod },
                 .{ .name = "build_options", .module = build_options.createModule() },
@@ -308,6 +312,7 @@ pub fn build(b: *std.Build) void {
             }, helper_char_len_mod),
         }),
     });
+    exe.pie = true;
     b.installArtifact(exe);
     // Vendored SQLite (session event store). Host-only: WASM guests never
     // link it; the store lives behind the harness like every native surface.
@@ -345,6 +350,7 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
             .strip = optimize != .Debug,
             .stack_protector = true,
+            .pic = true,
             .link_libc = true,
             .imports = &.{
                 .{ .name = "build_options", .module = build_options.createModule() },
@@ -352,6 +358,7 @@ pub fn build(b: *std.Build) void {
             },
         }),
     });
+    proxy_exe.pie = true;
     const proxy_step = b.step("proxy", "Build clanker-proxy (standalone compatibility proxy)");
     proxy_step.dependOn(&b.addInstallArtifact(proxy_exe, .{}).step);
 
