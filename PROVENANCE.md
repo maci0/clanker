@@ -25,6 +25,28 @@ Append dated changes with their request, evidence, and verification.
   files. No advisory scanner was run (none installed, and none may be
   installed); lockfiles were read in-tree instead.
 
+## 2026-12-11: numeric correctness — finite prices, saturating totals, byte units
+
+- `src/config.zig`: `validateModelParams` gains an explicit `isFinite`
+  check on temperature/top_p/cost rates (every comparison on NaN is false,
+  and `inf >= 0` passed the only cost guard); catalog fills in
+  `applyCatalogSpecs` now refuse non-finite or negative rates, since
+  validation ran before the fill. Note `jsonFloat` already refused
+  non-finite TOML floats at parse time, so the finite checks are the
+  programmatic/catalog defence-in-depth, not the parse path.
+- `src/stats/tokens.zig`: `aggregateFold` and `totals` fold every u64
+  counter with saturating `+|` instead of `+=` (wrap in ReleaseFast, panic
+  in Debug on a near-max log line; a wrapped total reads as near-zero
+  usage and breaks every derived rate).
+- `ui/app/core/utils.js`: `fmtBytes` gains the gigabyte rung (6 GiB read
+  "6144 MB") and substitutes 0 for negative/non-finite counts like the
+  other formatters in the file.
+- Verified: `bun test ui/app/core/utils.test.mjs` 48 pass; `zig build
+  test -Dtest-filter` for `near-max`, `model NaN`, and
+  `unset model specs fill` green; `zig fmt --check` clean. Full
+  `zig build test` not run to completion (host contention across lanes;
+  filtered runs above cover every touched test).
+
 ## 2026-12-11: trim unreachable work from the REPL draw loop
 
 - `src/tui/repl.zig` `typeErasedDrawFn`: reuse the full-width

@@ -13,15 +13,23 @@
 export var view_digit_max = 9;
 
 export function fmtBytes(n) {
-  var value = n;
+  var count = typeof n === "number" && isFinite(n) && n > 0 ? n : 0;
+  var value = count;
   var unit = "byte";
 
-  if (n >= 1024 * 1024) { value = n / (1024 * 1024); unit = "megabyte"; }
-  else if (n >= 1024) { value = n / 1024; unit = "kilobyte"; }
+  /* Binary prefixes (1 kB here is 1024 bytes, matching the boundary this
+     has always used). The gigabyte rung matters: without it a 6 GiB
+     transcript (a few hundred MiB of history is ordinary here) formatted
+     as "6144 MB", and a negative or non-finite count formatted raw
+     ("-5 byte", "Infinity MB") instead of the zero the other formatters
+     in this file substitute. */
+  if (count >= 1024 * 1024 * 1024) { value = count / (1024 * 1024 * 1024); unit = "gigabyte"; }
+  else if (count >= 1024 * 1024) { value = count / (1024 * 1024); unit = "megabyte"; }
+  else if (count >= 1024) { value = count / 1024; unit = "kilobyte"; }
 
   return new Intl.NumberFormat(undefined, {
     style: "unit", unit, unitDisplay: "short",
-    maximumFractionDigits: unit === "megabyte" ? 1 : 0
+    maximumFractionDigits: unit === "byte" || unit === "kilobyte" ? 0 : 1
   }).format(value);
 }
 

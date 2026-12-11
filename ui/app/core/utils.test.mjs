@@ -496,6 +496,11 @@ test("fmtBytes switches units at the kibi and mebi boundaries", function () {
   assert.equal(fmtBytes(1024), "1 kB");
   assert.equal(fmtBytes(1048576), "1 MB");
   assert.equal(fmtBytes(2097152), "2 MB");
+  assert.equal(fmtBytes(1073741824), "1 GB");
+  assert.equal(fmtBytes(6442450944), "6 GB");
+  assert.equal(fmtBytes(-5), "0 byte");
+  assert.equal(fmtBytes(Infinity), "0 byte");
+  assert.equal(fmtBytes(NaN), "0 byte");
   assert.equal(fmtInt(1234), "1,234");
   assert.equal(fmtInt(undefined), "0");
   assert.equal(fmtInt("x"), "0");

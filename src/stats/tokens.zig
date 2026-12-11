@@ -460,20 +460,24 @@ fn aggregateFold(base: std.Io.Dir, io: std.Io, gpa: std.mem.Allocator, path: []c
                 .model = try alloc.dupe(u8, r.model),
             };
         }
-        gop.value_ptr.calls += 1;
-        gop.value_ptr.prompt_tokens += r.prompt_tokens;
-        gop.value_ptr.completion_tokens += r.completion_tokens;
-        gop.value_ptr.total_tokens += r.total_tokens;
-        gop.value_ptr.cache_hit += r.cache_hit;
-        gop.value_ptr.cache_miss += r.cache_miss;
+        // Saturating throughout (`+|`): plain `+=` wraps in ReleaseFast and
+        // panics in Debug once a hand-edited or corrupt log line carries a
+        // near-max token count. A wrapped total then reads as near-zero
+        // usage and breaks every rate derived from it.
+        gop.value_ptr.calls +|= 1;
+        gop.value_ptr.prompt_tokens +|= r.prompt_tokens;
+        gop.value_ptr.completion_tokens +|= r.completion_tokens;
+        gop.value_ptr.total_tokens +|= r.total_tokens;
+        gop.value_ptr.cache_hit +|= r.cache_hit;
+        gop.value_ptr.cache_miss +|= r.cache_miss;
         gop.value_ptr.cost = addCost(gop.value_ptr.cost, sanitizedCost(r.cost));
-        gop.value_ptr.duration_ms += r.duration_ms;
-        if (r.ok) gop.value_ptr.ok_calls += 1 else gop.value_ptr.error_calls += 1;
+        gop.value_ptr.duration_ms +|= r.duration_ms;
+        if (r.ok) gop.value_ptr.ok_calls +|= 1 else gop.value_ptr.error_calls +|= 1;
         if (r.ok) if (r.thinking_level) |level| {
-            if (std.mem.eql(u8, level, "low")) gop.value_ptr.thinking_low += 1;
-            if (std.mem.eql(u8, level, "medium")) gop.value_ptr.thinking_medium += 1;
-            if (std.mem.eql(u8, level, "high")) gop.value_ptr.thinking_high += 1;
-            if (std.mem.eql(u8, level, "xhigh")) gop.value_ptr.thinking_xhigh += 1;
+            if (std.mem.eql(u8, level, "low")) gop.value_ptr.thinking_low +|= 1;
+            if (std.mem.eql(u8, level, "medium")) gop.value_ptr.thinking_medium +|= 1;
+            if (std.mem.eql(u8, level, "high")) gop.value_ptr.thinking_high +|= 1;
+            if (std.mem.eql(u8, level, "xhigh")) gop.value_ptr.thinking_xhigh +|= 1;
         };
     }
     const out = alloc.alloc(Stat, by_key.count()) catch |err| {
@@ -513,23 +517,25 @@ fn aggregateFold(base: std.Io.Dir, io: std.Io, gpa: std.mem.Allocator, path: []c
 }
 
 /// Sums a slice of stats into one totals row (empty provider/model).
+/// Saturating (`+|`) for the same reason `aggregateFold` is: two rows each
+/// near u64 max must not wrap the total to a near-zero value.
 pub fn totals(stats: []const Stat) Stat {
     var t = Stat{ .provider = "", .model = "" };
     for (stats) |s| {
-        t.calls += s.calls;
-        t.prompt_tokens += s.prompt_tokens;
-        t.completion_tokens += s.completion_tokens;
-        t.total_tokens += s.total_tokens;
-        t.cache_hit += s.cache_hit;
-        t.cache_miss += s.cache_miss;
+        t.calls +|= s.calls;
+        t.prompt_tokens +|= s.prompt_tokens;
+        t.completion_tokens +|= s.completion_tokens;
+        t.total_tokens +|= s.total_tokens;
+        t.cache_hit +|= s.cache_hit;
+        t.cache_miss +|= s.cache_miss;
         t.cost = addCost(t.cost, s.cost);
-        t.duration_ms += s.duration_ms;
-        t.ok_calls += s.ok_calls;
-        t.error_calls += s.error_calls;
-        t.thinking_low += s.thinking_low;
-        t.thinking_medium += s.thinking_medium;
-        t.thinking_high += s.thinking_high;
-        t.thinking_xhigh += s.thinking_xhigh;
+        t.duration_ms +|= s.duration_ms;
+        t.ok_calls +|= s.ok_calls;
+        t.error_calls +|= s.error_calls;
+        t.thinking_low +|= s.thinking_low;
+        t.thinking_medium +|= s.thinking_medium;
+        t.thinking_high +|= s.thinking_high;
+        t.thinking_xhigh +|= s.thinking_xhigh;
     }
     return t;
 }
@@ -657,6 +663,21 @@ test "a non-finite or absurd cost in the log cannot reach the JSON surfaces" {
     try std.testing.expect(std.mem.indexOf(u8, json, "inf") == null);
     const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, json, .{});
     try std.testing.expectEqual(@as(i64, 4), parsed.object.get("stats").?.array.items[0].object.get("calls").?.integer);
+}
+
+test "near-max token counts saturate instead of wrapping the totals" {
+    const rows = [_]Stat{
+        .{ .provider = "a", .model = "m", .calls = std.math.maxInt(u64), .prompt_tokens = std.math.maxInt(u64) - 5, .total_tokens = std.math.maxInt(u64) - 5, .cache_hit = std.math.maxInt(u64), .cache_miss = std.math.maxInt(u64), .duration_ms = std.math.maxInt(u64) - 5 },
+        .{ .provider = "b", .model = "m", .calls = 10, .prompt_tokens = 100, .total_tokens = 100, .cache_hit = 1, .cache_miss = 1, .duration_ms = 100 },
+    };
+    const t = totals(&rows);
+    try std.testing.expectEqual(std.math.maxInt(u64), t.calls);
+    try std.testing.expectEqual(std.math.maxInt(u64), t.prompt_tokens);
+    try std.testing.expectEqual(std.math.maxInt(u64), t.total_tokens);
+    try std.testing.expectEqual(std.math.maxInt(u64), t.duration_ms);
+    // Both hit and miss saturate at max, so the rate stays 100; a wrapped
+    // pair would both read 0 and the rate would fall to 0.
+    try std.testing.expectApproxEqAbs(@as(f64, 100), t.cacheHitRate(), 0.001);
 }
 
 test "a negative cost in the log reads as zero, on the cached path too" {

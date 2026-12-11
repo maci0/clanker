@@ -2411,8 +2411,16 @@ pub const Config = struct {
                 if (!m.max_tokens_set) {
                     if (spec.max_tokens) |t| m.max_tokens = t;
                 }
-                if (m.cost_per_1m_input == null) m.cost_per_1m_input = spec.cost_per_1m_input;
-                if (m.cost_per_1m_output == null) m.cost_per_1m_output = spec.cost_per_1m_output;
+                // Negative catalog prices are refused here too: the snapshot
+                // is fetched data, and `validateModelParams` ran before it
+                // was applied, so a negative rate would otherwise reach the
+                // ledger unvalidated (see `sanitizedCost`).
+                if (m.cost_per_1m_input == null) if (spec.cost_per_1m_input) |c| {
+                    if (std.math.isFinite(c) and c >= 0) m.cost_per_1m_input = c;
+                };
+                if (m.cost_per_1m_output == null) if (spec.cost_per_1m_output) |c| {
+                    if (std.math.isFinite(c) and c >= 0) m.cost_per_1m_output = c;
+                };
                 if (m.display == null) m.display = spec.display;
                 if (m.capabilities.len == 0 and spec.capabilities.len > 0) m.capabilities = spec.capabilities;
             }
@@ -2420,27 +2428,31 @@ pub const Config = struct {
     }
 
     fn validateModelParams(provider_name: []const u8, model_name: []const u8, m: Model) !void {
+        // `isFinite` first in each range test: every `<`/`>` on NaN is false,
+        // so a NaN temperature/cost passed every range check below (inf
+        // costs passed `>= 0` too) and reached sampling params / the cost
+        // ledger, where it was only caught downstream or not at all.
         if (m.temperature) |t| {
-            if (t < 0 or t > 2) {
+            if (!std.math.isFinite(t) or t < 0 or t > 2) {
                 cfgLog(.error_, "models[\"{s}/{s}\"]: temperature {d} is outside 0..2", .{ provider_name, model_name, t });
                 return error.ModelTemperatureOutOfRange;
             }
         }
         if (m.top_p) |p| {
-            if (p < 0 or p > 1) {
+            if (!std.math.isFinite(p) or p < 0 or p > 1) {
                 cfgLog(.error_, "models[\"{s}/{s}\"]: top_p {d} is outside 0..1", .{ provider_name, model_name, p });
                 return error.ModelTopPOutOfRange;
             }
         }
         if (m.cost_per_1m_input) |c| {
-            if (c < 0) {
-                cfgLog(.error_, "models[\"{s}/{s}\"]: cost_per_1m_input must be >= 0", .{ provider_name, model_name });
+            if (!std.math.isFinite(c) or c < 0) {
+                cfgLog(.error_, "models[\"{s}/{s}\"]: cost_per_1m_input must be a finite number >= 0", .{ provider_name, model_name });
                 return error.ModelCostOutOfRange;
             }
         }
         if (m.cost_per_1m_output) |c| {
-            if (c < 0) {
-                cfgLog(.error_, "models[\"{s}/{s}\"]: cost_per_1m_output must be >= 0", .{ provider_name, model_name });
+            if (!std.math.isFinite(c) or c < 0) {
+                cfgLog(.error_, "models[\"{s}/{s}\"]: cost_per_1m_output must be a finite number >= 0", .{ provider_name, model_name });
                 return error.ModelCostOutOfRange;
             }
         }
@@ -4617,6 +4629,40 @@ test "model temperature outside 0..2 fails at load" {
         ,
     });
     try std.testing.expectError(error.ModelTemperatureOutOfRange, Config.load(io, arena, dir, "config.toml", "config.local.toml"));
+}
+
+test "model NaN or infinite params fail at load, not in sampling math" {
+    var env: test_env.Env = .init();
+    defer env.deinit();
+    const arena = env.arena();
+    const dir = env.tmp.dir;
+    const io = env.io();
+
+    // `jsonFloat` already refuses a non-finite TOML/JSON float at parse
+    // time, so the load fails with FieldNotNumber before validation ever
+    // runs. The `validateModelParams` finite checks cover values set any
+    // other way (a catalog fill, a programmatic Model); this pins the
+    // parse-layer half, which is the path `config.toml` actually takes.
+    for ([_]struct { line: []const u8, err: anyerror }{
+        .{ .line = "temperature = nan", .err = error.FieldNotNumber },
+        .{ .line = "cost_per_1m_input = inf", .err = error.FieldNotNumber },
+        .{ .line = "cost_per_1m_output = nan", .err = error.FieldNotNumber },
+    }) |c| {
+        const data = try std.fmt.allocPrint(arena,
+            \\default_provider = "deepseek"
+            \\
+            \\[providers.deepseek]
+            \\base_url = "https://api.deepseek.com"
+            \\api_key_env = "DEEPSEEK_API_KEY"
+            \\
+            \\[models."deepseek/deepseek-chat"]
+            \\provider = "deepseek"
+            \\{s}
+            \\
+        , .{c.line});
+        try dir.writeFile(io, .{ .sub_path = "config.toml", .data = data });
+        try std.testing.expectError(c.err, Config.load(io, arena, dir, "config.toml", "config.local.toml"));
+    }
 }
 
 test "web.allow parses hostname entries onto Config" {
