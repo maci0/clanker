@@ -24,7 +24,14 @@ concurrency:
   # the fast cancel. Queueing a tag run rather than cancelling it cannot wedge
   # the ref for good: every job here carries a `timeout-minutes`, so the queued
   # run starts once the running one is killed by its own budget.
-  group: ci-${{ github.ref }}
+  #
+  # The scheduled run gets its own group on the same ref: it is a weekly
+  # canary for an unchanged tree, and sharing the push group let a Monday
+  # 04:17 cron cancel a push-triggered verify on main (or a push cancel the
+  # canary), silently discarding whichever signal arrived second. Tag
+  # pushes and a manual re-dispatch of the same tag deliberately keep
+  # sharing one group, per the paragraph above.
+  group: ci-${{ github.ref }}${{ github.event_name == 'schedule' && '-scheduled' || '' }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 # Same pinned environment for every job. The fixed epoch keeps timestamps in
@@ -334,6 +341,19 @@ jobs:
         with:
           bun-version: ${{ steps.bunpin.outputs.version }}
 
+      # Same bun download cache as the verify job, keyed the same way (the
+      # runner.os segment keeps the macOS entry separate from linux's):
+      # `zig build test` below runs the JS suites, and without the cache
+      # every macOS run re-downloaded the lockfile's tarballs into an empty
+      # install cache.
+      - name: Cache Bun dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ steps.bunpin.outputs.version }}-${{ hashFiles('bun.lock', 'tools/ts/bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-${{ steps.bunpin.outputs.version }}-
+
       # Same reason as the verify job: build.zig refuses pristine upstream
       # dependencies, and the patches must land after extraction.
       - name: Apply dependency patches
@@ -358,6 +378,12 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/')
     needs: [verify, verify-macos]
     strategy:
+      # The default fail-fast cancels every remaining leg when one fails, so
+      # a broken first target hides whether the other three still build --
+      # and a release decision wants all four answers, not the first failure
+      # plus three cancellations. Publishing still needs every leg green
+      # (release-publish `needs` this job), so this only buys diagnostics.
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-24.04
