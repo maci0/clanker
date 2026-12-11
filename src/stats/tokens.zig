@@ -83,7 +83,11 @@ pub const Stat = struct {
     }
 
     pub fn cacheHitRate(self: *const Stat) f64 {
-        const cached = self.cache_hit + self.cache_miss;
+        // Saturating: both are u64 sums over the log, and plain `+` wraps
+        // (ReleaseFast) or panics (Debug) at 2^64. Saturating keeps the
+        // ratio finite and near 100% instead of dividing by a wrapped
+        // near-zero denominator. Same shape as turn_stats.cacheHitRate.
+        const cached = self.cache_hit +| self.cache_miss;
         if (cached == 0) return 0;
         return @as(f64, @floatFromInt(self.cache_hit)) / @as(f64, @floatFromInt(cached)) * 100.0;
     }
@@ -725,6 +729,10 @@ test "append + aggregate groups by provider/model and sums" {
     try std.testing.expectEqual(@as(u64, 2), stats[1].calls);
     try std.testing.expectEqual(@as(u64, 350), stats[1].total_tokens);
     try std.testing.expectApproxEqAbs(@as(f64, 90.0), stats[0].cacheHitRate(), 0.01);
+    // Saturating denominator: a log whose hit+miss crosses u64 max must
+    // read ~100%, not divide by a wrapped near-zero total.
+    const saturated = Stat{ .provider = "p", .model = "m", .cache_hit = std.math.maxInt(u64), .cache_miss = std.math.maxInt(u64) };
+    try std.testing.expectApproxEqAbs(@as(f64, 100), saturated.cacheHitRate(), 0.001);
     try std.testing.expectEqual(@as(u64, 1), stats[0].ok_calls);
     try std.testing.expectEqual(@as(u64, 0), stats[0].error_calls);
 

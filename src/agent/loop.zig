@@ -2118,7 +2118,12 @@ pub const Agent = struct {
     fn recordUsage(self: *Agent, u: types.Usage) void {
         self.stats.total_prompt_tokens += u.prompt_tokens;
         self.stats.total_completion_tokens += u.completion_tokens;
-        self.stats.total_tokens += u.prompt_tokens + u.completion_tokens;
+        // Saturating u32 add widened to u64: prompt and completion are each
+        // u32 provider-reported counts, so their plain sum overflows u32
+        // above 4G tokens (panic in Debug, wrap in ReleaseFast) even though
+        // the u64 running total holds it. Same saturating shape as
+        // proxy/proxy_transcode's total_tokens derivation.
+        self.stats.total_tokens += @as(u64, u.prompt_tokens) + @as(u64, u.completion_tokens);
         self.stats.total_cache_hit_tokens += u.prompt_cache_hit_tokens;
         self.stats.total_cache_miss_tokens += u.prompt_cache_miss_tokens;
         const active = self.provider.activeModel();
@@ -3603,6 +3608,32 @@ pub fn lastAssistantProse(messages: []const types.Message) ?[]const u8 {
         if (std.mem.trim(u8, c, " \t\r\n").len > 0) return c;
     }
     return null;
+}
+
+test "recordUsage widens prompt+completion past u32 max instead of wrapping" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var env = std.process.Environ.Map.init(std.testing.allocator);
+    defer env.deinit();
+    var cfg = config.Config{};
+    var ctx = client.Ctx{ .io = std.testing.io, .gpa = std.testing.allocator, .environ_map = &env, .cfg = &cfg };
+    var provider = try config.Provider.single(arena, "test", "", .openai_compat, "test", .{});
+    var reg = registry.Registry{};
+    var agent = Agent{
+        .ctx = &ctx,
+        .arena = arena,
+        .provider = &provider,
+        .cfg = &cfg,
+        .reg = &reg,
+        .tool_defs = &.{},
+        .max_iterations = 1,
+        .system_prompt_text = "",
+    };
+    defer agent.deinit();
+    agent.recordUsage(.{ .prompt_tokens = 4_000_000_000, .completion_tokens = 500_000_000, .total_tokens = 0 });
+    try std.testing.expectEqual(@as(u64, 4_500_000_000), agent.stats.total_tokens);
+    try std.testing.expectEqual(@as(u64, 4_000_000_000), agent.stats.total_prompt_tokens);
 }
 
 test "trimReasoningLog rewrites the log owner-only" {

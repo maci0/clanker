@@ -130,7 +130,14 @@ pub fn jsonNum(obj: std.json.ObjectMap, key: []const u8) ?f64 {
 
 fn jsonU32(obj: std.json.ObjectMap, key: []const u8) ?u32 {
     const n = jsonNum(obj, key) orelse return null;
-    if (n <= 0 or n > @as(f64, @floatFromInt(std.math.maxInt(u32))) or n != @trunc(n)) return null;
+    // Bound against 2^32, not maxInt(u32) as f64: maxInt(u32) is not
+    // representable in f64 and rounds up to exactly 2^32, so a guard of
+    // `n > floatFromInt(maxInt(u32))` admits n == 2^32, whose `@trunc` to
+    // u32 traps in Debug and wraps to 0 in ReleaseFast (a context window
+    // of zero). `n >= 4294967296.0` is the first f64 past the last valid
+    // u32, and every u32 is exactly representable below it, so the
+    // truncating conversion after it is defined.
+    if (n < 1 or n >= 4294967296.0 or n != @trunc(n)) return null;
     return @as(u32, @trunc(n));
 }
 

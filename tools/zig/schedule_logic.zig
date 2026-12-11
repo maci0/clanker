@@ -144,7 +144,9 @@ pub fn parseTzOffset(f: f64) TzOffsetError!i32 {
 }
 
 /// The next free `sch-N`. Sequential, never reused, so a removed id keeps
-/// meaning the job the ledger already recorded.
+/// meaning the job the ledger already recorded. Saturating at maxInt(u32):
+/// `sch-4294967295` already in the store must not wrap to `sch-0`, which
+/// would alias a live job's id.
 pub fn nextId(arena: std.mem.Allocator, ids: []const []const u8) ![]const u8 {
     var highest: u32 = 0;
     for (ids) |id| {
@@ -152,7 +154,7 @@ pub fn nextId(arena: std.mem.Allocator, ids: []const []const u8) ![]const u8 {
         const n = std.fmt.parseInt(u32, id["sch-".len..], 10) catch continue;
         if (n > highest) highest = n;
     }
-    return std.fmt.allocPrint(arena, "sch-{d}", .{highest + 1});
+    return std.fmt.allocPrint(arena, "sch-{d}", .{highest +| 1});
 }
 
 /// A spec that parses but can never match (`0 0 30 2 *`) is refused at add
@@ -318,6 +320,8 @@ test "ids are sequential and never reuse a removed one" {
     try std.testing.expectEqualStrings("sch-3", try nextId(arena, &gap));
     const named = [_][]const u8{"nightly"};
     try std.testing.expectEqualStrings("sch-1", try nextId(arena, &named));
+    const maxed = [_][]const u8{"sch-4294967295"};
+    try std.testing.expectEqualStrings("sch-4294967295", try nextId(arena, &maxed));
 }
 
 test "validateCron distinguishes parse failure from impossible dates" {

@@ -423,7 +423,11 @@ fn parseResponse(arena: std.mem.Allocator, body: []const u8, err_detail: ?*?[]co
         usage = .{
             .prompt_tokens = p.tokens,
             .completion_tokens = u.output_tokens,
-            .total_tokens = p.tokens + u.output_tokens,
+            // Both are u32 provider counts; widen before adding so a
+            // prompt+output above 2^32 saturates at maxInt(u32) instead of
+            // wrapping (ReleaseFast) or panicking (Debug). Same shape as
+            // api.zig's accumulator total.
+            .total_tokens = @intCast(@min(@as(u64, p.tokens) + @as(u64, u.output_tokens), @as(u64, std.math.maxInt(u32)))),
             .prompt_cache_hit_tokens = p.cache_hit_tokens,
             .prompt_cache_miss_tokens = p.cache_miss_tokens,
         };
@@ -615,6 +619,20 @@ test "anthropic response parse keeps a no-argument tool call and counts cached p
     try std.testing.expectEqual(@as(u32, 10), u.prompt_cache_hit_tokens);
     try std.testing.expectEqual(@as(u32, 45), u.prompt_cache_miss_tokens);
     try std.testing.expectEqual(@as(u32, 90), u.total_tokens);
+}
+
+test "parseResponse saturates total_tokens above u32 max" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    // prompt (input+cache) and output each near u32 max: their sum exceeds
+    // 2^32, so plain u32 `+` wraps to a small total (ReleaseFast) or
+    // panics (Debug). Saturating at maxInt keeps the stored total honest.
+    const body =
+        \\{"content":[{"type":"text","text":"hi"}],"usage":{"input_tokens":4000000000,"output_tokens":500000000,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}
+    ;
+    const resp = try parseResponse(arena, body, null);
+    try std.testing.expectEqual(@as(u32, std.math.maxInt(u32)), resp.usage.?.total_tokens);
 }
 
 test "a large tool input is not truncated" {

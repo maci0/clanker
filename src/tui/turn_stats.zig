@@ -380,6 +380,9 @@ test "cacheHitRate is null when the provider reported no cache accounting" {
     try std.testing.expectEqual(@as(?f64, null), cacheHitRate(0, 0));
     try std.testing.expectApproxEqAbs(@as(f64, 80), cacheHitRate(800, 200).?, 0.001);
     try std.testing.expectApproxEqAbs(@as(f64, 0), cacheHitRate(0, 200).?, 0.001);
+    // Saturating denominator: hit+miss at u64 max must not wrap to a
+    // near-zero divisor (which would print a hit rate far above 100%).
+    try std.testing.expectApproxEqAbs(@as(f64, 100), cacheHitRate(std.math.maxInt(u64), std.math.maxInt(u64)).?, 0.001);
 }
 
 test "contextPercent needs a window to be a percentage of" {
