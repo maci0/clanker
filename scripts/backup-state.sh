@@ -140,7 +140,7 @@ trap 'cleanup_staging; exit 143' TERM
 trap 'cleanup_staging; exit 130' INT
 trap 'cleanup_staging; exit 129' HUP
 
-# Every SQLite database in the store is WAL-mode (`src/util/sqlite.zig` sets
+# Every SQLite database in the store is WAL-mode (`src/agent/sqlite.zig` sets
 # journal_mode=WAL on open) and stays open for the life of a serve/repl: one
 # per conversation under `state/sessions/<id>.db`, the replicated
 # conversations of every peer under `state/mesh/<owner>/sessions/<id>.db`

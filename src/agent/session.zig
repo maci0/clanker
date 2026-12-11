@@ -7,7 +7,7 @@
 
 const std = @import("std");
 const types = @import("../llm/types.zig");
-const sqlite = @import("../util/sqlite.zig");
+const sqlite = @import("sqlite.zig");
 const session_events = @import("session_events.zig");
 const session_fts = @import("session_fts.zig");
 const ensure_dir = @import("../util/ensure_dir.zig");

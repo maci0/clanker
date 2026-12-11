@@ -259,7 +259,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
 
-    // Translated sqlite3.h for src/util/sqlite.zig. 0.16 deprecates @cImport;
+    // Translated sqlite3.h for src/agent/sqlite.zig. 0.16 deprecates @cImport;
     // C translation lives in the build system, so the header is translated
     // once per target and imported as a module ("sqlite3_h"). One per target:
     // the harness builds against `exe_target` while `zig build test` compiles

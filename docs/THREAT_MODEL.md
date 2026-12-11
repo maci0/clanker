@@ -176,7 +176,7 @@ command"; none carries client authentication. Enumerated as T9.
 - `state/models-dev.json` snapshot (fetched from models.dev at runtime), parsed as
   config-adjacent JSON.
 - Saved sessions loaded from `state/sessions/<id>.db` (WAL-mode SQLite, one db per
-  conversation, `src/agent/session.zig:35`, `src/util/sqlite.zig`), goal records from
+  conversation, `src/agent/session.zig:35`, `src/agent/sqlite.zig`), goal records from
   `state/goals.json`, board from `state/board*.json`; on-disk state is a trust boundary (see T5).
 
 ### Deployment / dependency surface

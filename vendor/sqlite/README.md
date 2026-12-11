@@ -22,7 +22,7 @@ Two files, used only by the host binary and the host test build:
   `-DSQLITE_OMIT_LOAD_EXTENSION` (no runtime code loading — the sandbox
   invariant), `-DSQLITE_DQS=0`, `-DSQLITE_OMIT_DEPRECATED`, and
   `-DSQLITE_DEFAULT_MEMSTATUS=0`.
-- `sqlite3.h` — the header, reached by src/util/sqlite.zig through
+- `sqlite3.h` — the header, reached by src/agent/sqlite.zig through
   `@cImport`.
 
 The shell (`shell.c`) and extension headers are not vendored; nothing here

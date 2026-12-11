@@ -1,5 +1,10 @@
 //! Minimal Zig binding over the vendored SQLite amalgamation (vendor/sqlite).
 //!
+//! Lives beside its only consumers (the session-event store and the session
+//! replica sync) rather than in `util/`: it is host-only by the header below
+//! and no guest, `tools/zig/` helper, or second subsystem reaches it, so
+//! `util/` would only advertise a shared surface that does not exist.
+//!
 //! Host-only by design: WASM guests never link SQLite. The surface is the
 //! small slice the session event store needs — open/close, exec, prepared
 //! statements with text/int binds and columns, last-insert-rowid — plus the
@@ -16,8 +21,8 @@ const c = @import("sqlite3_h");
 // name for "state that holds conversation text", and sqlite3_open_v2 has no
 // std.Io handle to create the file through, so this module chmods the path
 // the C library opened for it.
-const atomic_write = @import("atomic_write.zig");
-const log = @import("log.zig");
+const atomic_write = @import("../util/atomic_write.zig");
+const log = @import("../util/log.zig");
 
 pub const Error = error{
     OpenFailed,
@@ -307,7 +312,7 @@ fn tightenDbFiles(path: [:0]const u8) void {
     }
 }
 
-const test_env = @import("test_env.zig");
+const test_env = @import("../util/test_env.zig");
 
 fn expectOwnerOnly(io: std.Io, path: []const u8) !void {
     const st = try std.Io.Dir.cwd().statFile(io, path, .{});

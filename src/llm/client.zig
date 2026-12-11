@@ -21,6 +21,7 @@ const stream = @import("stream.zig");
 const cache_cold = @import("cache_cold.zig");
 const rate_limit = @import("rate_limit.zig");
 const elapsed = @import("../util/elapsed.zig");
+const http_abort = @import("../util/http_abort.zig");
 const build_options = @import("build_options");
 
 /// Reported to providers as the `User-Agent` header. Built from
@@ -47,132 +48,12 @@ pub const http_scratch_buf_bytes: usize = 8192;
 /// chunk is enough. A chunk size, not a cap (`resp_cap` bounds the body).
 const err_body_buf_bytes: usize = 16384;
 
-/// Lets a caller on another thread rescue a `chat` that is blocked reading a
-/// response which is never going to arrive.
-///
-/// **Why this has to exist.** `Io.Future.cancel` does not rescue it.
-/// `Threaded.waitForCancelWithSignaling` only signals a thread it believes is
-/// parked in a *cancelable* syscall, and a blocking read on an established
-/// connection is not one, so cancel itself futex-waits with a null timeout and
-/// never returns — the canceller wedges alongside the thread it was trying to
-/// cancel. `std.http.Client` has no read timeout to fall back on either:
-/// `ConnectTcpOptions.timeout` is declared and never referenced. So a host that
-/// accepts a connection and then says nothing hangs `clanker providers check`
-/// forever, which is the failure `pingWithTimeout` exists to prevent.
-///
-/// **The lever.** `shutdown(2)` on the socket makes the blocked read return
-/// end-of-stream. Verified on this platform in isolation before this was built:
-/// a thread blocked in `recv` returns `b''` 0.5s after another thread calls
-/// `shutdown(SHUT_RDWR)`. `close` also unblocks it, with `EBADF`, but closing an
-/// fd another thread is actively reading invites the descriptor-reuse race;
-/// shutting the socket down leaves the fd valid and lets its owner free it on
-/// its own unwind.
-///
-/// **Why this is not a use-after-free.** `trigger` only shuts sockets down. It
-/// frees nothing and closes nothing. The worker still owns its `http.Client`
-/// and still runs its own `defer client.deinit()`; all it sees is a read that
-/// ends early, which it already handles as a transport error. `disarm` takes
-/// the same mutex `trigger` holds, so a `chat` returning cannot pull the client
-/// out from under an in-flight `trigger` — it blocks until that call is done.
-///
-/// Lock order is `Abort.mutex` then `ConnectionPool.mutex`, and nothing takes
-/// them the other way round: the worker touches the pool alone during normal
-/// operation and `Abort.mutex` alone at arm/disarm.
-pub const Abort = struct {
-    mutex: std.Io.Mutex = .init,
-    /// Non-null only while a `chat` on some thread is using this client.
-    client: ?*std.http.Client = null,
-    /// Latched by `trigger`, including a trigger that found nothing armed.
-    /// The retry loops read it to refuse a retry after a deliberate abort:
-    /// the transport error a shutdown produces is retryable by shape, and a
-    /// retried attempt opens a fresh connection that the one-shot watchdog
-    /// which already fired would never shut down — the request then blocks
-    /// forever in a read nothing will unblock.
-    triggered: std.atomic.Value(bool) = .init(false),
-
-    /// Point this handle at the client `chat` is about to use.
-    pub fn arm(self: *Abort, io: std.Io, c: *std.http.Client) void {
-        self.mutex.lockUncancelable(io);
-        defer self.mutex.unlock(io);
-        self.client = c;
-    }
-
-    /// Stop pointing at a client that is about to be destroyed. Blocks until
-    /// any concurrent `trigger` has finished with it.
-    pub fn disarm(self: *Abort, io: std.Io) void {
-        self.mutex.lockUncancelable(io);
-        defer self.mutex.unlock(io);
-        self.client = null;
-    }
-
-    /// Shut down every connection the armed client currently holds, so a read
-    /// blocked on any of them returns instead of waiting forever. Safe to call
-    /// when nothing is armed (does nothing) and safe to call more than once.
-    pub fn trigger(self: *Abort, io: std.Io) void {
-        self.mutex.lockUncancelable(io);
-        defer self.mutex.unlock(io);
-        // Latch before checking what is armed: a trigger that raced ahead of
-        // `arm` still means "this call is over", and the request must see
-        // that the moment it next consults the flag.
-        self.triggered.store(true, .release);
-        const c = self.client orelse return;
-
-        c.connection_pool.mutex.lockUncancelable(io);
-        defer c.connection_pool.mutex.unlock(io);
-        var it = c.connection_pool.used.first;
-        while (it) |node| : (it = node.next) {
-            const conn: *std.http.Client.Connection = @alignCast(@fieldParentPtr("pool_node", node));
-            // Both directions: the read is what is stuck, but a half-written
-            // request should not be left to dribble out either. A connection
-            // that has already been torn down reports an error here, which is
-            // exactly the state we were trying to reach.
-            conn.stream_reader.stream.shutdown(io, .both) catch {};
-        }
-    }
-};
-
-/// Waits for one concurrent fetch task under a wall-clock budget, returning
-/// false when the budget is spent or the wait itself was cancelled. The task
-/// must set `done` on every exit, or the waiter is never woken.
-///
-/// On timeout the armed connections are shut down *before* the task is
-/// cancelled: `Io.Future.cancel` cannot rescue a thread parked in a blocking
-/// read on an established connection and would wedge the canceller alongside
-/// it, whereas `shutdown(2)` makes that read return end-of-stream so the task
-/// unwinds on its own (see `Abort`).
-pub fn awaitTaskWithTimeout(
-    io: std.Io,
-    done: *std.Io.Event,
-    future: anytype,
-    abort: *Abort,
-    timeout_ms: u32,
-) bool {
-    const deadline: std.Io.Clock.Timestamp = .fromNow(io, .{
-        .clock = .awake,
-        .raw = .{ .nanoseconds = @as(i96, timeout_ms) * std.time.ns_per_ms },
-    });
-    while (!done.isSet()) {
-        done.waitTimeout(io, .{ .deadline = deadline }) catch |err| switch (err) {
-            // Spurious wakeups report Timeout too, so the deadline decides
-            // whether the budget is really spent, not this return.
-            error.Timeout => {
-                if (done.isSet()) break;
-                if (deadline.durationFromNow(io).raw.nanoseconds > 0) continue;
-                abort.trigger(io);
-                // cancel() joins the task, so nothing is left writing into
-                // caller memory after this returns.
-                _ = future.cancel(io);
-                return false;
-            },
-            error.Canceled => {
-                abort.trigger(io);
-                _ = future.cancel(io);
-                return false;
-            },
-        };
-    }
-    return true;
-}
+/// The watchdog handle and its waiter live in `util/http_abort`
+/// (see that file for why: the token minters wait through the same machinery
+/// without importing this client). Re-exported here so the client's public
+/// surface (`Ctx.abort`, `DeadlineWatch`) keeps its spelling.
+pub const Abort = http_abort.Abort;
+pub const awaitTaskWithTimeout = http_abort.awaitTaskWithTimeout;
 
 pub const Ctx = struct {
     io: std.Io,

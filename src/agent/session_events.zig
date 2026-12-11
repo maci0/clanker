@@ -14,7 +14,7 @@
 //! HTTP API. Replicas live at `state/mesh/<owner>/sessions/<id>.db`.
 
 const std = @import("std");
-const sqlite = @import("../util/sqlite.zig");
+const sqlite = @import("sqlite.zig");
 const log = @import("../util/log.zig");
 
 /// The events table lives in the session's own database (`<id>.db`); this

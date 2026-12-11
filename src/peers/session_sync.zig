@@ -14,7 +14,7 @@
 //! via GET /api/sessions/<id>/events?after=.
 
 const std = @import("std");
-const sqlite = @import("../util/sqlite.zig");
+const sqlite = @import("../agent/sqlite.zig");
 const session_events = @import("../agent/session_events.zig");
 const session_mod = @import("../agent/session.zig");
 const ensure_dir = @import("../util/ensure_dir.zig");

@@ -205,7 +205,7 @@ comptime {
     _ = @import("util/redact.zig");
     _ = @import("util/append_line.zig");
     _ = @import("util/atomic_write.zig");
-    _ = @import("util/sqlite.zig");
+    _ = @import("agent/sqlite.zig");
     _ = @import("util/plugin_state.zig");
     _ = @import("util/file_lock.zig");
     _ = @import("util/cas_lock.zig");
@@ -232,6 +232,7 @@ comptime {
     _ = @import("util/fuzz_corpus.zig");
     _ = @import("util/alarm_store.zig");
     _ = @import("util/http_client.zig");
+    _ = @import("util/http_abort.zig");
     _ = @import("util/deadline.zig");
     _ = @import("util/sanitize.zig");
     _ = @import("util/build_mode.zig");

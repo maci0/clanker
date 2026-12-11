@@ -20,7 +20,7 @@ const std = @import("std");
 const log = @import("../util/log.zig");
 const elapsed = @import("../util/elapsed.zig");
 const gcp_jwt = @import("gcp_jwt.zig");
-const client = @import("client.zig");
+const http_abort = @import("../util/http_abort.zig");
 const build_options = @import("build_options");
 
 const scope = "https://www.googleapis.com/auth/cloud-platform";
@@ -269,7 +269,7 @@ const PostArgs = struct {
 /// The client is created *here* rather than passed in: `abort` has to point at
 /// a live client for the whole blocking read and at nothing once it is torn
 /// down, and owning both in one scope is what makes that pairing checkable.
-fn postTokenTask(args: PostArgs, abort: *client.Abort, done: *std.Io.Event) PostOutcome {
+fn postTokenTask(args: PostArgs, abort: *http_abort.Abort, done: *std.Io.Event) PostOutcome {
     defer done.set(args.io);
 
     var http: std.http.Client = .{ .allocator = args.gpa, .io = args.io };
@@ -296,27 +296,27 @@ fn postTokenTask(args: PostArgs, abort: *client.Abort, done: *std.Io.Event) Post
 
 /// Runs `postTokenTask` under a wall-clock ceiling, returning null when the
 /// budget is spent. The abort-before-cancel ordering that unstick a wedged
-/// read lives in `client.awaitTaskWithTimeout`.
+/// read lives in `http_abort.awaitTaskWithTimeout`.
 ///
 /// A missing worker is reported as a transport failure rather than falling back
 /// to an unbounded call: an ungoverned wait under `cache_mutex` is the failure
 /// being prevented.
 fn postWithTimeout(io: std.Io, args: PostArgs, timeout_ms: u32) ?PostOutcome {
-    var abort: client.Abort = .{};
+    var abort: http_abort.Abort = .{};
     var done: std.Io.Event = .unset;
 
     if (timeout_ms == 0) return postTokenTask(args, &abort, &done);
 
     var future = io.concurrent(postTokenTask, .{ args, &abort, &done }) catch |err|
         return .{ .transport = @errorName(err) };
-    if (!client.awaitTaskWithTimeout(io, &done, &future, &abort, timeout_ms)) return null;
+    if (!http_abort.awaitTaskWithTimeout(io, &done, &future, &abort, timeout_ms)) return null;
     return future.await(io);
 }
 
 /// Wall-clock ceiling for one token exchange.
 ///
 /// `std.http.Client` has no read timeout of its own (`ConnectTcpOptions.timeout`
-/// is declared and never referenced -- see `client.Abort`), so a token endpoint
+/// is declared and never referenced -- see `http_abort.Abort`), so a token endpoint
 /// that resolves, accepts the connection and then says nothing blocks the
 /// calling thread forever. Unbounded here it is worse than an unbounded chat:
 /// `get` holds `cache_mutex` across the whole exchange, so one wedged

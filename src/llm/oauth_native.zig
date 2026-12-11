@@ -7,7 +7,7 @@
 const std = @import("std");
 const plugin_api = @import("oauth_plugins/api.zig");
 const store = @import("oauth_store.zig");
-const llm_client = @import("client.zig");
+const http_abort = @import("../util/http_abort.zig");
 const build_options = @import("build_options");
 
 const Sha256 = std.crypto.hash.sha2.Sha256;
@@ -166,7 +166,7 @@ const PostArgs = struct {
     content_type: []const u8 = "application/x-www-form-urlencoded",
 };
 
-fn postTask(args: PostArgs, abort: *llm_client.Abort, done: *std.Io.Event) PostOutcome {
+fn postTask(args: PostArgs, abort: *http_abort.Abort, done: *std.Io.Event) PostOutcome {
     defer done.set(args.io);
     var http: std.http.Client = .{ .allocator = args.gpa, .io = args.io };
     defer http.deinit();
@@ -189,26 +189,10 @@ fn postTask(args: PostArgs, abort: *llm_client.Abort, done: *std.Io.Event) PostO
 }
 
 fn postWithTimeout(io: std.Io, args: PostArgs, timeout_ms: u32) ?PostOutcome {
-    var abort: llm_client.Abort = .{};
+    var abort: http_abort.Abort = .{};
     var done: std.Io.Event = .unset;
     var future = io.concurrent(postTask, .{ args, &abort, &done }) catch |err| return .{ .transport = @errorName(err) };
-    const deadline: std.Io.Clock.Timestamp = .fromNow(io, .{ .clock = .awake, .raw = .{ .nanoseconds = @as(i96, timeout_ms) * std.time.ns_per_ms } });
-    while (!done.isSet()) {
-        done.waitTimeout(io, .{ .deadline = deadline }) catch |err| switch (err) {
-            error.Timeout => {
-                if (done.isSet()) break;
-                if (deadline.durationFromNow(io).raw.nanoseconds > 0) continue;
-                abort.trigger(io);
-                _ = future.cancel(io);
-                return null;
-            },
-            error.Canceled => {
-                abort.trigger(io);
-                _ = future.cancel(io);
-                return null;
-            },
-        };
-    }
+    if (!http_abort.awaitTaskWithTimeout(io, &done, &future, &abort, timeout_ms)) return null;
     return future.await(io);
 }
 

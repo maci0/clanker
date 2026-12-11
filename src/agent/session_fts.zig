@@ -9,7 +9,7 @@
 //! degrades to the linear scan.
 
 const std = @import("std");
-const sqlite = @import("../util/sqlite.zig");
+const sqlite = @import("sqlite.zig");
 const log = @import("../util/log.zig");
 const types = @import("../llm/types.zig");
 
