@@ -433,15 +433,7 @@ pub const Provider = struct {
         return self.activeModel().tool_schema orelse self.tool_schema orelse .openai;
     }
 
-    /// Wire encoding for the active model's reasoning knob: model, then
-    /// provider, then the flat `reasoning_effort` field. The OpenAI-compatible
-    /// wire's spelling of `thinkingSchemaOr`, kept for callers that are only
-    /// ever on that wire.
-    pub fn effectiveThinkingSchema(self: *const Provider) ThinkingSchema {
-        return self.thinkingSchemaOr(.reasoning_effort);
-    }
-
-    /// The same model-then-provider chain with the wire kind's own shape at
+    /// Model-then-provider reasoning-knob chain with the wire kind's own shape at
     /// the bottom. The provider codec passes it, because which reasoning field
     /// an endpoint accepts is a property of the wire and not of config, and
     /// [ADR 0004](../docs/adrs/0004-providers-are-a-native-vtable-not-wasm.md)
@@ -5597,10 +5589,10 @@ test "tool_schema and thinking_schema parse on providers and models, model wins"
     var n = cfg.providers.get("n").?;
     n.default_model = "plain";
     try std.testing.expectEqual(ToolSchema.openai, n.effectiveToolSchema());
-    try std.testing.expectEqual(ThinkingSchema.thinking, n.effectiveThinkingSchema());
+    try std.testing.expectEqual(ThinkingSchema.thinking, n.thinkingSchemaOr(.reasoning_effort));
     n.default_model = "bare";
     try std.testing.expectEqual(ToolSchema.none, n.effectiveToolSchema());
-    try std.testing.expectEqual(ThinkingSchema.none, n.effectiveThinkingSchema());
+    try std.testing.expectEqual(ThinkingSchema.none, n.thinkingSchemaOr(.reasoning_effort));
 }
 
 test "an unknown thinking_schema is rejected at load" {

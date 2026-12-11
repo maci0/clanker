@@ -982,13 +982,6 @@ fn freeSession(sess: *Session) void {
     sess.gpa.destroy(sess);
 }
 
-/// Keeps a live session alive across a `handle` call, so a concurrent
-/// `dropLive` defers the free instead of pulling the buffers out from under
-/// the driver. Pair with `releaseLive`.
-pub fn retainLive(sess: *Session) void {
-    _ = sess.refs.fetchAdd(1, .acq_rel);
-}
-
 pub fn releaseLive(sess: *Session) void {
     if (sess.refs.fetchSub(1, .acq_rel) != 1) return;
     if (!sess.closed.load(.acquire)) return;
@@ -1033,8 +1026,8 @@ pub fn dropLive(session_id: []const u8) void {
 }
 
 /// Marks a session closed and frees it only when nobody holds it. A holder
-/// (`retainLive`) is always counted under `live.mu` before the map row can
-/// be removed, so a zero count here means no driver exists.
+/// is always counted under `live.mu` before the map row can be removed, so
+/// a zero count here means no driver exists.
 fn closeSession(sess: *Session) void {
     sess.closed.store(true, .release);
     if (sess.refs.load(.acquire) != 0) return;

@@ -233,18 +233,6 @@ pub fn encode(arena: std.mem.Allocator, act: Action) ![]const u8 {
     return arena.dupe(u8, buf[0..w.end]);
 }
 
-pub fn encodeAdd(arena: std.mem.Allocator, title: []const u8) ![]const u8 {
-    return encode(arena, .{ .action = "add", .title = title });
-}
-
-pub fn encodeClaim(arena: std.mem.Allocator, card_id: []const u8) ![]const u8 {
-    return encode(arena, .{ .action = "claim", .todo = card_id });
-}
-
-pub fn encodeClose(arena: std.mem.Allocator, card_id: []const u8) ![]const u8 {
-    return encode(arena, .{ .action = "close", .todo = card_id });
-}
-
 // ------------------------------------------------------------------ deriving --
 
 fn parseAction(arena: std.mem.Allocator, text: []const u8) ?Action {
@@ -941,9 +929,9 @@ test "add + claim + close round-trip" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const add = try encodeAdd(arena, "ship the \"thing\"");
-    const claim = try encodeClaim(arena, "m1");
-    const close = try encodeClose(arena, "m1");
+    const add = try encode(arena, .{ .action = "add", .title = "ship the \"thing\"" });
+    const claim = try encode(arena, .{ .action = "claim", .todo = "m1" });
+    const close = try encode(arena, .{ .action = "close", .todo = "m1" });
     const msgs = [_]Message{
         msg("m1", "alpha", 100, add),
         msg("m2", "beta", 101, claim),
@@ -989,8 +977,8 @@ test "concurrent claims resolve to the same winner in either log order" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const add = try encodeAdd(arena, "task");
-    const claim = try encodeClaim(arena, "m1");
+    const add = try encode(arena, .{ .action = "add", .title = "task" });
+    const claim = try encode(arena, .{ .action = "claim", .todo = "m1" });
     // Same second — the message id breaks the tie.
     const a = msg("m2-a", "alpha", 200, claim);
     const b = msg("m2-b", "beta", 200, claim);
@@ -1012,9 +1000,9 @@ test "a claim and a newer assign converge on the assign, in either order" {
     // The latch winner is the lowest claim (c1, ts 100); the assign (ts 150)
     // is newer than it, so it owns the assignee. The losing claim (c2, ts 200)
     // must not write the assignee even when it arrives first in the log.
-    const add = try encodeAdd(arena, "task");
+    const add = try encode(arena, .{ .action = "add", .title = "task" });
     const assign = try encode(arena, .{ .action = "assign", .todo = "m1", .who = "boss" });
-    const claim = try encodeClaim(arena, "m1");
+    const claim = try encode(arena, .{ .action = "claim", .todo = "m1" });
     const base = msg("m1", "x", 100, add);
     const a = msg("a1", "boss", 150, assign);
     const c_low = msg("c1", "alice", 100, claim);
@@ -1038,9 +1026,9 @@ test "an assign older than the winning claim cannot take the card" {
 
     // The assign (ts 50) predates the winning claim (c1, ts 100), so the claim
     // owns the assignee even when the log delivers the assign last.
-    const add = try encodeAdd(arena, "task");
+    const add = try encode(arena, .{ .action = "add", .title = "task" });
     const assign = try encode(arena, .{ .action = "assign", .todo = "m1", .who = "boss" });
-    const claim = try encodeClaim(arena, "m1");
+    const claim = try encode(arena, .{ .action = "claim", .todo = "m1" });
     const base = msg("m1", "x", 100, add);
     const a = msg("a1", "boss", 50, assign);
     const c_low = msg("c1", "alice", 100, claim);
@@ -1057,8 +1045,8 @@ test "claim delivered before its add still applies" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const add = try encodeAdd(arena, "task");
-    const claim = try encodeClaim(arena, "m1");
+    const add = try encode(arena, .{ .action = "add", .title = "task" });
+    const claim = try encode(arena, .{ .action = "claim", .todo = "m1" });
     const msgs = [_]Message{
         msg("m2", "beta", 101, claim), // fan-out beat the add to this replica
         msg("m1", "alpha", 100, add),
@@ -1075,8 +1063,8 @@ test "a close and a later move converge on the move, in either order" {
 
     // The old model latched `closed`, so work could never leave done. A board
     // has to be able to pull a card back, and both replicas must agree it did.
-    const add = try encodeAdd(arena, "task");
-    const close = try encodeClose(arena, "m1");
+    const add = try encode(arena, .{ .action = "add", .title = "task" });
+    const close = try encode(arena, .{ .action = "close", .todo = "m1" });
     const back = try encode(arena, .{ .action = "move", .todo = "m1", .column = "doing" });
     const order_a = [_]Message{ msg("m1", "x", 100, add), msg("m2", "alpha", 200, close), msg("m3", "beta", 300, back) };
     const order_b = [_]Message{ msg("m1", "x", 100, add), msg("m3", "beta", 300, back), msg("m2", "alpha", 200, close) };
@@ -1093,7 +1081,7 @@ test "archive retains a card and reports it closed" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const add = try encodeAdd(arena, "retained goal");
+    const add = try encode(arena, .{ .action = "add", .title = "retained goal" });
     const archive = try encode(arena, .{ .action = "move", .todo = "m1", .column = "archive" });
     const folded = try derive(arena, &.{ msg("m1", "x", 100, add), msg("m2", "x", 200, archive) });
     try std.testing.expectEqual(@as(usize, 1), folded.len);
@@ -1106,7 +1094,7 @@ test "edits converge on the latest writer whatever the arrival order" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const add = try encodeAdd(arena, "first");
+    const add = try encode(arena, .{ .action = "add", .title = "first" });
     const e1 = try encode(arena, .{ .action = "update", .todo = "m1", .title = "second", .priority = "low" });
     const e2 = try encode(arena, .{ .action = "update", .todo = "m1", .title = "third" });
     const order_a = [_]Message{ msg("m1", "x", 100, add), msg("m2", "a", 200, e1), msg("m3", "b", 300, e2) };
@@ -1138,7 +1126,7 @@ test "goal link folds like an edit, in either order" {
     const order_c = [_]Message{ msg("m1", "x", 100, add), msg("m2", "y", 200, relink), msg("m3", "z", 300, unlink) };
     const cc = try derive(arena, &order_c);
     try std.testing.expectEqualStrings("", cc[0].goal);
-    const plain = [_]Message{msg("m1", "x", 100, try encodeAdd(arena, "task"))};
+    const plain = [_]Message{msg("m1", "x", 100, try encode(arena, .{ .action = "add", .title = "task" }))};
     const cp = try derive(arena, &plain);
     try std.testing.expectEqualStrings("", cp[0].goal);
 }
@@ -1167,8 +1155,8 @@ test "two adds with the same goal fold to the first card" {
 
     // Unlinked cards with the same title stay two cards: title is not a key.
     const plain = [_]Message{
-        msg("a", "x", 100, try encodeAdd(arena, "same")),
-        msg("b", "x", 101, try encodeAdd(arena, "same")),
+        msg("a", "x", 100, try encode(arena, .{ .action = "add", .title = "same" })),
+        msg("b", "x", 101, try encode(arena, .{ .action = "add", .title = "same" })),
     };
     const two = try derive(arena, &plain);
     try std.testing.expectEqual(@as(usize, 2), two.len);
@@ -1226,7 +1214,7 @@ test "goal-as-card fields fold with add and update" {
     try std.testing.expectEqualStrings("clanker/goal-g1", c.worktree);
 
     // A card born without goal fields carries none of them.
-    const plain = [_]Message{msg("m1", "x", 100, try encodeAdd(arena, "task"))};
+    const plain = [_]Message{msg("m1", "x", 100, try encode(arena, .{ .action = "add", .title = "task" }))};
     const cp = try derive(arena, &plain);
     try std.testing.expectEqualStrings("", cp[0].completion_criterion);
     try std.testing.expectEqual(@as(?u32, null), cp[0].max_iterations);
@@ -1258,8 +1246,8 @@ test "subtasks, dependencies and cost fold" {
     const arena = arena_state.allocator();
 
     const msgs = [_]Message{
-        msg("m1", "x", 100, try encodeAdd(arena, "parent")),
-        msg("m2", "x", 101, try encodeAdd(arena, "blocker")),
+        msg("m1", "x", 100, try encode(arena, .{ .action = "add", .title = "parent" })),
+        msg("m2", "x", 101, try encode(arena, .{ .action = "add", .title = "blocker" })),
         msg("s1", "x", 102, try encode(arena, .{ .action = "subtask_add", .todo = "m1", .text = "write it" })),
         msg("s2", "x", 103, try encode(arena, .{ .action = "subtask_add", .todo = "m1", .text = "test it" })),
         msg("s3", "x", 104, try encode(arena, .{ .action = "subtask_toggle", .todo = "m1", .subtask = "s1", .done = true })),
@@ -1292,7 +1280,7 @@ test "a subtask_add with a pinned id re-folds to one item" {
     // Two adds with the same pinned id (the goal task id, RFC 0001) converge
     // on one checklist item, so a re-running projection cannot duplicate it.
     const msgs = [_]Message{
-        msg("m1", "x", 100, try encodeAdd(arena, "goal")),
+        msg("m1", "x", 100, try encode(arena, .{ .action = "add", .title = "goal" })),
         msg("a1", "x", 101, try encode(arena, .{ .action = "subtask_add", .todo = "m1", .subtask = "task-1", .text = "merge the PR" })),
         msg("a2", "x", 102, try encode(arena, .{ .action = "subtask_add", .todo = "m1", .subtask = "task-1", .text = "merge the PR" })),
     };
@@ -1312,7 +1300,7 @@ test "subtask_depend on itself is refused like a card-level self-dependency" {
     // blocks itself forever (`checklistItemReady` can never hold) and the
     // card can never enter Done.
     const messages = [_]Message{
-        msg("m1", "x", 100, try encodeAdd(arena, "loop")),
+        msg("m1", "x", 100, try encode(arena, .{ .action = "add", .title = "loop" })),
         msg("a1", "x", 101, try encode(arena, .{ .action = "subtask_add", .todo = "m1", .text = "item" })),
         msg("loop", "x", 102, try encode(arena, .{ .action = "subtask_depend", .todo = "m1", .subtask = "a1", .on = "a1" })),
     };
@@ -1328,7 +1316,7 @@ test "checklist items nest and carry independent dependency edges" {
     const arena = arena_state.allocator();
 
     const messages = [_]Message{
-        msg("m1", "x", 100, try encodeAdd(arena, "tree")),
+        msg("m1", "x", 100, try encode(arena, .{ .action = "add", .title = "tree" })),
         msg("root", "x", 101, try encode(arena, .{ .action = "subtask_add", .todo = "m1", .text = "root" })),
         msg("child", "x", 102, try encode(arena, .{ .action = "subtask_add", .todo = "m1", .text = "child", .parent = "root" })),
         msg("leaf", "x", 103, try encode(arena, .{ .action = "subtask_add", .todo = "m1", .text = "leaf", .parent = "child" })),
@@ -1354,7 +1342,7 @@ test "a large checklist folds by id lookup, keeping one edge per live target" {
     // assertions below are what those scans were computing.
     const n = 200;
     var messages: std.ArrayListUnmanaged(Message) = .empty;
-    try messages.append(arena, msg("m1", "x", 100, try encodeAdd(arena, "long list")));
+    try messages.append(arena, msg("m1", "x", 100, try encode(arena, .{ .action = "add", .title = "long list" })));
     for (0..n) |i| {
         const id = try std.fmt.allocPrint(arena, "s{d}", .{i});
         try messages.append(arena, msg(id, "x", @intCast(200 + i), try encode(arena, .{
@@ -1485,7 +1473,7 @@ test "usage cannot be made to wrap or go negative" {
 
     const big = std.math.maxInt(u64);
     const msgs = [_]Message{
-        msg("m1", "x", 100, try encodeAdd(arena, "task")),
+        msg("m1", "x", 100, try encode(arena, .{ .action = "add", .title = "task" })),
         msg("u1", "x", 101, try encode(arena, .{ .action = "usage", .todo = "m1", .prompt_tokens = big })),
         msg("u2", "x", 102, try encode(arena, .{ .action = "usage", .todo = "m1", .prompt_tokens = big })),
         msg("u3", "x", 103, try encode(arena, .{ .action = "usage", .todo = "m1", .cost = -5 })),
@@ -1506,7 +1494,7 @@ test "usage cost sum saturates instead of overflowing to inf" {
     // sums saturate.
     const huge = 1.7e308;
     const msgs = [_]Message{
-        msg("m1", "x", 100, try encodeAdd(arena, "task")),
+        msg("m1", "x", 100, try encode(arena, .{ .action = "add", .title = "task" })),
         msg("u1", "x", 101, try encode(arena, .{ .action = "usage", .todo = "m1", .cost = huge })),
         msg("u2", "x", 102, try encode(arena, .{ .action = "usage", .todo = "m1", .cost = huge })),
     };
@@ -1516,7 +1504,7 @@ test "usage cost sum saturates instead of overflowing to inf" {
 
     // Ordinary costs still add exactly; the clamp never engages.
     const small = [_]Message{
-        msg("m2", "x", 200, try encodeAdd(arena, "cheap")),
+        msg("m2", "x", 200, try encode(arena, .{ .action = "add", .title = "cheap" })),
         msg("u1", "x", 201, try encode(arena, .{ .action = "usage", .todo = "m2", .cost = 0.5 })),
         msg("u2", "x", 202, try encode(arena, .{ .action = "usage", .todo = "m2", .cost = 1.25 })),
     };
@@ -1530,8 +1518,8 @@ test "delete is a tombstone that converges from either order" {
     const arena = arena_state.allocator();
 
     const msgs_a = [_]Message{
-        .{ .from = "x", .ts = 100, .id = "m1", .text = try encodeAdd(arena, "doomed") },
-        .{ .from = "x", .ts = 101, .id = "m2", .text = try encodeAdd(arena, "kept") },
+        .{ .from = "x", .ts = 100, .id = "m1", .text = try encode(arena, .{ .action = "add", .title = "doomed" }) },
+        .{ .from = "x", .ts = 101, .id = "m2", .text = try encode(arena, .{ .action = "add", .title = "kept" }) },
         .{ .from = "x", .ts = 102, .id = "d1", .text = try encode(arena, .{ .action = "delete", .todo = "m1" }) },
         .{ .from = "x", .ts = 103, .id = "u1", .text = try encode(arena, .{ .action = "update", .todo = "m1", .title = "back?" }) },
     };
@@ -1571,7 +1559,7 @@ test "fuzz: no message text makes the fold panic" {
             var buf: [2048]u8 = undefined;
             const len = smith.slice(&buf);
             const msgs = [_]Message{
-                msg("m1", "x", 100, try encodeAdd(arena, "task")),
+                msg("m1", "x", 100, try encode(arena, .{ .action = "add", .title = "task" })),
                 msg("m2", "y", 101, buf[0..len]),
             };
             _ = derive(arena, &msgs) catch {};

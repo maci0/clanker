@@ -1648,16 +1648,6 @@ fn isTableMark(cp: u21) bool {
     return false;
 }
 
-/// The direct (base, mark1, mark2) → syllable row, when that exact ordered
-/// pair of marks composes in one step. Used when greedy composition of the
-/// first mark alone would strand the second (no first-step row exists).
-fn composeTriple(base: u21, m1: u21, m2: u21) ?u21 {
-    for (canonical_triples) |p| {
-        if (p[1] == base and p[2] == m1 and p[3] == m2) return p[0];
-    }
-    return null;
-}
-
 /// One decoded UTF-8 sequence. `Bad` stands for a byte that is not valid UTF-8,
 /// which carries no codepoint: such input compares by bytes, as it always did,
 /// rather than being silently rewritten into a replacement character.
@@ -1669,8 +1659,6 @@ fn nextCp(s: []const u8, i: usize) struct { cp: u21, len: usize } {
     if (i + len > s.len or !std.unicode.utf8ValidateSlice(s[i .. i + len])) return .{ .cp = Bad, .len = 1 };
     return .{ .cp = std.unicode.utf8Decode(s[i .. i + len]) catch Bad, .len = len };
 }
-
-const Cp = struct { cp: u21, len: usize };
 
 /// Expand one codepoint to its canonical decomposition: the singleton
 /// replacement, the pair/triple row, a Hangul syllable to its jamo, or the
