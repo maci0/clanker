@@ -2,6 +2,20 @@
 
 Append dated changes with their request, evidence, and verification.
 
+## 2026-12-11: trim unreachable work from the REPL draw loop
+
+- `src/tui/repl.zig` `typeErasedDrawFn`: reuse the full-width
+  `topWindowEnd` as the scroll floor when no scrollbar shows (same width,
+  same value) instead of re-walking every visible line; `streamRows`
+  stops at the transcript-height cap its only caller mins against;
+  the live-stream dupe moves under its first reader and is skipped
+  while scrolled back, where both readers are guarded off. Output
+  unchanged: exact values below the cap, mins above it.
+- Verified: `zig build test -Dtest-filter` for `topWindowEnd`,
+  `streamRows`, `tailWindow`, `scrollWheelEnd` green; `zig fmt --check`
+  clean. Full `zig build test` exceeds the 2-minute tool timeout on
+  this host both before and after (514 passes, 0 fails reached).
+
 ## 2026-12-11: back up workflows, hooks and cursor fallback
 
 - `scripts/backup-state.sh`: `checkout-data` omitted `workflows/`

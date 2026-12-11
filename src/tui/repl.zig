@@ -6331,7 +6331,6 @@ const Model = struct {
         drainLogLines(self);
         const streaming = bridge_streaming;
         const steer_pending = bridge_steer.items.len;
-        const stream_snapshot = ctx.arena.dupe(u8, bridge_stream_buf.items) catch "";
         var tool_snap: [64]u8 = undefined;
         const tool_snap_len = bridge_active_tool_len;
         if (tool_snap_len > 0) @memcpy(tool_snap[0..tool_snap_len], bridge_active_tool[0..tool_snap_len]);
@@ -6443,17 +6442,33 @@ const Model = struct {
         // counts. The bar's column narrows the wrap width, so overflow is
         // judged at full width first and the floor at the width the
         // transcript actually wraps to.
-        const show_bar = topWindowEnd(self.lines.items, self.folds.items, avail_rows, max.width) < line_count;
+        const floor_full = topWindowEnd(self.lines.items, self.folds.items, avail_rows, max.width);
+        const show_bar = floor_full < line_count;
         const text_width: u16 = if (show_bar) max.width -| 1 else max.width;
         // Recorded for the paths that need "the width of the last draw":
         // the key/wheel handlers' `scrollBounds` and `maybeFoldReply`'s
         // foldability judgement (which had been stuck on its 80-column
         // fallback — this field was never assigned anywhere).
         self.last_text_width = text_width;
-        const scroll_floor = topWindowEnd(self.lines.items, self.folds.items, avail_rows, text_width);
+        // No bar: text_width is max.width, so the walk just done is the
+        // floor verbatim. Re-walking it every frame re-measured every
+        // visible line to learn the same value.
+        const scroll_floor = if (show_bar)
+            topWindowEnd(self.lines.items, self.folds.items, avail_rows, text_width)
+        else
+            floor_full;
         if (self.view_end != null and scroll_floor >= line_count) self.view_end = null;
         if (self.view_end) |ve| self.view_end = clampViewEnd(ve, line_count, scroll_floor);
         const view_end = self.view_end orelse line_count;
+        // Copied only when the tail will show it: scrolled back, both
+        // readers below are guarded on `view_end == null`, so duping the
+        // whole live buffer (and `streamRows` re-measuring it) every frame
+        // was work no cell could reach. Still under `bridge_mutex`, so the
+        // worker cannot resize the buffer mid-copy.
+        const stream_snapshot: []const u8 = if (streaming and self.view_end == null)
+            ctx.arena.dupe(u8, bridge_stream_buf.items) catch ""
+        else
+            "";
 
         const spinner_glyphs = [_][]const u8{ "\xe2\xa0\x8b", "\xe2\xa0\x99", "\xe2\xa0\xb9", "\xe2\xa0\xb8", "\xe2\xa0\xbc", "\xe2\xa0\xb4", "\xe2\xa0\xa6", "\xe2\xa0\xa7", "\xe2\xa0\x87", "\xe2\xa0\x8f" };
         const activity = if (streaming) spinner_glyphs[self.spinner_frame % spinner_glyphs.len] else "";
@@ -6637,7 +6652,7 @@ const Model = struct {
         // reaching for, only wrap-accurately.
         const stream_at_tail = streaming and self.view_end == null;
         const reserved: u16 = if (stream_at_tail)
-            @intCast(@min(streamRows(stream_snapshot, text_width, active.reset.len > 0), avail_rows))
+            @intCast(@min(streamRows(stream_snapshot, text_width, active.reset.len > 0, avail_rows), avail_rows))
         else
             0;
         const for_completed: u16 = avail_rows -| reserved;
@@ -7226,7 +7241,7 @@ fn rowsForLine(l: Line, width: u16) usize {
 /// `md` is writeStream's `fence_on`: with colour off it draws every line
 /// plain, and in-fence lines are only ever styled, so markdown measurement
 /// applies to out-of-fence prose alone — the same split the draw makes.
-fn streamRows(text: []const u8, width: u16, md: bool) usize {
+fn streamRows(text: []const u8, width: u16, md: bool, cap: usize) usize {
     if (text.len == 0) return 0;
     var rows: usize = 0;
     var in_fence = false;
@@ -7238,6 +7253,10 @@ fn streamRows(text: []const u8, width: u16, md: bool) usize {
             continue;
         }
         rows += if (md and !in_fence) mdLineRows(line, width) else lineRows(line, width);
+        // The only caller mins against the transcript height, so once the
+        // count reaches it the rest of a long stream cannot change the
+        // reservation — measuring it every 33ms frame was pure waste.
+        if (rows >= cap) return rows;
     }
     return rows;
 }
@@ -7979,9 +7998,14 @@ test "streamRows measures out-of-fence prose rendered and a fence body literally
     const text = "**bold**\n```zig\nconst x = 1;\n```\n";
     const body = lineRows("const x = 1;", 6) + lineRows("", 6);
     // Fence markers are never drawn; a fence body is styled, not reshaped.
-    try std.testing.expectEqual(mdLineRows("**bold**", 6) + body, streamRows(text, 6, true));
+    try std.testing.expectEqual(mdLineRows("**bold**", 6) + body, streamRows(text, 6, true, 1000));
     // Colour off draws every line plain, so nothing is measured rendered.
-    try std.testing.expectEqual(lineRows("**bold**", 6) + body, streamRows(text, 6, false));
+    try std.testing.expectEqual(lineRows("**bold**", 6) + body, streamRows(text, 6, false, 1000));
+    // Past the cap the count may stop early: the caller only mins against
+    // it, so a returned value above the cap is all it can ever observe.
+    const flooded = "**bold**\n```zig\nconst x = 1;\n```\n" ** 200;
+    const capped = streamRows(flooded, 6, true, 4);
+    try std.testing.expect(capped >= 4);
 }
 
 test "inline markdown splits into styled segments and leaves plain text whole" {
