@@ -381,8 +381,17 @@ function renderRuns(container, detailNode, runs) {
         var body = g.text ? JSON.parse(g.text) : g;
         renderSimpleGraph(detailNode, body);
       }).catch(function (e) {
+        // Same shape as every other failed load (showLoadError): a dead-end
+        // sentence with the run's own Open button still visible above it
+        // leaves the retry as "click the same button again and hope", with
+        // nothing saying that is the way out.
         detailNode.textContent = "";
-        detailNode.appendChild(el("p", "run-empty", "Could not load " + id + ": " + e.message));
+        var p = el("p", "run-empty", "Could not load " + id + ": " + e.message + " ");
+        var retry = el("button", "secondary", "Try again");
+        retry.type = "button";
+        retry.addEventListener("click", function () { openRun(id); });
+        p.appendChild(retry);
+        detailNode.appendChild(p);
       });
       return;
     }
@@ -395,7 +404,12 @@ function renderRuns(container, detailNode, runs) {
       // The Runs path above says so; leaving this half silent made the same
       // click a working button in one view and a dead one in the other.
       detailNode.textContent = "";
-      detailNode.appendChild(el("p", "run-empty", "Could not load " + id + ": " + e.message));
+      var p = el("p", "run-empty", "Could not load " + id + ": " + e.message + " ");
+      var retry = el("button", "secondary", "Try again");
+      retry.type = "button";
+      retry.addEventListener("click", function () { openRun(id); });
+      p.appendChild(retry);
+      detailNode.appendChild(p);
     });
   }
 
@@ -533,7 +547,15 @@ function renderRuns(container, detailNode, runs) {
         container.appendChild(row2);
       });
     }).catch(function (e) {
-      container.appendChild(el("p", "run-empty", "Could not load the sub-runs: " + e.message));
+      // This probe is invisible until it scrolls into view, so a failure
+      // here had no retry at all: two stacked error paragraphs with no way
+      // to re-probe, while every other failed load in the app offers one.
+      var p = el("p", "run-empty", "Could not load the sub-runs for " + runId + ": " + e.message + " ");
+      var retry = el("button", "secondary", "Try again");
+      retry.type = "button";
+      retry.addEventListener("click", function () { p.remove(); loadSubRuns(runId); });
+      p.appendChild(retry);
+      container.appendChild(p);
     });
   }
 }

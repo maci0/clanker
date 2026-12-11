@@ -271,7 +271,17 @@ export function layoutGraph(canvas, built, slowest, opts) {
       canvas.textContent = "";
       var errEl = document.createElement("p");
       errEl.className = "run-empty";
-      errEl.textContent = "Could not lay out this run\u2019s graph: " + e.message;
+      errEl.appendChild(document.createTextNode("Could not lay out this run\u2019s graph: " + e.message + " "));
+      // The caller owns the retry (re-running layoutGraph with the same
+      // built graph), so the button lives here and the wiring rides opts.
+      if (typeof opts.onRetry === "function") {
+        var retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "secondary";
+        retry.textContent = "Try again";
+        retry.addEventListener("click", function () { opts.onRetry(); });
+        errEl.appendChild(retry);
+      }
       canvas.appendChild(errEl);
       if (statusEl) statusEl.textContent = errEl.textContent;
       return;
@@ -421,7 +431,15 @@ export function layoutGraph(canvas, built, slowest, opts) {
   }).catch(function (err) {
     var errEl2 = document.createElement("p");
     errEl2.className = "run-empty";
-    errEl2.textContent = "Could not load the graph layout library: " + err.message;
+    errEl2.appendChild(document.createTextNode("Could not load the graph layout library: " + err.message + " "));
+    if (typeof opts.onRetry === "function") {
+      var retry2 = document.createElement("button");
+      retry2.type = "button";
+      retry2.className = "secondary";
+      retry2.textContent = "Try again";
+      retry2.addEventListener("click", function () { opts.onRetry(); });
+      errEl2.appendChild(retry2);
+    }
     canvas.appendChild(errEl2);
     if (statusEl) statusEl.textContent = errEl2.textContent;
   });

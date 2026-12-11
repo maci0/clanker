@@ -218,7 +218,20 @@ function renderRunList(matches) {
     // which renders its own "No recorded runs match" line. Saying "no runs
     // recorded yet" beside a filled filter is false, and it offers no way out.
     if (el.runFilter && el.runFilter.value.trim()) {
-      empty.textContent = "No runs match this filter.";
+      // Same Clear filter the graph panel above offers for the same empty
+      // list; a bare sentence here left the list pane reading as a dead end
+      // while its twin five pixels up had the way out.
+      empty.appendChild(document.createTextNode("No runs match this filter. "));
+      var clear = document.createElement("button");
+      clear.type = "button";
+      clear.className = "secondary";
+      clear.textContent = "Clear filter";
+      clear.addEventListener("click", function () {
+        el.runFilter.value = "";
+        el.runFilter.dispatchEvent(new Event("input", { bubbles: true }));
+        el.runFilter.focus();
+      });
+      empty.appendChild(clear);
       el.runList.appendChild(empty);
     }
     return;
@@ -592,7 +605,7 @@ function drawRun(g) {
       var url = URL.createObjectURL(blob);
       var a = document.createElement("a"); a.href = url; a.download = g.run_id + ".html";
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){ URL.revokeObjectURL(url); }, 1000);
-    }catch(_){ el.runStatus.textContent = "Export failed"; }
+    }catch(e){ el.runStatus.textContent = "Export failed: " + ((e && e.message) || e); }
   });
   head.appendChild(exportBtn);
   if (g.parent_run_id) {
@@ -965,13 +978,19 @@ function drawRun(g) {
   }
   function doLayout(q){
     loadD3().then(function () {
-      if (canvas.isConnected) layoutGraph(canvas, built, slowest, { searchQuery: q || "", kindFilter: _kindFilter, statusEl: el.runStatus, minimap, onSelect(k,n){ showNodeDetail(k,n); syncGraphUrl(); } });
+      if (canvas.isConnected) layoutGraph(canvas, built, slowest, { searchQuery: q || "", kindFilter: _kindFilter, statusEl: el.runStatus, minimap, onSelect(k,n){ showNodeDetail(k,n); syncGraphUrl(); }, onRetry(){ doLayout(q); } });
       try{ updateMinimap(); paintMinimap(); }catch(_){}
       syncGraphUrl();
     }).catch(function (err) {
       var errEl = document.createElement("p");
       errEl.className = "run-empty";
-      errEl.textContent = "Could not load the graph layout library: " + err.message;
+      errEl.appendChild(document.createTextNode("Could not load the graph layout library: " + err.message + " "));
+      var retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "secondary";
+      retry.textContent = "Try again";
+      retry.addEventListener("click", function () { errEl.remove(); doLayout(q); });
+      errEl.appendChild(retry);
       canvas.appendChild(errEl);
       el.runStatus.textContent = errEl.textContent;
     });

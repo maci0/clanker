@@ -392,7 +392,16 @@ function boardColumn(col, s) {
     var emptySlot = document.createElement("li");
     emptySlot.className = EMPTY_SLOT_CLASS;
     if (boardHasActiveFilters(s)) {
-      emptySlot.textContent = "No cards in this lane match the filters";
+      // The board-level #board-filter-empty names the same state once, below
+      // the grid; a per-lane line with no way out repeats it in every lane
+      // and leaves the reader hunting for which lane is "the" empty one.
+      emptySlot.appendChild(document.createTextNode("No cards in this lane match the filters. "));
+      var clearLane = document.createElement("button");
+      clearLane.type = "button";
+      clearLane.className = "secondary";
+      clearLane.textContent = "Clear filters";
+      clearLane.addEventListener("click", function(e){ e.stopPropagation(); clearBoardFilters(); });
+      emptySlot.appendChild(clearLane);
     } else {
       emptySlot.textContent = "Drop here, or ";
       var addLink = document.createElement("button");
