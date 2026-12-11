@@ -2,6 +2,8 @@
 //! Input:  {"action":"list"}
 //!         {"action":"set_enabled","id":"sch-1","enabled":false}
 //!         {"action":"add","cron":"0 9 * * 1-5","task":"..."}
+//!         add of a job already scheduled answers the existing entry with
+//!         "already_added":true and writes nothing (see doAdd).
 //!         {"action":"remove","id":"sch-1"}
 //! Output: {"ok":true,"entries":[...],"log":[...]} | {"ok":true,"entry":{...}}
 //!
@@ -105,6 +107,18 @@ fn doAdd(req: std.json.Value, out: *lib.Out) !void {
     var attempt: u32 = 0;
     while (attempt < 3) : (attempt += 1) {
         var loaded = try load();
+        // The same logical job is already scheduled: answer it, write
+        // nothing. A retried add (a lost reply, a double-submitted web form,
+        // a model re-issuing the call) otherwise mints a second id for the
+        // same cron+task, and both copies then fire every window -- the
+        // task runs twice per period and bills twice. Checked on every
+        // attempt, so a store that changed under the compare-and-swap is
+        // re-read before the answer. The entry found is returned as stored,
+        // enabled state included: re-adding a disabled job must not
+        // silently re-enable it.
+        if (logic.findSame(loaded.entries.items, cron_text, task, lib.optStr(req, "provider"), lib.optStr(req, "model"), tz)) |dup| {
+            return writeOneDup(out, "add", loaded.entries.items[dup]);
+        }
         var ids: std.ArrayList([]const u8) = .empty;
         for (loaded.entries.items) |e| ids.append(lib.alloc, e.id) catch continue;
         const id = try logic.nextId(lib.alloc, ids.items);
@@ -262,6 +276,26 @@ fn writeList(out: *lib.Out, action: []const u8, entries: []const Entry) !void {
     try s.beginArray();
     try writeLog(&s);
     try s.endArray();
+    try s.endObject();
+    lib.commit(out, &w);
+}
+
+/// The `add` answer for a job that was already scheduled: the stored entry,
+/// marked so a caller retrying a lost reply can tell "this call scheduled
+/// it" from "it was already there". Writes nothing; the retry loop above
+/// returns it without storing.
+fn writeOneDup(out: *lib.Out, action: []const u8, e: Entry) !void {
+    var w = lib.writer(out);
+    var s = lib.json(&w);
+    try s.beginObject();
+    try s.objectField("ok");
+    try s.write(true);
+    try s.objectField("action");
+    try s.write(action);
+    try s.objectField("already_added");
+    try s.write(true);
+    try s.objectField("entry");
+    try writeEntry(&s, e);
     try s.endObject();
     lib.commit(out, &w);
 }

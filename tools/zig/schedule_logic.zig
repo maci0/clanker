@@ -157,6 +157,34 @@ pub fn nextId(arena: std.mem.Allocator, ids: []const []const u8) ![]const u8 {
     return std.fmt.allocPrint(arena, "sch-{d}", .{highest +| 1});
 }
 
+/// The entry an `add` would duplicate, or null. Identity is the logical job:
+/// the parsed cron spec (whitespace runs between fields are parser noise, so
+/// `0  9 * * *` is the same job as `0 9 * * *`), the task as stored, the
+/// provider/model overrides, and the tz offset. `enabled` is excluded on
+/// purpose: a disabled entry is still the job being re-added, and returning
+/// it keeps a retried add from re-creating it enabled under a second id --
+/// the operator's disable would then be silently undone by the duplicate
+/// firing alongside the original. A spec the parser refuses (on either the
+/// stored side or the caller's) matches nothing: `add` validates before it
+/// asks, so this only answers for hand-edited stores.
+pub fn findSame(entries: []const Entry, cron_text: []const u8, task: []const u8, provider: ?[]const u8, model: ?[]const u8, tz_offset_minutes: i32) ?usize {
+    const want = cron.parse(cron_text) catch return null;
+    for (entries, 0..) |e, i| {
+        if (e.tz_offset_minutes != tz_offset_minutes) continue;
+        if (!optEql(e.provider, provider) or !optEql(e.model, model)) continue;
+        if (!std.mem.eql(u8, e.task, task)) continue;
+        const have = cron.parse(e.cron) catch continue;
+        if (std.meta.eql(have, want)) return i;
+    }
+    return null;
+}
+
+fn optEql(a: ?[]const u8, b: ?[]const u8) bool {
+    if (a == null and b == null) return true;
+    if (a == null or b == null) return false;
+    return std.mem.eql(u8, a.?, b.?);
+}
+
 /// A spec that parses but can never match (`0 0 30 2 *`) is refused at add
 /// time rather than sitting in the list looking scheduled.
 pub fn firstFire(cron_text: []const u8, now: i64, tz_offset_minutes: i32) ?i64 {
@@ -306,6 +334,49 @@ test "validateTask trims, refuses empty, and caps length" {
     try std.testing.expectError(TaskError.TaskEmpty, validateTask("   "));
     const huge = "x" ** (max_task_bytes + 1);
     try std.testing.expectError(TaskError.TaskTooLong, validateTask(huge));
+}
+
+test "findSame finds the entry a retried add would duplicate, and nothing else" {
+    // The shape `schedule add` dedups on: cron text compared as parsed specs
+    // (whitespace runs are insignificant to the parser), task as stored
+    // (trimmed), and provider/model overrides plus the tz offset as scalars.
+    // Enabled state is deliberately excluded: the same job disabled is still
+    // the same job, and a retry must not re-enable or re-create it.
+    const entries = [_]Entry{
+        .{ .id = "sch-1", .cron = "0 9 * * 1-5", .task = "review runs", .created = 100 },
+        .{ .id = "sch-2", .cron = "*/30 * * * *", .task = "summarize", .provider = "anthropic", .enabled = false, .tz_offset_minutes = 60, .created = 200 },
+    };
+
+    // A rerun of the first add finds sch-1, however its cron was spaced.
+    try std.testing.expectEqual(@as(?usize, 0), findSame(&entries, "0  9 * * 1-5", "review runs", null, null, 0));
+    // A rerun of the second finds sch-2 even though it was since disabled.
+    try std.testing.expectEqual(@as(?usize, 1), findSame(&entries, "*/30 * * * *", "summarize", "anthropic", null, 60));
+    // Any part of the logical job differing is a different job.
+    try std.testing.expectEqual(@as(?usize, null), findSame(&entries, "0 9 * * 1-5", "review runs!", null, null, 0));
+    try std.testing.expectEqual(@as(?usize, null), findSame(&entries, "1 9 * * 1-5", "review runs", null, null, 0));
+    try std.testing.expectEqual(@as(?usize, null), findSame(&entries, "0 9 * * 1-5", "review runs", "anthropic", null, 0));
+    try std.testing.expectEqual(@as(?usize, null), findSame(&entries, "*/30 * * * *", "summarize", "anthropic", null, 0));
+    try std.testing.expectEqual(@as(?usize, null), findSame(&entries, "*/30 * * * *", "summarize", "anthropic", "claude", 60));
+    // A spec the parser refuses matches nothing rather than everything.
+    try std.testing.expectEqual(@as(?usize, null), findSame(&entries, "not a cron spec", "review runs", null, null, 0));
+
+    // Running the add twice lands one entry: the second call ends on the
+    // finding above instead of appending, so the store after two identical
+    // adds is the store after one.
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var store: std.ArrayList(Entry) = .empty;
+    defer store.deinit(arena);
+    const adds = [_]struct { cron: []const u8, task: []const u8 }{
+        .{ .cron = "0 9 * * *", .task = "nightly review" },
+        .{ .cron = "0 9 * * *", .task = "nightly review" },
+    };
+    for (adds) |a| {
+        if (findSame(store.items, a.cron, a.task, null, null, 0)) |_| continue;
+        try store.append(arena, .{ .id = "sch-1", .cron = a.cron, .task = a.task });
+    }
+    try std.testing.expectEqual(@as(usize, 1), store.items.len);
 }
 
 test "ids are sequential and never reuse a removed one" {

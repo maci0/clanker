@@ -391,6 +391,37 @@ pub const History = struct {
 
         const record = out.written();
 
+        // One line per improvement id, however many times the recording
+        // runs. The engine mints a fresh nanosecond id per attempt, so a
+        // second append under an id already logged is not a new attempt --
+        // it is the replay a crash between the append and whatever the
+        // caller did next, or a re-run of the recording step, produces.
+        // Two lines for one id would list the attempt twice in
+        // `acceptedIds` and flip it twice in `markReverted`. Checked under
+        // the same lock the append takes, so two concurrent recorders of
+        // one attempt cannot both slip a line in between the check and
+        // the write. The scan is the tail the trim keeps (the log is
+        // capped at `max_log_read` and trimmed to its newest records on
+        // append, so what this reads is bounded like every other read
+        // here); an id trimmed away long ago may be recorded again, which
+        // is the same forgetfulness every gate reading this log already
+        // has for that entry. An unreadable or oversize log fails the
+        // append rather than recording blind: `loadAll` refuses the same
+        // shapes, and a history the loop cannot read is a stopped loop --
+        // one more line in it would not restart it, it would only hide
+        // that the append was never checked.
+        {
+            var arena_state = std.heap.ArenaAllocator.init(self.gpa);
+            defer arena_state.deinit();
+            const seen = try self.loadAll(arena_state.allocator());
+            for (seen) |e| {
+                if (std.mem.eql(u8, e.id, id)) {
+                    log.log(.info, "improvement {s} already recorded; not appending a second line", .{id});
+                    return;
+                }
+            }
+        }
+
         // O(1) append: open without truncating, seek to end, write the new
         // record. The file lock above serializes concurrent writers; the old
         // approach read the entire log into memory, appended in-memory, and
@@ -1608,4 +1639,33 @@ test "the ledger is owner-only, so the operator's instruction is not world-reada
         @as(std.posix.mode_t, 0o600),
         @as(std.posix.mode_t, @intFromEnum(st.permissions)) & 0o777,
     );
+}
+
+test "appending the same improvement id twice records it once" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    var hist = History.init(std.testing.allocator, io, tmp.dir, "state");
+    defer hist.deinit();
+
+    // One attempt, executed twice: the first append lands, the second is the
+    // replay a crash-restart or a re-run of the recording step produces.
+    // Two lines for one id would tell the next run the same attempt was
+    // accepted twice (`acceptedIds` lists it twice, and `markReverted`
+    // flips both copies), so the second records nothing.
+    try hist.append("imp-1", .accepted, "i", "did a thing", &.{"src/a.zig"}, 0, 1, "", &.{}, null);
+    try hist.append("imp-1", .accepted, "i", "did a thing", &.{"src/a.zig"}, 0, 1, "", &.{}, null);
+    // A different id is a different attempt and still lands.
+    try hist.append("imp-2", .accepted, "i", "another", &.{"src/b.zig"}, 0, 1, "", &.{}, null);
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const entries = try hist.loadAll(arena_state.allocator());
+    try std.testing.expectEqual(@as(usize, 2), entries.len);
+    try std.testing.expectEqualStrings("imp-1", entries[0].id);
+    try std.testing.expectEqualStrings("imp-2", entries[1].id);
 }
