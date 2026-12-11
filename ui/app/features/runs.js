@@ -11,7 +11,7 @@
 // than being re-derived here. Everything else is imported directly, which is
 // what takes `lib/runs-list.js` off the eager path with this module.
 import { fmtInt, fmtMs, fmtUnit, plural, escapeHtml, readJson } from "../core/utils.js";
-import { skeletonRows, toolRow, runDetail, showLoadError } from "../core/ui.js";
+import { skeletonRows, toolRow, runDetail, showLoadError, toast } from "../core/ui.js";
 import { icon } from "../core/icons.js";
 import { loadD3, copyText, scrollTo } from "../core/vendor.js";
 import { runLabel } from "../core/labels.js";
@@ -474,7 +474,7 @@ function diffRuns(aId, bId){
     var pre=document.createElement("pre"); pre.style.whiteSpace="pre-wrap"; pre.style.fontSize="12px";
     pre.textContent = "A: "+aId+"\nB: "+bId+"\n\n+ added ("+added.length+"):\n"+added.join("\n")+"\n\n- removed ("+removed.length+"):\n"+removed.join("\n")+"\n\n~ changed ("+changed.length+"):\n"+changed.join("\n");
     el.runDetail.appendChild(pre);
-  }).catch(function(e){ if (sequence !== compareSequence) return; if(status) status.textContent="Diff failed: "+e.message; });
+  }).catch(function(e){ if (sequence !== compareSequence) return; if(status) status.textContent="Could not compare runs: "+e.message; });
 }
 
 /* The run-graph layout (lib/graph.js, ~18 KB) is only ever reached through
@@ -605,7 +605,7 @@ function drawRun(g) {
       var url = URL.createObjectURL(blob);
       var a = document.createElement("a"); a.href = url; a.download = g.run_id + ".html";
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){ URL.revokeObjectURL(url); }, 1000);
-    }catch(e){ el.runStatus.textContent = "Export failed: " + ((e && e.message) || e); }
+    }catch(e){ toast("Could not export run " + (g.run_id || "") + ": " + ((e && e.message) || e)); }
   });
   head.appendChild(exportBtn);
   if (g.parent_run_id) {

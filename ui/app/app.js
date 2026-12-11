@@ -3974,6 +3974,8 @@ const drawChatSearchState = (state) => {
     return;
   }
 
+  if (state.status === "cleared") { return; }
+
   if (state.hits.length === 0) {
     const empty = document.createElement("p");
     empty.appendChild(document.createTextNode(`No messages mention “${state.query}”. `));
@@ -3981,7 +3983,7 @@ const drawChatSearchState = (state) => {
     cl.type = "button";
     cl.className = "secondary";
     cl.textContent = "Clear search";
-    cl.onclick = function () { el.chatSearchInput.value = ""; el.chatSearchInput.focus(); chatSearch.run(""); };
+    cl.onclick = function () { el.chatSearchInput.value = ""; el.chatSearchInput.focus(); el.chatSearchResults.textContent = ""; void chatSearch.run(""); };
     empty.appendChild(cl);
     el.chatSearchResults.append(empty);
     return;

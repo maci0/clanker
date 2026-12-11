@@ -84,6 +84,12 @@ test("the page's search box draws the guarded state, not its own answer", async 
   expect(text).toMatch(/chatSearch\.run\(q\)\.then\(drawChatSearchState\)/u);
   // A superseded answer must never reach the panel.
   expect(text).toMatch(/if \(state\.status === "stale"\) \{ return; \}/u);
+  // A cleared query must not render as “No messages mention “”.” — the
+  // cleared branch stays out of the hits-empty branch.
+  expect(text).toMatch(/if \(state\.status === "cleared"\) \{ return; \}/u);
+  expect(text.indexOf('state.status === "cleared"')).toBeLessThan(text.indexOf("state.hits.length === 0"));
+  // Clearing from the empty state also empties the panel the click came from.
+  expect(text).toMatch(/chatSearchResults\.textContent = ""; void chatSearch\.run\(""\)/u);
   // The panel must say it is working, and for what.
   expect(text).toMatch(/`Searching “\$\{state\.query\}”…`/u);
 });

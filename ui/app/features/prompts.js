@@ -123,7 +123,7 @@ function renderPrompts(prompts){
         fetch("/api/prompts",{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:p.id})})
           .then(readJson)
           .then(function(){ toast("Deleted \""+(p.title||p.id)+"\"."); loadPromptsView(); try{ refreshLocalPrompts(); }catch(_){} })
-          .catch(function(e){ toast(e.message); });
+          .catch(function(e){ toast("Could not delete \""+(p.title||p.id)+"\": " + e.message); });
       });
     });
     head.appendChild(delBtn); card.appendChild(head);
@@ -195,7 +195,7 @@ export function bindPrompts(){
         }
         loadPromptsView(); refreshLocalPrompts();
       })
-      .catch(function(e){ toast(e.message); }).finally(function(){ if(createBtn) createBtn.disabled=false; });
+      .catch(function(e){ toast("Could not save \""+title+"\": " + e.message); }).finally(function(){ if(createBtn) createBtn.disabled=false; });
   });
   wireRefresh(refreshBtn, loadPromptsView);
   if(filterEl) filterEl.addEventListener("input",applyPromptFilter);

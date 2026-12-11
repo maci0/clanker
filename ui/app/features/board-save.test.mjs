@@ -58,7 +58,7 @@ test("a superseded run diff cannot repaint over the newer one", () => {
   // guard for its own pair of requests.
   assert.match(block, /var sequence = \+\+compareSequence/, "each diff takes a sequence");
   assert.match(block, /if \(sequence !== compareSequence\) return;/, "a stale answer is dropped");
-  assert.match(block, /Diff failed: "/, "the failure path is still named");
+  assert.match(block, /Could not compare runs: "/, "the failure path is still named");
 });
 
 test("quick-add keeps the typed goal when the server refuses it", () => {

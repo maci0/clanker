@@ -253,6 +253,34 @@ test("board filter empty offers to clear the filters", function () {
   assert.match(src, /No cards in this lane match the filters/);
 });
 
+test("knowledge sync names the empty path on the field and failures as toasts", function () {
+  const src = readFileSync(join(here, "../features/knowledge.js"), "utf8");
+  /* The only builder that paints a refusal where the reader is looking. */
+  assert.match(src, /requireText\(input, "Enter the folder path on the server\."\)/);
+  /* #knowledge-status is sr-only, so a sync failure written only there was
+     invisible to a sighted reader; toasts are the visible surface. */
+  assert.match(src, /toast\("Sync failed: /);
+  assert.doesNotMatch(src, /status\.textContent = "Sync failed:/);
+});
+
+test("knowledge and prompts write failures name the thing that was not saved", function () {
+  const knowledge = readFileSync(join(here, "../features/knowledge.js"), "utf8");
+  const prompts = readFileSync(join(here, "../features/prompts.js"), "utf8");
+  assert.match(knowledge, /Could not delete /);
+  assert.match(knowledge, /Could not add /);
+  assert.match(knowledge, /Could not create collection /);
+  assert.match(prompts, /Could not delete /);
+  assert.match(prompts, /Could not save /);
+});
+
+test("runs compare and export failures toast with the action named", function () {
+  const runs = readFileSync(join(here, "../features/runs.js"), "utf8");
+  assert.match(runs, /Could not compare runs:/);
+  assert.match(runs, /toast\("Could not export run /);
+  assert.doesNotMatch(runs, /Diff failed:/);
+  assert.doesNotMatch(runs, /Export failed:/);
+});
+
 function creationFormPage(feature) {
   const prefix = feature === "prompts" ? "prompts" : "knowledge";
   const bodyId = prefix + (feature === "prompts" ? "-content" : "-desc");

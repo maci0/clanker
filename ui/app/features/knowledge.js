@@ -161,7 +161,10 @@ function runFolderSync(){
   var status = document.getElementById("knowledge-status");
   if(!syncOpenId || !input) return;
   var path = input.value.trim();
-  if(!path){ if(status) status.textContent = "Enter the folder path on the server."; return; }
+  // requireText paints the refusal on the field itself. The sr-only status
+  // alone left a sighted reader pressing Sync changes with nothing visible
+  // happening, while the hint text sat in the collection title's place.
+  if(!path){ if(!requireText(input, "Enter the folder path on the server.")) return; }
   rememberSyncPath(syncOpenId, path);
   btn.disabled = true;
   var go = function(){
@@ -173,7 +176,7 @@ function runFolderSync(){
         if(status) status.textContent = "Synced " + plural(d.synced, {one:"document", other:"documents"}) + (d.removed ? ", removed " + plural(d.removed, {one:"document", other:"documents"}) : "") + (d.skipped ? ", skipped " + d.skipped : "") + "." + (d.prune_skipped ? " Prune was skipped: the folder listing was incomplete, so a missing document may just be an unread file." : "");
         openCollection(syncOpenId); loadKnowledge();
       })
-      .catch(function(err){ if(status) status.textContent = "Sync failed: " + err.message; })
+      .catch(function(err){ toast("Sync failed: " + err.message); })
       .finally(function(){ btn.disabled = false; });
   };
   // Prune deletes every document whose file is gone from the folder, so it
@@ -240,7 +243,7 @@ function openCollection(id, docId){
         uiConfirm("Delete \""+d.name+"\"? This cannot be undone.", { danger: true, confirmLabel: "Delete" }).then(function(yes){
           if(!yes) return;
           fetch("/api/knowledge/"+encodeURIComponent(id)+"/docs/"+encodeURIComponent(d.id),{method:"DELETE"})
-            .then(readJson).then(function(){ toast("Deleted "+d.name+"."); openCollection(id); loadKnowledge(); }).catch(function(e){ toast(e.message); });
+            .then(readJson).then(function(){ toast("Deleted "+d.name+"."); openCollection(id); loadKnowledge(); }).catch(function(e){ toast("Could not delete \""+d.name+"\": " + e.message); });
         });
       });
       row.appendChild(rm);
@@ -278,7 +281,7 @@ function openCollection(id, docId){
       submit.disabled=true;
       fetch("/api/knowledge/"+encodeURIComponent(id)+"/docs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,content})})
         .then(readJson)
-        .then(function(){ openCollection(id); loadKnowledge(); }).catch(function(err){ toast(err.message); }).finally(function(){ submit.disabled=false; });
+        .then(function(){ toast("Added "+name+"."); openCollection(id); loadKnowledge(); }).catch(function(err){ toast("Could not add "+name+": " + err.message); }).finally(function(){ submit.disabled=false; });
     });
     detail.appendChild(addForm);
     if(!docId){
@@ -296,7 +299,7 @@ function openCollection(id, docId){
       failed.appendChild(retry);
       detail.appendChild(failed);
     }
-    toast(err.message);
+    toast("Could not open this collection: " + err.message);
   });
 }
 function deleteCollection(id,title){
@@ -305,7 +308,7 @@ function deleteCollection(id,title){
     fetch("/api/knowledge/"+encodeURIComponent(id),{method:"DELETE"})
       .then(readJson)
       .then(function(){ toast("Deleted \""+title+"\"."); var at=selectedKnowledge.indexOf(id); if(at!==-1) selectedKnowledge.splice(at,1); if(syncOpenId===id) closeCollection(); loadKnowledge(); updateHint(); refreshBadge(); })
-      .catch(function(err){ toast(err.message); });
+      .catch(function(err){ toast("Could not delete \""+title+"\": " + err.message); });
   });
 }
 export function bindKnowledge(){
@@ -340,7 +343,7 @@ export function bindKnowledge(){
         }
         loadKnowledge();
       })
-      .catch(function(err){ toast(err.message); }).finally(function(){ if(createBtn) createBtn.disabled=false; });
+      .catch(function(err){ toast("Could not create collection \""+title+"\": " + err.message); }).finally(function(){ if(createBtn) createBtn.disabled=false; });
   });
   wireRefresh(refreshBtn, loadKnowledge);
   var searchSequence = 0;
