@@ -335,8 +335,11 @@ test("single large files stay inside their budgets", function () {
   // re-tightening it, so the shipped file sat 174 bytes over a line nothing
   // re-asserted. 265 records that weight; the number moves on purpose, never by
   // accreting edits nobody looked at.
+  // 266 for the thread-toggle expanded state and the edit-message field name
+  // above (173 raw bytes, no wire growth past the strip), raised on purpose
+  // per that instruction rather than by trimming a needed attribute.
   const appJsRaw = fileBytes("app.js").length / KiB;
-  assert.ok(appJsRaw <= 265, `app.js is ${appJsRaw.toFixed(1)}K raw; budget is 265K`);
+  assert.ok(appJsRaw <= 266, `app.js is ${appJsRaw.toFixed(1)}K raw; budget is 266K`);
   const htmlRaw = fileBytes("index.html").length / KiB;
   assert.ok(htmlRaw <= 108, `index.html is ${htmlRaw.toFixed(1)}K raw; budget is 108K`);
 });

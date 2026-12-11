@@ -28,6 +28,9 @@ const worktree = @import("improve/worktree.zig");
 /// (`schedule_cron.zig`); a second Hinnant copy here used to accept 31 April
 /// and 29 February in a non-leap year, which then overflowed into a later
 /// real day and won the newest-name scan.
+/// The shared 80-column word wrap, so doctor detail lines stay inside the
+/// same column the records help uses rather than scrolling sideways.
+const records_common = @import("records/common.zig");
 const cron = @import("schedule_cron");
 const build_options = @import("build_options");
 const plat_os: []const u8 = switch (@import("builtin").os.tag) {
@@ -55,6 +58,43 @@ const Status = enum {
         };
     }
 };
+
+/// Wraps one doctor detail at the help column: the first line continues the
+/// label line at `detail_col`, later lines hang at `label_col`. Words stay
+/// whole (a path split across lines is no longer copy-pasteable).
+const wrap_spaces = " " ** 64;
+
+fn wrapDetail(w: *std.Io.Writer, detail: []const u8, detail_col: usize, label_col: usize) !void {
+    const cols = records_common.help_columns;
+    var col: usize = detail_col;
+    var it = std.mem.tokenizeAny(u8, detail, " \t\n");
+    var first = true;
+    while (it.next()) |word| {
+        if (col == detail_col and first) {
+            try w.writeAll(word);
+            col += word.len;
+            first = false;
+            continue;
+        }
+        if (col == label_col) {
+            try w.writeAll(wrap_spaces[0..label_col]);
+            try w.writeAll(word);
+            col = label_col + word.len;
+            continue;
+        }
+        if (col + 1 + word.len > cols) {
+            try w.writeByte('\n');
+            try w.writeAll(wrap_spaces[0..label_col]);
+            try w.writeAll(word);
+            col = label_col + word.len;
+            continue;
+        }
+        try w.writeByte(' ');
+        try w.writeAll(word);
+        col += 1 + word.len;
+    }
+    try w.writeByte('\n');
+}
 
 const DoctorItem = struct {
     section: []const u8,
@@ -99,7 +139,20 @@ const Report = struct {
             return;
         }
         if (detail.len > 0) {
-            self.w.print("  [{s}] {s: <26} {s}\n", .{ status.mark(), label, detail }) catch {};
+            // Wrapped at the records help column so a piped or 80-column
+            // reading never has to scroll sideways for the explanation; the
+            // words themselves stay whole, so a path in the detail is still
+            // copy-pasteable on its own line. The continuation hangs at the
+            // label column (after "  [warn] ") rather than under the detail,
+            // which would leave only 45 columns for the words.
+            const label_col: usize = 2 + 1 + 4 + 1;
+            const detail_col: usize = label_col + 26 + 1;
+            if (detail_col + detail.len <= records_common.help_columns) {
+                self.w.print("  [{s}] {s: <26} {s}\n", .{ status.mark(), label, detail }) catch {};
+            } else {
+                self.w.print("  [{s}] {s: <26} ", .{ status.mark(), label }) catch {};
+                wrapDetail(self.w, detail, detail_col, label_col) catch {};
+            }
         } else {
             self.w.print("  [{s}] {s}\n", .{ status.mark(), label }) catch {};
         }
@@ -1213,6 +1266,23 @@ test "a report counts what it prints" {
     try std.testing.expect(std.mem.find(u8, text, "iffy") != null);
     try std.testing.expect(std.mem.find(u8, text, "detail") != null);
     try std.testing.expect(std.mem.find(u8, text, "FAIL") != null);
+}
+
+test "doctor wraps a long detail inside the help column, words whole" {
+    var buf: [4096]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    var rep = Report{ .w = &w };
+    // Longer than the 80-column help width once the label column is counted:
+    // a piped reading must stay inside it, with each word intact.
+    rep.line(.warn, "state", "a real directory in the checkout, not a link into an external storage root; scripts/backup-state.sh refuses to back this up");
+    const text = buf[0..w.end];
+    var it = std.mem.splitScalar(u8, text, '\n');
+    while (it.next()) |ln| {
+        try std.testing.expect(ln.len <= records_common.help_columns);
+    }
+    // The path survives whole on its own line: splitting it would make it
+    // no longer copy-pasteable, which is worse than one long line.
+    try std.testing.expect(std.mem.find(u8, text, "scripts/backup-state.sh") != null);
 }
 
 // The shape `linkSharedState` produces, with one entry already detached: a

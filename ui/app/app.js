@@ -3580,7 +3580,8 @@ function buildChatMessage(m) {
     });
     renderThreadBar();
   }
-  threadCount.addEventListener("click", function(e){ e.stopPropagation(); threadList.hidden=!threadList.hidden; });
+  threadCount.setAttribute("aria-expanded", "false");
+  threadCount.addEventListener("click", function(e){ e.stopPropagation(); threadList.hidden=!threadList.hidden; threadCount.setAttribute("aria-expanded", String(!threadList.hidden)); });
   threadBar.appendChild(threadList);
   var replyBtn = document.createElement("button"); replyBtn.type="button"; replyBtn.className="secondary"; replyBtn.textContent="Reply";
   replyBtn.addEventListener("click", function(e){
@@ -3635,7 +3636,7 @@ function buildChatMessage(m) {
     editBtn.setAttribute("aria-label", "Edit message");
     editBtn.addEventListener("click", function(e){ e.stopPropagation();
       var cur = text.childNodes[0] ? text.childNodes[0].textContent || text.textContent : m.text;
-      var inp = document.createElement("input"); inp.type="text"; inp.className=CHAT_EDIT_INPUT_CLASS; inp.value=cur;
+      var inp = document.createElement("input"); inp.type="text"; inp.className=CHAT_EDIT_INPUT_CLASS; inp.value=cur; inp.setAttribute("aria-label", "Edit message");
       text.textContent = ""; text.appendChild(inp); inp.focus();
       function finishEdit(){
         var v = inp.value.trim();

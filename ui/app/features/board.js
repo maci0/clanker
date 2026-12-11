@@ -428,6 +428,7 @@ function boardColumn(col, s) {
   var qaTextarea = document.createElement("textarea");
   qaTextarea.className = ADD_TEXTAREA_CLASS;
   qaTextarea.placeholder = "Enter a goal for this card…";
+  qaTextarea.setAttribute("aria-label", "Enter a goal for this card in " + col.title);
   qaTextarea.maxLength = 500;
   qaTextarea.rows = 2;
   var qaActions = document.createElement("div");
@@ -573,7 +574,8 @@ function boardColumn(col, s) {
           menuBtn.type = "button"; menuBtn.className = MENU_BTN_CLASS;
           menuBtn.appendChild(icon("more", 14)); menuBtn.title = "Column actions";
           menuBtn.setAttribute("aria-label", "Actions for " + col.title);
-          menuBtn.setAttribute("aria-haspopup", "true");
+          menuBtn.setAttribute("aria-haspopup", "menu");
+          menuBtn.setAttribute("aria-expanded", "false");
           menuBtn.addEventListener("click", function(e){
             e.stopPropagation();
             /* close any other open column menu */
@@ -583,6 +585,12 @@ function boardColumn(col, s) {
             menu.dataset.colMenu = "";
             menu.dataset.open = "true";
             menu.setAttribute("role", "menu");
+            menuBtn.setAttribute("aria-expanded", "true");
+            function closeMenu(refocus) {
+              menu.remove(); backdrop.remove();
+              menuBtn.setAttribute("aria-expanded", "false");
+              if (refocus) menuBtn.focus();
+            }
             var title = document.createElement("div");
             title.className = MENU_TITLE_CLASS;
             title.textContent = "List actions";
@@ -616,7 +624,7 @@ function boardColumn(col, s) {
               b.textContent = label;
               b.setAttribute("role", "menuitem");
               b.addEventListener("click", function(){
-                menu.remove(); backdrop.remove();
+                closeMenu(false);
                 reorderLane(cmp);
               });
               menu.appendChild(b);
@@ -653,7 +661,7 @@ function boardColumn(col, s) {
                 opt.textContent = dest.title;
                 opt.setAttribute("role", "menuitem");
                 opt.addEventListener("click", function(){
-                  menu.remove(); backdrop.remove();
+                  closeMenu(false);
                   shown.forEach(function(c){
                     postBoard({ op: "move", id: c.id, column: dest.id }, null);
                   });
@@ -669,11 +677,27 @@ function boardColumn(col, s) {
             /* close backdrop */
             var backdrop = document.createElement("div");
             backdrop.className = MENU_BACKDROP_CLASS;
-            backdrop.addEventListener("click", function(){ menu.remove(); backdrop.remove(); });
+            backdrop.addEventListener("click", function(){ closeMenu(false); });
+
+            /* Keyboard: Escape closes and returns focus to the trigger, and
+               Arrow keys move between menuitems (the WAI menu pattern). Without
+               this the menu was Tab-through only, with no way back but clicking
+               the backdrop. */
+            menu.addEventListener("keydown", function(ev){
+              var items = Array.prototype.slice.call(menu.querySelectorAll("[role=menuitem]:not([disabled])"));
+              var idx = items.indexOf(document.activeElement);
+              if (ev.key === "Escape") { ev.preventDefault(); closeMenu(true); }
+              else if (ev.key === "ArrowDown") { ev.preventDefault(); var n1 = items[(idx + 1) % items.length]; if (n1) n1.focus(); }
+              else if (ev.key === "ArrowUp") { ev.preventDefault(); var n2 = items[(idx - 1 + items.length) % items.length]; if (n2) n2.focus(); }
+              else if (ev.key === "Home") { ev.preventDefault(); if (items[0]) items[0].focus(); }
+              else if (ev.key === "End") { ev.preventDefault(); if (items.length) items[items.length - 1].focus(); }
+            });
 
             menuBtn.parentElement.style.position = "relative";
             menuBtn.parentElement.appendChild(menu);
             document.body.appendChild(backdrop);
+            var firstItem = menu.querySelector("[role=menuitem]:not([disabled])");
+            if (firstItem) firstItem.focus();
           });
           return menuBtn;
         })()
@@ -770,8 +794,20 @@ function dismissOnOutside(node, extra) {
     if (ev.target === extra) return;
     node.remove();
     document.removeEventListener("click", closePop, true);
+    document.removeEventListener("keydown", closeOnEscape, true);
   };
-  setTimeout(function () { document.addEventListener("click", closePop, true); }, 0);
+  var closeOnEscape = function (ev) {
+    if (ev.key !== "Escape") return;
+    ev.preventDefault();
+    node.remove();
+    document.removeEventListener("click", closePop, true);
+    document.removeEventListener("keydown", closeOnEscape, true);
+    if (extra && extra.focus) extra.focus();
+  };
+  setTimeout(function () {
+    document.addEventListener("click", closePop, true);
+    document.addEventListener("keydown", closeOnEscape, true);
+  }, 0);
   return closePop;
 }
 
@@ -1517,6 +1553,7 @@ function showCardDetail(id) {
         var txtIn = document.createElement("input");
         txtIn.type = "text";
         txtIn.placeholder = "Label name…";
+        txtIn.setAttribute("aria-label", color + " label name");
         txtIn.value = color;
         txtIn.className = LABEL_NAME_INPUT_CLASS;
         txtIn.addEventListener("input", function(){ samplePill.textContent = txtIn.value || color; });
@@ -1557,6 +1594,7 @@ function showCardDetail(id) {
   bodyIn.id = "card-f-body";
   bodyIn.rows = 6;
   bodyIn.placeholder = "Add a more detailed description…";
+  bodyIn.setAttribute("aria-label", "Card description");
   bodyIn.className = DESC_EDIT_CLASS;
   bindDraft(bodyIn, c.id, "body", c.body);
   var descActions = document.createElement("div");
@@ -1671,6 +1709,7 @@ function showCardDetail(id) {
   deadlineBtn.appendChild(document.createTextNode(c.deadline ? " Due: " + fmtDeadline(c.deadline) : " Dates"));
   var deadlineInput = document.createElement("input");
   deadlineInput.type = "date";
+  deadlineInput.setAttribute("aria-label", "Due date");
   deadlineInput.className = DETAIL_DATE_HIT_CLASS;
   if (c.deadline) {
     // Convert deadline to YYYY-MM-DD if it's a unix timestamp. Local, not
@@ -1711,30 +1750,40 @@ function showCardDetail(id) {
   moveBtn.type = "button";
   moveBtn.appendChild(icon("arrowRight", 14));
   moveBtn.appendChild(document.createTextNode(" Move"));
+  moveBtn.setAttribute("aria-haspopup", "menu");
+  moveBtn.setAttribute("aria-expanded", "false");
   moveBtn.addEventListener("click", function() {
     if (!board || !board.columns) return;
     var existing = moveBtn.parentNode.querySelector("[data-move-menu]");
-    if (existing) { existing.remove(); return; }
+    if (existing) { existing.remove(); moveBtn.setAttribute("aria-expanded", "false"); return; }
     var menu = document.createElement("div");
     menu.className = DETAIL_MOVE_MENU_CLASS;
     menu.dataset.moveMenu = "";
+    menu.setAttribute("role", "menu");
     board.columns.forEach(function(col) {
       var opt = document.createElement("button");
       opt.type = "button";
       opt.className = DETAIL_MOVE_OPT_CLASS;
+      opt.setAttribute("role", "menuitem");
       if (col.id === c.column) opt.dataset.current = "true";
       opt.textContent = col.title;
       if (col.id === c.column) {
         opt.appendChild(icon("held", 12));
       }
       opt.addEventListener("click", function() {
-        if (col.id === c.column) { menu.remove(); return; }
+        menu.remove(); moveBtn.setAttribute("aria-expanded", "false");
+        if (col.id === c.column) return;
         postBoard({ op: "move", id: c.id, column: col.id }, "Moved to " + col.title + ".");
-        menu.remove();
       });
       menu.appendChild(opt);
     });
+    menu.addEventListener("keydown", function(ev){
+      if (ev.key === "Escape") { ev.preventDefault(); menu.remove(); moveBtn.setAttribute("aria-expanded", "false"); moveBtn.focus(); }
+    });
     moveBtn.parentNode.appendChild(menu);
+    moveBtn.setAttribute("aria-expanded", "true");
+    var firstOpt = menu.querySelector("[role=menuitem]");
+    if (firstOpt) firstOpt.focus();
   });
   sidebarCol.appendChild(moveBtn);
 
@@ -1786,11 +1835,13 @@ function showCardDetail(id) {
   hiddenFields.appendChild(titleLabel);
   hiddenFields.appendChild(titleIn);
   var assignIn = input("card-f-assignee", "text", "", "unassigned");
+  assignIn.setAttribute("aria-label", "Assignee");
   assignIn.hidden = true;
   bindDraft(assignIn, c.id, "assignee", c.assignee);
   hiddenFields.appendChild(assignIn);
   var prioIn = document.createElement("select");
   prioIn.id = "card-f-priority";
+  prioIn.setAttribute("aria-label", "Priority");
   prioIn.hidden = true;
   ["low", "normal", "high"].forEach(function (v) {
     var o = document.createElement("option");
@@ -2117,6 +2168,7 @@ function showCardDetail(id) {
     subs.appendChild(progRow);
   }
   var subIn = input("card-f-subtask", "text", "", "Add a checklist item…");
+  subIn.setAttribute("aria-label", "Add a checklist item");
   subIn.maxLength = 500;
   var subAdd = document.createElement("button");
   subAdd.type = "button";
@@ -2158,6 +2210,7 @@ function showCardDetail(id) {
   });
   var depPick = document.createElement("select");
   depPick.id = "card-f-dep";
+  depPick.setAttribute("aria-label", "Add a dependency");
   var blank = document.createElement("option");
   blank.value = "";
   blank.textContent = "Add a dependency…";
@@ -2558,7 +2611,7 @@ export function bindBoard(deps) {
         var titleTd=document.createElement("th"); titleTd.scope="row"; titleTd.textContent=c.title; titleTd.className="max-w-72 truncate text-left"; titleTd.title=c.title; tr.appendChild(titleTd);
         var colTd=document.createElement("td"); colTd.textContent=c.column; tr.appendChild(colTd);
         var whoTd=document.createElement("td"); whoTd.textContent=c.assignee||"n/a"; tr.appendChild(whoTd);
-        var dueTd=document.createElement("td"); dueTd.textContent=c.deadline?fmtBoardDate(c.deadline):"n/a"; if(c.deadline){ var ds=dueState(c); if(ds==="late") dueTd.style.color="var(--danger)"; else if(ds==="soon") dueTd.style.color="var(--warn-text)"; } tr.appendChild(dueTd);
+        var dueTd=document.createElement("td"); dueTd.textContent=c.deadline?fmtBoardDate(c.deadline):"n/a"; if(c.deadline){ var ds=dueState(c); if(ds==="late"){ dueTd.style.color="var(--danger)"; dueTd.textContent="Late · "+dueTd.textContent; } else if(ds==="soon"){ dueTd.style.color="var(--warn-text)"; dueTd.textContent="Soon · "+dueTd.textContent; } } tr.appendChild(dueTd);
         var prTd=document.createElement("td"); prTd.textContent=c.priority||"normal"; tr.appendChild(prTd);
         var costTd=document.createElement("td"); costTd.className="text-right tabular-nums"; costTd.textContent=(c.usage&&c.usage.cost)?fmtCost(c.usage.cost):"n/a"; tr.appendChild(costTd);
         var actTd=document.createElement("td");

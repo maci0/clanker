@@ -308,6 +308,10 @@ function renderDMs(container, chatData) {
     btn.setAttribute("aria-label", "Open DM " + dmNames(r.room));
     btn.addEventListener("click", function () { navToRooms(r.room); });
     actions.appendChild(btn);
+    /* The card body is a mouse shortcut to the same Open button beside it.
+       It carries no tab stop or key handler of its own: a second focus target
+       for one action made the list read as listitem, button, listitem, button
+       to a keyboard user, while the button alone is the one reachable control. */
     card.addEventListener("click", function (e) {
       if (e.target.closest && e.target.closest("button")) return;
       navToRooms(r.room);

@@ -1076,3 +1076,52 @@ test("animated canvases are hidden and their state lives in words", function () 
     assert.ok(html.includes(`id="${id}"`), `the text alternative ${id} must exist`);
   }
 });
+
+
+const boardSrc2 = readFileSync(join(here, "..", "features", "board.js"), "utf8");
+const fleetSrc2 = readFileSync(join(here, "..", "features", "fleet.js"), "utf8");
+const paletteSrc2 = readFileSync(join(here, "palette.js"), "utf8");
+
+test("the column menu is a menu: expanded state, first item focused, Escape returns focus", function () {
+  assert.match(boardSrc2, /menuBtn\.setAttribute\("aria-haspopup", "menu"\)/);
+  assert.match(boardSrc2, /menuBtn\.setAttribute\("aria-expanded", "true"\)/);
+  assert.match(boardSrc2, /firstItem\.focus\(\)/);
+  assert.match(boardSrc2, /closeMenu\(true\)/);
+});
+
+test("the shared popup dismissal closes on Escape and restores focus", function () {
+  assert.match(boardSrc2, /closeOnEscape/);
+  assert.match(boardSrc2, /extra\.focus\(\)/);
+});
+
+test("the card-detail move menu names its items and its state", function () {
+  assert.match(boardSrc2, /moveBtn\.setAttribute\("aria-expanded", "true"\)/);
+  assert.match(boardSrc2, /opt\.setAttribute\("role", "menuitem"\)/);
+});
+
+test("the board list view words Late and Soon, not colour alone", function () {
+  assert.match(boardSrc2, /dueTd\.textContent="Late /);
+  assert.match(boardSrc2, /dueTd\.textContent="Soon /);
+});
+
+test("the fleet DM card click is a mouse shortcut beside its Open button", function () {
+  assert.match(fleetSrc2, /mouse shortcut to the same Open button/);
+  assert.ok(!/card\.tabIndex/.test(fleetSrc2));
+});
+
+test("the palette input closes on Escape", function () {
+  assert.match(paletteSrc2, /paletteInput\.addEventListener\("keydown"/);
+  assert.ok(paletteSrc2.includes("overlayClose(_el.palette)"));
+});
+
+test("card-detail fields carry accessible names", function () {
+  for (const label of [
+    'qaTextarea.setAttribute("aria-label"',
+    'txtIn.setAttribute("aria-label"',
+    'bodyIn.setAttribute("aria-label"',
+    'deadlineInput.setAttribute("aria-label"',
+    'depPick.setAttribute("aria-label"',
+  ]) {
+    assert.ok(boardSrc2.includes(label), "missing " + label);
+  }
+});

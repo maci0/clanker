@@ -152,6 +152,11 @@ function bindPaletteEvents() {
   _el.paletteOpen.addEventListener("click", openPalette);
   _el.paletteInput.addEventListener("input", function () { paletteIndex = 0; renderPalette(); });
   _el.paletteInput.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      overlayClose(_el.palette);
+      return;
+    }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (!paletteItems.length) return;
