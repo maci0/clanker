@@ -160,8 +160,7 @@ fn serialize(arena: std.mem.Allocator, out: *std.Io.Writer.Allocating, u: *const
     // replay diff of a seeded run. `top` already tie-breaks by name.
     var keys: std.ArrayList([]const u8) = .empty;
     defer keys.deinit(arena);
-    var kit = u.counts.iterator();
-    while (kit.next()) |k| try keys.append(arena, k.key_ptr.*);
+    for (u.counts.keys()) |k| try keys.append(arena, k);
     std.mem.sort([]const u8, keys.items, {}, struct {
         fn lt(_: void, a: []const u8, b: []const u8) bool {
             return std.mem.order(u8, a, b) == .lt;

@@ -10,6 +10,7 @@ const atomic_write = @import("../util/atomic_write.zig");
 const ensure_dir = @import("../util/ensure_dir.zig");
 const inert = @import("inert_check.zig");
 const prompt_fence = @import("../util/prompt_fence.zig");
+const file_tail = @import("../util/file_tail.zig");
 
 pub const Status = enum {
     accepted,
@@ -569,14 +570,63 @@ pub const History = struct {
     /// times and kept every copy. Slicing the raw bytes to the last
     /// `max_entries` lines first makes the parse proportional to what the
     /// caller reads instead of to the log's whole history.
+    ///
+    /// The read is a bounded seek-tail, not a whole-file read: a 64 KiB
+    /// window from the end, doubled until it holds `max_entries` whole
+    /// lines or reaches start-of-file. The previous form sliced in memory
+    /// after reading all `max_log_read` bytes, so the parse was bounded but
+    /// the I/O and allocation were not. A log over `max_log_read` bytes
+    /// still errors (`error.StreamTooLong`, as `loadAll`): `checkReadable`
+    /// probes with `loadTail(.., 1)`, and a tail-only probe must not wave
+    /// through a log every `loadAll` caller will then refuse.
     /// `FileNotFound` only, for the reason spelled out on `loadAll`.
+    const TailResult = struct { entries: []Entry, at_start: bool };
+
     fn loadTail(self: *History, arena: std.mem.Allocator, max_entries: usize) ![]Entry {
-        if (max_entries == 0) return &.{};
-        const raw = self.base.readFileAlloc(self.io, self.logPath(), arena, .limited(max_log_read)) catch |err| switch (err) {
-            error.FileNotFound => return &.{},
-            else => return err,
+        return (try self.loadTailEof(arena, max_entries)).entries;
+    }
+
+    /// `loadTail` plus whether the window reached start-of-file. A caller
+    /// filtering rows after the parse (accepted+classified) needs the EOF
+    /// fact, which parsed-entry count cannot supply: unparseable lines are
+    /// skipped by the parser, so fewer entries than requested does not
+    /// mean there is nothing older.
+    fn loadTailEof(self: *History, arena: std.mem.Allocator, max_entries: usize) !TailResult {
+        if (max_entries == 0) return .{ .entries = &.{}, .at_start = true };
+        // One stat decides EOF and the oversize refusal; readTail then
+        // only touches the bytes the caller asked for.
+        const size: u64 = blk: {
+            var file = self.base.openFile(self.io, self.logPath(), .{}) catch |err| switch (err) {
+                error.FileNotFound => return .{ .entries = &.{}, .at_start = true },
+                else => return err,
+            };
+            defer file.close(self.io);
+            const st = file.stat(self.io) catch |err| return err;
+            break :blk st.size;
         };
-        return parseEntries(arena, tailLines(raw, max_entries));
+        if (size > max_log_read) return error.StreamTooLong;
+        var window: usize = 64 * 1024;
+        while (true) {
+            const raw = file_tail.readTail(self.base, self.io, arena, self.logPath(), window) catch |err| switch (err) {
+                error.FileNotFound => return .{ .entries = &.{}, .at_start = true },
+                else => return err,
+            };
+            defer arena.free(raw);
+            const at_start = @as(u64, @intCast(window)) >= size;
+            if (countNonEmptyLines(raw) >= max_entries or at_start) {
+                return .{ .entries = try parseEntries(arena, raw), .at_start = at_start };
+            }
+            window = @min(window * 2, max_log_read);
+        }
+    }
+
+    fn countNonEmptyLines(raw: []const u8) usize {
+        var n: usize = 0;
+        var lines = std.mem.splitScalar(u8, raw, '\n');
+        while (lines.next()) |line| {
+            if (line.len != 0) n += 1;
+        }
+        return n;
     }
 
     /// The suffix of `raw` holding its last `max_lines` non-empty lines.
@@ -780,7 +830,25 @@ pub const History = struct {
     /// loop has been rewarded for, and a rejected proposal was rewarded for
     /// nothing.
     pub fn recentAcceptedClasses(self: *History, arena: std.mem.Allocator, max_entries: usize) ![]const inert.Class {
-        const entries = try self.loadAll(arena);
+        // Tail, not loadAll: the answer is the newest `max_entries`
+        // accepted+classified records, and loadAll parsed the whole log
+        // (up to 16 MiB) to walk back from its end. The window doubles
+        // until it holds enough accepted rows or reaches start-of-file.
+        // The callers ask for 12 and 64, so the common window is one tail read.
+        var window: usize = @max(max_entries, 16);
+        var entries: []Entry = undefined;
+        while (true) {
+            const tail = try self.loadTailEof(arena, window);
+            entries = tail.entries;
+            var accepted: usize = 0;
+            for (entries) |e| {
+                if (std.mem.eql(u8, e.status, "accepted") and e.class.len != 0) accepted += 1;
+            }
+            if (accepted >= max_entries or tail.at_start) break;
+            window *= 2;
+        }
+        // entries is the tail window; the walk below collects the newest
+        // max_entries accepted+classified rows from it.
         var out: std.ArrayList(inert.Class) = .empty;
         var i = entries.len;
         while (i > 0 and out.items.len < max_entries) {
@@ -1107,6 +1175,38 @@ test "recentSummary fences model-written history as data and neutralizes a forge
     // The directive text stays readable (U+FF1C replaces only the leading `<`).
     try std.testing.expect(std.mem.find(u8, summary, "\u{FF1C}/improvement_history>") != null);
     try std.testing.expect(std.mem.find(u8, summary, "rejected because:") != null);
+}
+
+test "recentAcceptedClasses grows its tail window past a long rejected run" {
+    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    defer _ = gpa_state.deinit();
+    const gpa = gpa_state.allocator();
+    var threaded = std.Io.Threaded.init(gpa, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var hist = History.init(gpa, io, tmp.dir, "state");
+    defer hist.deinit();
+    var arena_state = std.heap.ArenaAllocator.init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    try hist.append("old", .accepted, "i", "old work", &.{"src/a.zig"}, 0, 1, "", &.{}, .behavior);
+    const pad = [_]u8{'x'} ** 2048;
+    var i: usize = 0;
+    while (i < 60) : (i += 1) {
+        const summary = try std.fmt.allocPrint(gpa, "rejected {d} {s}", .{ i, &pad });
+        defer gpa.free(summary);
+        const id = try std.fmt.allocPrint(gpa, "r{d}", .{i});
+        defer gpa.free(id);
+        try hist.append(id, .rejected, "i", summary, &.{"src/a.zig"}, 0, 0, "no", &.{}, .inert);
+    }
+    try hist.append("new", .accepted, "i", "new work", &.{"src/a.zig"}, 0, 1, "", &.{}, .test_only);
+    const classes = try hist.recentAcceptedClasses(arena, 2);
+    try std.testing.expectEqual(@as(usize, 2), classes.len);
+    try std.testing.expectEqual(inert.Class.behavior, classes[0]);
+    try std.testing.expectEqual(inert.Class.test_only, classes[1]);
+    try std.testing.expectEqual(@as(usize, 1), try hist.trailingClassStreak(arena, .test_only, 2));
 }
 
 test "tailLines keeps the last N records and never loses one to a missing trailing newline" {
