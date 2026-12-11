@@ -2842,7 +2842,16 @@ pub const Config = struct {
             }
             c.rooms = try rooms.toOwnedSlice(arena);
         }
-        if (obj.get("max_history")) |k| c.max_history = try jsonUnsigned(u32, k, "max_history");
+        if (obj.get("max_history")) |k| {
+            // Local append trims to this cap, so 0 keeps no history at
+            // all: every message lands and the room reads empty. No
+            // consumer spells "unbounded" with 0; a large number does.
+            c.max_history = try jsonUnsigned(u32, k, "max_history");
+            if (c.max_history == 0) {
+                cfgLog(.error_, "[chatrooms].max_history must be at least 1; omit it for the 500 default", .{});
+                return error.ChatroomsMaxHistoryOutOfRange;
+            }
+        }
         return c;
     }
 
@@ -3385,8 +3394,25 @@ pub const Config = struct {
                 return error.MeshListenHostInvalid;
             }
         }
-        if (obj.get("listen_port")) |n| m.listen_port = try jsonUnsigned(u16, n, "mesh.listen_port");
-        if (obj.get("ping_interval_seconds")) |n| m.ping_interval_seconds = try jsonUnsigned(u32, n, "mesh.ping_interval_seconds");
+        if (obj.get("listen_port")) |n| {
+            // Port 0 is an ephemeral bind: the process listens somewhere
+            // peers cannot reach, while the startup log names the
+            // configured port. `[serve]` ports refuse it the same way.
+            m.listen_port = try jsonUnsigned(u16, n, "mesh.listen_port");
+            if (m.listen_port == 0) {
+                cfgLog(.error_, "[mesh].listen_port must be in 1..65535 (0 binds an ephemeral port peers cannot reach); omit it for the 7420 default", .{});
+                return error.MeshListenPortOutOfRange;
+            }
+        }
+        if (obj.get("ping_interval_seconds")) |n| {
+            // 0 turns the liveness ping into a busy loop against every
+            // peer; there is no consumer spelling of "off" here.
+            m.ping_interval_seconds = try jsonUnsigned(u32, n, "mesh.ping_interval_seconds");
+            if (m.ping_interval_seconds == 0) {
+                cfgLog(.error_, "[mesh].ping_interval_seconds must be at least 1; omit it for the 15s default", .{});
+                return error.MeshPingIntervalOutOfRange;
+            }
+        }
         if (obj.get("admission")) |s| {
             m.admission = try jsonStr(s, "mesh.admission");
             if (!std.mem.eql(u8, m.admission, "allowlist") and
@@ -3395,11 +3421,48 @@ pub const Config = struct {
                 return error.MeshAdmissionInvalid;
         }
         if (obj.get("max_members")) |n| m.max_members = try jsonUnsigned(u16, n, "mesh.max_members");
-        if (obj.get("max_pending_joins")) |n| m.max_pending_joins = try jsonUnsigned(u16, n, "mesh.max_pending_joins");
-        if (obj.get("prompt_timeout_seconds")) |n| m.prompt_timeout_seconds = try jsonUnsigned(u32, n, "mesh.prompt_timeout_seconds");
-        if (obj.get("max_frame_bytes")) |n| m.max_frame_bytes = try jsonUnsigned(u32, n, "mesh.max_frame_bytes");
+        if (obj.get("max_pending_joins")) |n| {
+            // 0 admits nobody in prompt mode: every JOIN queues into a
+            // table that holds nothing and is refused unread.
+            m.max_pending_joins = try jsonUnsigned(u16, n, "mesh.max_pending_joins");
+            if (m.max_pending_joins == 0) {
+                cfgLog(.error_, "[mesh].max_pending_joins must be at least 1; omit it for the 8 default", .{});
+                return error.MeshMaxPendingOutOfRange;
+            }
+        }
+        if (obj.get("prompt_timeout_seconds")) |n| {
+            // `pendingTimedOut` is `now - arrived >= timeout`, so 0
+            // refuses every pending JOIN on the first sweep, operator
+            // prompt never seen. No code path spells "no timeout" with 0.
+            m.prompt_timeout_seconds = try jsonUnsigned(u32, n, "mesh.prompt_timeout_seconds");
+            if (m.prompt_timeout_seconds == 0) {
+                cfgLog(.error_, "[mesh].prompt_timeout_seconds must be at least 1; omit it for the 120s default", .{});
+                return error.MeshPromptTimeoutOutOfRange;
+            }
+        }
+        if (obj.get("max_frame_bytes")) |n| {
+            // `decodeFrame` refuses any frame larger than this cap, so 0
+            // refuses every frame a peer sends.
+            m.max_frame_bytes = try jsonUnsigned(u32, n, "mesh.max_frame_bytes");
+            if (m.max_frame_bytes == 0) {
+                cfgLog(.error_, "[mesh].max_frame_bytes must be at least 1; omit it for the 1 MiB default", .{});
+                return error.MeshMaxFrameOutOfRange;
+            }
+        }
         if (obj.get("max_file_bytes")) |n| m.max_file_bytes = try jsonUnsigned(u32, n, "mesh.max_file_bytes");
         if (obj.get("file_chunk_bytes")) |n| m.file_chunk_bytes = try jsonUnsigned(u32, n, "mesh.file_chunk_bytes");
+        // Dependent-pair check, beside the reads: a chunk larger than the
+        // file cap it feeds can never make progress, and a zero file cap
+        // refuses every file. Checked on the merged pair, so a partial
+        // overlay that shrinks one side is refused too.
+        if (m.max_file_bytes == 0) {
+            cfgLog(.error_, "[mesh].max_file_bytes must be at least 1; omit it for the 32 MiB default", .{});
+            return error.MeshMaxFileOutOfRange;
+        }
+        if (m.file_chunk_bytes == 0 or m.file_chunk_bytes > m.max_file_bytes) {
+            cfgLog(.error_, "[mesh].file_chunk_bytes must be in 1..[mesh].max_file_bytes ({d}); omit it for the 32 KiB default", .{m.max_file_bytes});
+            return error.MeshFileChunkOutOfRange;
+        }
         return m;
     }
 
@@ -5868,6 +5931,96 @@ test "a mesh.listen_host that cannot be bound is rejected at load" {
         try std.testing.expectError(error.MeshListenHostInvalid, Config.load(io, arena, env.tmp.dir, "config.toml", "config.local.toml"));
     }
 }
+test "mesh zero-valued listener and timeout knobs are rejected at load" {
+    var env: test_env.Env = .init();
+    defer env.deinit();
+    const arena = env.arena();
+    const io = env.io();
+
+    // Each of these loads at face value today and then cannot do its job:
+    // port 0 binds an ephemeral port peers cannot reach (and the startup
+    // log names the configured one), a zero prompt timeout refuses every
+    // pending JOIN on the first sweep, a zero frame cap refuses every
+    // frame, and a zero ping interval makes liveness a busy loop. `[serve]`
+    // ports already refuse 0 the same way (`ServePortOutOfRange`); half of
+    // `[mesh]` did not, so the two listener sections disagreed about 0.
+    const cases = [_]struct { key: []const u8, err: anyerror }{
+        .{ .key = "listen_port", .err = error.MeshListenPortOutOfRange },
+        .{ .key = "prompt_timeout_seconds", .err = error.MeshPromptTimeoutOutOfRange },
+        .{ .key = "ping_interval_seconds", .err = error.MeshPingIntervalOutOfRange },
+        .{ .key = "max_frame_bytes", .err = error.MeshMaxFrameOutOfRange },
+        .{ .key = "max_file_bytes", .err = error.MeshMaxFileOutOfRange },
+        .{ .key = "file_chunk_bytes", .err = error.MeshFileChunkOutOfRange },
+        .{ .key = "max_pending_joins", .err = error.MeshMaxPendingOutOfRange },
+    };
+    for (cases) |case| {
+        var buf: [512]u8 = undefined;
+        const text = try std.fmt.bufPrint(
+            &buf,
+            "default_provider = \"a\"\n" ++
+                "providers = {{ a = {{ base_url = \"https://a.test\" }} }}\n" ++
+                "models = {{ \"a/m\" = {{ provider = \"a\" }} }}\n" ++
+                "[mesh]\n" ++
+                "{s} = 0\n",
+            .{case.key},
+        );
+        try env.tmp.dir.writeFile(io, .{ .sub_path = "config.toml", .data = text });
+        try std.testing.expectError(case.err, Config.load(io, arena, env.tmp.dir, "config.toml", "config.local.toml"));
+    }
+
+    // A chunk larger than the file cap it feeds is the same class: the
+    // transfer can never make progress, and nothing said so at load.
+    try env.tmp.dir.writeFile(io, .{
+        .sub_path = "config.toml",
+        .data =
+        \\default_provider = "a"
+        \\providers = { a = { base_url = "https://a.test" } }
+        \\models = { "a/m" = { provider = "a" } }
+        \\[mesh]
+        \\max_file_bytes = 1024
+        \\file_chunk_bytes = 2048
+        ,
+    });
+    try std.testing.expectError(error.MeshFileChunkOutOfRange, Config.load(io, arena, env.tmp.dir, "config.toml", "config.local.toml"));
+
+    // The shipped defaults still load, so the check refuses only the
+    // values that cannot work, not the feature.
+    try env.tmp.dir.writeFile(io, .{
+        .sub_path = "config.toml",
+        .data =
+        \\default_provider = "a"
+        \\providers = { a = { base_url = "https://a.test" } }
+        \\models = { "a/m" = { provider = "a" } }
+        \\[mesh]
+        \\listen_port = 7420
+        ,
+    });
+    const cfg = try Config.load(io, arena, env.tmp.dir, "config.toml", "config.local.toml");
+    try std.testing.expectEqual(@as(u16, 7420), cfg.mesh.listen_port);
+}
+
+test "chatrooms max_history = 0 is rejected at load" {
+    var env: test_env.Env = .init();
+    defer env.deinit();
+    const arena = env.arena();
+    const io = env.io();
+
+    // Local append trims to this cap while under it, so 0 keeps no history
+    // at all: every message is written and the room reads empty, with no
+    // diagnostic naming why. Unbounded is a large number, not 0.
+    try env.tmp.dir.writeFile(io, .{
+        .sub_path = "config.toml",
+        .data =
+        \\default_provider = "a"
+        \\providers = { a = { base_url = "https://a.test" } }
+        \\models = { "a/m" = { provider = "a" } }
+        \\[chatrooms]
+        \\max_history = 0
+        ,
+    });
+    try std.testing.expectError(error.ChatroomsMaxHistoryOutOfRange, Config.load(io, arena, env.tmp.dir, "config.toml", "config.local.toml"));
+}
+
 test "partial local agent keeps base tools_dir" {
     var env: test_env.Env = .init();
     defer env.deinit();

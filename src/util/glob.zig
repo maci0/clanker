@@ -86,17 +86,22 @@ pub fn namesCmd(pattern: []const u8, cmd: []const u8) bool {
 /// (`/usr/bin/gh`) while `exec_pattern_allow` names it bare (`gh pr create*`).
 pub fn joinArgv(buf: []u8, argv: []const []const u8) []const u8 {
     var j: usize = 0;
-    if (argv.len > 0) {
+    if (argv.len == 0) return buf[0..0];
+    {
         const cmd = basename(argv[0]);
         const n0 = @min(cmd.len, buf.len);
         @memcpy(buf[0..n0], cmd[0..n0]);
         j += n0;
     }
     for (argv[1..]) |a| {
-        if (j < buf.len) {
-            buf[j] = ' ';
-            j += 1;
-        }
+        // The separator is dropped when the buffer is full, and the
+        // argument bytes after it are dropped the same way -- but the
+        // guard is on `j < buf.len`, never `<=`, or a full buffer writes
+        // one past its end (the panic this line used to take on an empty
+        // `buf`).
+        if (j >= buf.len) break;
+        buf[j] = ' ';
+        j += 1;
         const n = @min(a.len, buf.len -| j);
         @memcpy(buf[j..][0..n], a[0..n]);
         j += n;
@@ -165,6 +170,11 @@ test "joinArgv reduces argv[0] to its basename and spans arguments" {
     try std.testing.expectEqualStrings("", joinArgv(&buf, &.{}));
     var tiny: [5]u8 = undefined;
     try std.testing.expectEqualStrings("git s", joinArgv(&tiny, &.{ "git", "status" }));
+    // An empty buffer holds nothing, not even the separator space:
+    // `buf[j] = ' '` guarded by `j < buf.len` alone let a full buffer
+    // write one past its end.
+    var empty: [0]u8 = undefined;
+    try std.testing.expectEqualStrings("", joinArgv(&empty, &.{ "git", "status" }));
 }
 
 test "namesCmd reads only the first token" {

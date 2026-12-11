@@ -652,15 +652,15 @@ loopback so turning the module on is not a LAN socket.
 | Key | Default | Meaning |
 |---|---|---|
 | `listen_host` | `"127.0.0.1"` | Mesh TCP bind, independent of `[serve].host`. An IP literal only: IPv4, IPv6, or `0.0.0.0` / `::` to bind every interface. A hostname, a `host:port` pair and an empty value are refused at load, naming the key |
-| `listen_port` | `7420` | Mesh TCP port |
-| `ping_interval_seconds` | `15` | Liveness ping |
+| `listen_port` | `7420` | Mesh TCP port; `0` is refused at load (an ephemeral bind peers cannot reach) |
+| `ping_interval_seconds` | `15` | Liveness ping; `0` is refused at load |
 | `admission` | `"allowlist"` | `allowlist`, `prompt` (queue for `clanker mesh admit`/`deny`), or `open` |
 | `max_members` | `32` | Cap on admitted members |
-| `max_pending_joins` | `8` | Prompt-mode queue depth |
-| `prompt_timeout_seconds` | `120` | Pending JOIN timeout (refuse) |
-| `max_frame_bytes` | `1048576` | Incoming frame cap |
-| `max_file_bytes` | `33554432` | Phase 3 file-share cap |
-| `file_chunk_bytes` | `32768` | Phase 3 chunk size |
+| `max_pending_joins` | `8` | Prompt-mode queue depth; `0` is refused at load |
+| `prompt_timeout_seconds` | `120` | Pending JOIN timeout (refuse); `0` is refused at load |
+| `max_frame_bytes` | `1048576` | Incoming frame cap; `0` refuses every frame and is refused at load |
+| `max_file_bytes` | `33554432` | Phase 3 file-share cap; `0` is refused at load |
+| `file_chunk_bytes` | `32768` | Phase 3 chunk size; must be in `1..max_file_bytes` |
 
 ```toml
 [instance]
@@ -727,7 +727,8 @@ A second process on the same host uses another `id`, `listen_port`,
   is the mesh allowlist key (PRD 0011). Outbound only: a peer URL is
   something this process connects to, never a port it opens, so nothing
   here is exposed by binding `serve` more widely.
-- **`[chatrooms]`**: `on`, `rooms` (default subscriptions), `max_history`.
+- **`[chatrooms]`**: `on`, `rooms` (default subscriptions), `max_history`
+  (default `500`; `0` is refused at load, since it keeps no history).
 - **`[memory]`**: RAG backend. One key at the top level, `backend`
   (`hybrid`/`vector`/`keyword`), and the retrieval cut-offs under
   `[memory.vector]`. Chunk size, chunk overlap and the embedder are inputs to
@@ -927,3 +928,30 @@ DEEPSEEK_API_KEY=sk-...
 
 Then `clanker providers check` confirms it answers, and `clanker "hello"` runs
 against it.
+
+## Environment variables
+
+Every `CLANKER_*` variable the binaries read, in one place. Precedence is
+uniform: a flag beats the environment, the environment beats the file
+(`config.toml`, then `config.local.toml` over it, then a `--profile`
+overlay). A real variable always beats the same name in the `.env` file
+`CLANKER_ENV_FILE` names. The per-tool keys (`BRAVE_SEARCH_KEY` and the
+rest) are listed in the README's Environment variables section; this table
+is the process's own overrides.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CLANKER_ENV_FILE` | `./.env` | File `dotenv.load` reads (gated by `modules.dotenv`). Empty is skipped. |
+| `CLANKER_LOG_LEVEL` | `info` | `debug` \| `info` \| `warn` \| `error`. `--quiet`/`--verbose` still win. |
+| `CLANKER_HOST` | `[serve].host`, else `127.0.0.1` | Bind interface for `clanker serve` and `clanker-proxy`. An IP literal only; a non-bind value warns and is ignored, keeping the layer below. |
+| `CLANKER_WEBUI_PORT` | `[serve].webui_port`, else `17921` | Web UI port for `clanker serve`. Not a usable port number warns and is ignored. |
+| `CLANKER_PROXY_PORT` | `[serve].proxy_port`, else `17922` (`clanker-proxy`) | Dedicated proxy port; setting it also enables the proxy surface. Same warn-and-ignore rule. |
+| `CLANKER_PROXY_TOKEN` | unset | Token `[serve].proxy_token_env` names, when configured. Present-but-empty means no token. |
+| `CLANKER_THEME` | unset | REPL/`clanker run` palette; `clanker repl --theme` overrides it. |
+| `CLANKER_DEBUG_BODY` | unset | Any value logs provider name and request byte count per LLM call. Metadata only, never body content. |
+| `CLANKER_BACKUP_OFFSITE_DEST` | unset | rsync destination for `backup-state.sh`, outside the store's volume. Read by the script and `clanker doctor`, not by the server. |
+| `CLANKER_BACKUP_RETENTION_DAYS` | `30` | Days `backup-state.sh` keeps snapshots; `0`/unparseable keeps all and warns. |
+
+Provider credentials are not `CLANKER_*`: each `[providers.<name>]` names
+its own variable via `api_key_env` (see `.env.example` for the shipped
+keys), and a name no shell can export is refused at load.

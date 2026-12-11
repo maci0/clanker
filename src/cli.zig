@@ -8386,7 +8386,17 @@ fn resolveListen(cfg: *const config.Config, environ_map: *std.process.Environ.Ma
 
     if (environ_map.get("CLANKER_HOST")) |v| {
         const trimmed = std.mem.trim(u8, v, " \t");
-        if (trimmed.len > 0) bind_host = trimmed;
+        if (trimmed.len > 0) {
+            // Same rule `[serve].host` answers on (`isBindHost`), for the
+            // same reason the port below warns instead of aborting: a
+            // hostname here used to sail through this layer and fail later
+            // as an unnamed parse error from `parseBindAddr`, while the
+            // file spelling of the same value was refused at load. Warn
+            // and keep the layer below, so one rule covers every layer.
+            if (!config.isBindHost(trimmed)) {
+                log.log(.warn, "CLANKER_HOST '{s}' is not a bindable IP address (an IPv4 literal, an IPv6 literal, or 0.0.0.0 / :: to bind all interfaces); ignoring", .{trimmed});
+            } else bind_host = trimmed;
+        }
     }
     if (environ_map.get("CLANKER_WEBUI_PORT")) |v| {
         const trimmed = std.mem.trim(u8, v, " \t");
@@ -8412,7 +8422,15 @@ fn resolveListen(cfg: *const config.Config, environ_map: *std.process.Environ.Ma
         }
     }
 
-    if (opts.host) |h| bind_host = h;
+    if (opts.host) |h| {
+        // The flag layer answers on the same rule, warned rather than
+        // silently honoured: `--host localhost` reached `parseBindAddr`
+        // and died there unnamed, while `[serve].host` named the key.
+        const trimmed = std.mem.trim(u8, h, " \t");
+        if (!config.isBindHost(trimmed)) {
+            log.log(.warn, "--host '{s}' is not a bindable IP address (an IPv4 literal, an IPv6 literal, or 0.0.0.0 / :: to bind all interfaces); ignoring", .{trimmed});
+        } else bind_host = trimmed;
+    }
     if (opts.webui_port) |p| bind_port = p;
     if (opts.proxy_port) |p| {
         if (p != 0) {
@@ -19263,6 +19281,18 @@ test "the listener resolves config < env < flag, in that order" {
 
     // A junk CLANKER_WEBUI_PORT is skipped, not fatal, and does not drag the port
     // down to the struct default either: the layer below it still stands.
+    // A non-bind host from the env is skipped the same way, not honoured
+    // to an opaque parse failure later: `[serve].host` refuses the same
+    // strings at load (`isBindHost`), so `localhost` must not become
+    // acceptable merely for arriving via the environment instead of the
+    // file.
+    try env.put("CLANKER_HOST", "localhost");
+    {
+        const l = resolveListen(&cfg, &env, .{});
+        try std.testing.expectEqualStrings("10.0.0.5", l.host);
+    }
+    try env.put("CLANKER_HOST", "10.0.0.6");
+
     try env.put("CLANKER_WEBUI_PORT", "not-a-port");
     {
         const l = resolveListen(&cfg, &env, .{});

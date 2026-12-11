@@ -27,6 +27,7 @@ const raw_http = @import("util/raw_http.zig");
 const diag = @import("util/diag.zig");
 const vertex_token = @import("llm/vertex_token.zig");
 const rate_limit = @import("llm/rate_limit.zig");
+const elapsed = @import("util/elapsed.zig");
 const build_options = @import("build_options");
 
 const default_host = "127.0.0.1";
@@ -71,12 +72,18 @@ pub fn main(init: std.process.Init) !void {
     defer rate_limit.deinit(io, gpa);
     conn_gpa = gpa;
 
-    // Mirrors resolveListen's CLANKER_HOST handling: trimmed, and an empty
-    // value is skipped rather than sent to the address parser.
+    // Mirrors resolveListen's CLANKER_HOST handling: trimmed, an empty
+    // value is skipped, and a non-bind value warns and is skipped too
+    // (`config.isBindHost`, the rule `[serve].host` answers on), rather
+    // than reaching the address parser unnamed.
     var host: []const u8 = blk: {
         const raw = init.environ_map.get("CLANKER_HOST") orelse break :blk default_host;
         const trimmed = std.mem.trim(u8, raw, " \t");
         if (trimmed.len == 0) break :blk default_host;
+        if (!config.isBindHost(trimmed)) {
+            log.log(.warn, "CLANKER_HOST '{s}' is not a bindable IP address (an IPv4 literal, an IPv6 literal, or 0.0.0.0 / :: to bind all interfaces); ignoring", .{trimmed});
+            break :blk default_host;
+        }
         break :blk trimmed;
     };
     // A malformed CLANKER_PROXY_PORT warns and is skipped rather than
@@ -102,7 +109,14 @@ pub fn main(init: std.process.Init) !void {
     _ = args_it.next(); // argv[0]
     while (args_it.next()) |arg| {
         if (std.mem.eql(u8, arg, "--host")) {
-            host = args_it.next() orelse usageError("--host needs an address, for example --host 0.0.0.0", .{});
+            const raw_host = args_it.next() orelse usageError("--host needs an address, for example --host 0.0.0.0", .{});
+            // Same warn-and-keep rule as the env layer above until this
+            // binary's `--port` usage-error habit applies: the value is
+            // the operator's explicit ask, so it names the key here
+            // rather than dying unnamed at the address parser.
+            if (!config.isBindHost(raw_host)) {
+                log.log(.warn, "--host '{s}' is not a bindable IP address (an IPv4 literal, an IPv6 literal, or 0.0.0.0 / :: to bind all interfaces); ignoring", .{raw_host});
+            } else host = raw_host;
         } else if (std.mem.eql(u8, arg, "--port")) {
             const raw = args_it.next() orelse usageError("--port needs a port number", .{});
             port = std.fmt.parseInt(u16, raw, 10) catch usageError("--port wants a 16-bit port number, got '{s}'", .{raw});
@@ -252,7 +266,7 @@ fn handleRequest(conn: *Conn) !void {
     var saw_request = false;
     defer {
         if (saw_request) {
-            const elapsed_ms = proxy.elapsedMs(io, started_at);
+            const elapsed_ms = elapsed.since(io, started_at);
             proxy.recordRequestMetrics(request_status, elapsed_ms);
             if (proxy.requestLogLevel(request_status)) |level| {
                 log.log(level, "proxy request complete method={s} path={s} status={d} duration_ms={d}", .{ request_method, request_path, request_status, elapsed_ms });
