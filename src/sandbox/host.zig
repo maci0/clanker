@@ -5523,16 +5523,6 @@ test "sandboxed git may not inject config or select a git dir" {
     try std.testing.expect(gitExecDeniedArg(&.{ "git", "status", "--porcelain" }) == null);
 }
 
-/// Whether `pattern` names `cmd`, i.e. its first whitespace-delimited token
-/// is exactly `cmd`. A pattern whose command token carries a `*` cannot name a
-/// specific command, so it does not make the command strict (it can still
-/// grant an argv via globMatch).
-fn patternNamesCmd(pattern: []const u8, cmd: []const u8) bool {
-    var i: usize = 0;
-    while (i < pattern.len and pattern[i] != ' ') : (i += 1) {}
-    return std.mem.eql(u8, pattern[0..i], cmd);
-}
-
 const ExecPolicy = struct {
     /// Whether this command has an exec_pattern_allow pattern naming it. A
     /// governed command is strict: only a matching argv runs.
@@ -5553,32 +5543,14 @@ fn execPolicyFor(
     if (sb.exec_pattern_allow.len == 0) return .{ .governed = false, .allowed = false };
     // ckExec resolves a bare command through PATH before building argv, so
     // argv[0] is an absolute path like /usr/bin/gh while exec_pattern_allow
-    // names the command by its bare name (`gh pr create*`). Match on the
-    // basename for both the command-name test and the glob: it keeps the
-    // pattern working whether the command was invoked bare or resolved.
-    var cmd: []const u8 = "";
-    if (argv.len > 0) {
-        const a0 = argv[0];
-        cmd = if (std.mem.findScalarLast(u8, a0, '/')) |slash| a0[slash + 1 ..] else a0;
-    }
-    var j: usize = 0;
-    const n0 = @min(cmd.len, join_buf.len);
-    @memcpy(join_buf[0..n0], cmd[0..n0]);
-    j += n0;
-    for (argv[1..]) |a| {
-        if (j < join_buf.len) {
-            join_buf[j] = ' ';
-            j += 1;
-        }
-        const n = @min(a.len, join_buf.len -| j);
-        @memcpy(join_buf[j..][0..n], a[0..n]);
-        j += n;
-    }
-    const joined = join_buf[0..j];
+    // names the command by its bare name (`gh pr create*`); joinArgv reduces
+    // it to the basename for both the name test and the glob.
+    const cmd: []const u8 = if (argv.len > 0) glob.basename(argv[0]) else "";
+    const joined = glob.joinArgv(join_buf, argv);
     var governed = false;
     var allowed = false;
     for (sb.exec_pattern_allow) |pat| {
-        if (patternNamesCmd(pat, cmd)) governed = true;
+        if (glob.namesCmd(pat, cmd)) governed = true;
         if (globMatch(pat, joined)) allowed = true;
     }
     return .{ .governed = governed, .allowed = allowed };
@@ -7691,13 +7663,13 @@ test "git index verbs are allowed only in the forms that cannot touch the worktr
     try std.testing.expect(!gitVerbAllowed(&.{ "git", "restore", "--staged", "-W", "--", "a.zig" }, false));
 }
 
-test "patternNamesCmd matches only the first command token" {
-    try std.testing.expect(patternNamesCmd("gh pr create*", "gh"));
-    try std.testing.expect(patternNamesCmd("git push*", "git"));
-    try std.testing.expect(!patternNamesCmd("gh pr create*", "git"));
-    try std.testing.expect(!patternNamesCmd("gh pr create*", "ghh"));
+test "glob.namesCmd matches only the first command token" {
+    try std.testing.expect(glob.namesCmd("gh pr create*", "gh"));
+    try std.testing.expect(glob.namesCmd("git push*", "git"));
+    try std.testing.expect(!glob.namesCmd("gh pr create*", "git"));
+    try std.testing.expect(!glob.namesCmd("gh pr create*", "ghh"));
     // A globbed command token cannot name a command, so it never makes it strict.
-    try std.testing.expect(!patternNamesCmd("gh* pr", "gh"));
+    try std.testing.expect(!glob.namesCmd("gh* pr", "gh"));
 }
 
 test "execPolicyFor: a pattern makes a command strict, matching argv is granted" {

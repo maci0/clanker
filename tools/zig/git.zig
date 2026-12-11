@@ -145,13 +145,6 @@ fn isGitRemoteOpToken(t: []const u8) bool {
     return std.mem.eql(u8, t, "push") or std.mem.eql(u8, t, "merge") or std.mem.eql(u8, t, "checkout");
 }
 
-/// Whether `pattern`'s first whitespace-delimited token is exactly `cmd`.
-fn patternNamesCmd(pattern: []const u8, cmd: []const u8) bool {
-    var i: usize = 0;
-    while (i < pattern.len and pattern[i] != ' ') : (i += 1) {}
-    return std.mem.eql(u8, pattern[0..i], cmd);
-}
-
 const ExecPolicy = struct {
     git_remote_ops: bool = false,
     patterns: []const []const u8 = &.{},
@@ -169,15 +162,7 @@ fn readPolicy() ExecPolicy {
     if (obj.get("git_remote_ops")) |v| {
         if (v == .bool) p.git_remote_ops = v.bool;
     }
-    if (obj.get("exec_pattern_allow")) |v| {
-        if (v == .array) {
-            var list: std.ArrayList([]const u8) = .empty;
-            for (v.array.items) |item| {
-                if (item == .string) list.append(lib.alloc, item.string) catch {};
-            }
-            p.patterns = list.toOwnedSlice(lib.alloc) catch &.{};
-        }
-    }
+    p.patterns = glob.patternsFromConfig(lib.alloc, cfg_json);
     return p;
 }
 
@@ -213,16 +198,14 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
     var governed = false;
     var allowed = false;
     if (policy.patterns.len > 0) {
+        var full_argv: std.ArrayList([]const u8) = .empty;
+        defer full_argv.deinit(lib.alloc);
+        try full_argv.append(lib.alloc, "git");
+        try full_argv.appendSlice(lib.alloc, args.items);
         var join_buf: [2048]u8 = undefined;
-        var w: std.Io.Writer = .fixed(&join_buf);
-        w.writeAll("git") catch {};
-        for (args.items) |a| {
-            w.writeByte(' ') catch {};
-            w.writeAll(a) catch {};
-        }
-        const joined = join_buf[0..w.end];
+        const joined = glob.joinArgv(&join_buf, full_argv.items);
         for (policy.patterns) |pat| {
-            if (!patternNamesCmd(pat, "git")) continue;
+            if (!glob.namesCmd(pat, "git")) continue;
             governed = true;
             if (glob.match(pat, joined)) allowed = true;
         }

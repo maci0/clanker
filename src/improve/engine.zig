@@ -717,7 +717,6 @@ pub const Engine = struct {
     const Outcome = enum { accepted, no_change, failed, need_context };
 
     fn improveOnce(self: *Engine, opts: Options, attempt: u32, last_error: ?[]const u8) !Outcome {
-        // ---- 1. context ----
         const context = try self.collectContext(opts.max_context_bytes orelse self.contextBudget());
         const gate_tail = try self.gateErrorTail();
         // The source context is ~25k tokens and identical across the attempts
@@ -748,7 +747,6 @@ pub const Engine = struct {
 
         log.log(.info, "iteration attempt {d}: asking model for a proposal ({d} bytes context)", .{ attempt, context.bytes });
 
-        // ---- 2. proposal from the model ----
         // One system message, always at position 0: qwen2.5/qwen3-family chat
         // templates reject a system message that is not the first one
         // ("System message must be at the beginning"), so the focus pin rides
@@ -840,7 +838,6 @@ pub const Engine = struct {
             return .failed;
         }
 
-        // ---- 2a. a request for files, instead of a patch ----
         // The alternative to asking is guessing: an exact-match patch against
         // a file the model was never shown cannot match, and the run spends
         // its whole retry budget failing the same way. Checked before the
@@ -979,7 +976,6 @@ pub const Engine = struct {
         };
         log.log(.info, "proposal: {s} ({d} change(s))", .{ proposal.summary, proposal.changes.len });
 
-        // ---- 3. dry run ----
         if (opts.dry_run) {
             log.log(.info, "DRY RUN: not applying", .{});
             for (proposal.changes) |c| {
@@ -1014,7 +1010,6 @@ pub const Engine = struct {
             }
         }
 
-        // ---- 4. reject work already done ----
         // The gates decide whether a change is correct; none of them asks
         // whether it is new. A redundant edit builds, tests, formats and lints,
         // so without this the loop can promote the same edit repeatedly.
@@ -1061,7 +1056,6 @@ pub const Engine = struct {
             }
         }
 
-        // ---- 5. staging ----
         const id = try self.newId();
         defer self.ctx.gpa.free(id);
         const staging = try std.fmt.allocPrint(self.ctx.gpa, "state/staging/{s}", .{id});
@@ -1106,7 +1100,6 @@ pub const Engine = struct {
             return .failed;
         }
 
-        // ---- 6. gate ----
         log.log(.info, "gating in {s} ...", .{staging});
         var gate_timer = GateTimer.start(self.ctx.io);
         const cache_args = self.sharedCacheArgs();
@@ -1372,7 +1365,6 @@ pub const Engine = struct {
             log.log(.info, "capability evals: PASS", .{});
         }
 
-        // ---- 7. promote ----
         log.log(.info, "gates green, promoting {d} file(s)", .{proposal.changes.len});
         const files = proposalChangedPathsSlice(self.arena, proposal.changes) catch &.{};
         try self.hist.snapshot(id, files);
@@ -3658,10 +3650,10 @@ fn stripFences(arena: std.mem.Allocator, content: []const u8) []const u8 {
     return arena.dupe(u8, s) catch s;
 }
 
-// ------------------------------------------------------------- tree utils --
+// Tree copy helpers for staging a run's worktree slice.
 
 fn copyTreeInto(io: std.Io, gpa: std.mem.Allocator, base: std.Io.Dir, rel: []const u8, staging: []const u8) !void {
-    // Handle a plain file root (e.g. build.zig, config.toml) directly.
+    // A plain file root (e.g. build.zig, config.toml) has no children to walk.
     if (!isDir(base, io, rel)) {
         const data = base.readFileAlloc(io, rel, gpa, .limited(1 << 24)) catch |err| {
             log.log(.warn, "stage copy: read '{s}' failed: {s}", .{ rel, @errorName(err) });

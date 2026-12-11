@@ -57,6 +57,69 @@ pub fn match(pattern: []const u8, name: []const u8) bool {
     return true;
 }
 
+/// Whether any of `patterns` matches `name`.
+pub fn anyMatch(patterns: []const []const u8, name: []const u8) bool {
+    for (patterns) |pattern| {
+        if (match(pattern, name)) return true;
+    }
+    return false;
+}
+
+/// The last path component of `path` (`/usr/bin/gh` -> `gh`).
+pub fn basename(path: []const u8) []const u8 {
+    return if (std.mem.findScalarLast(u8, path, '/')) |slash| path[slash + 1 ..] else path;
+}
+
+/// Whether `pattern` names `cmd`, i.e. its first whitespace-delimited token
+/// is exactly `cmd`. A pattern whose command token carries a `*` cannot name
+/// a specific command, so it does not make the command strict (it can still
+/// grant an argv via `match`).
+pub fn namesCmd(pattern: []const u8, cmd: []const u8) bool {
+    var i: usize = 0;
+    while (i < pattern.len and pattern[i] != ' ') : (i += 1) {}
+    return std.mem.eql(u8, pattern[0..i], cmd);
+}
+
+/// Joins `argv` with single spaces into `buf` so `*` spans argument
+/// boundaries, truncating at the buffer end. `argv[0]` is reduced to its
+/// basename first, since `ck_exec` resolves a bare command through `PATH`
+/// (`/usr/bin/gh`) while `exec_pattern_allow` names it bare (`gh pr create*`).
+pub fn joinArgv(buf: []u8, argv: []const []const u8) []const u8 {
+    var j: usize = 0;
+    if (argv.len > 0) {
+        const cmd = basename(argv[0]);
+        const n0 = @min(cmd.len, buf.len);
+        @memcpy(buf[0..n0], cmd[0..n0]);
+        j += n0;
+    }
+    for (argv[1..]) |a| {
+        if (j < buf.len) {
+            buf[j] = ' ';
+            j += 1;
+        }
+        const n = @min(a.len, buf.len -| j);
+        @memcpy(buf[j..][0..n], a[0..n]);
+        j += n;
+    }
+    return buf[0..j];
+}
+
+/// The `exec_pattern_allow` patterns the harness injected into a guest's
+/// `config` (`execPolicyConfig` in `src/sandbox/host.zig`). Empty when the
+/// config is missing, malformed, or carries no such array: no patterns =
+/// the governed command does nothing.
+pub fn patternsFromConfig(alloc: std.mem.Allocator, cfg_json: []const u8) []const []const u8 {
+    const parsed = std.json.parseFromSliceLeaky(std.json.Value, alloc, cfg_json, .{}) catch return &.{};
+    if (parsed != .object) return &.{};
+    const v = parsed.object.get("exec_pattern_allow") orelse return &.{};
+    if (v != .array) return &.{};
+    var list: std.ArrayList([]const u8) = .empty;
+    for (v.array.items) |item| {
+        if (item == .string) list.append(alloc, item.string) catch {};
+    }
+    return list.toOwnedSlice(alloc) catch &.{};
+}
+
 test "match handles basic patterns" {
     try std.testing.expect(match("foo.zig", "foo.zig"));
     try std.testing.expect(!match("foo.zig", "bar.zig"));
@@ -93,6 +156,22 @@ test "match handles basic patterns" {
 
     try std.testing.expect(match("", ""));
     try std.testing.expect(!match("", "x"));
+}
+
+test "joinArgv reduces argv[0] to its basename and spans arguments" {
+    var buf: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("gh pr create --base main", joinArgv(&buf, &.{ "/usr/bin/gh", "pr", "create", "--base", "main" }));
+    try std.testing.expectEqualStrings("git status", joinArgv(&buf, &.{ "git", "status" }));
+    try std.testing.expectEqualStrings("", joinArgv(&buf, &.{}));
+    var tiny: [5]u8 = undefined;
+    try std.testing.expectEqualStrings("git s", joinArgv(&tiny, &.{ "git", "status" }));
+}
+
+test "namesCmd reads only the first token" {
+    try std.testing.expect(namesCmd("git status*", "git"));
+    try std.testing.expect(namesCmd("git", "git"));
+    try std.testing.expect(!namesCmd("git*", "git"));
+    try std.testing.expect(!namesCmd("gh pr create*", "git"));
 }
 
 test "match does not let a prefix and a suffix overlap" {

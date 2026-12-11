@@ -17,21 +17,6 @@ export fn run(ptr: u32, len: u32) callconv(.c) u64 {
     return lib.run(ptr, len, tool_main);
 }
 
-/// The exec_pattern_allow patterns the harness injected into this tool's
-/// `config`. Empty means gh is locked down entirely.
-fn allowedPatterns() []const []const u8 {
-    const cfg_json = lib.config();
-    const parsed = std.json.parseFromSliceLeaky(std.json.Value, lib.alloc, cfg_json, .{}) catch return &.{};
-    if (parsed != .object) return &.{};
-    const v = parsed.object.get("exec_pattern_allow") orelse return &.{};
-    if (v != .array) return &.{};
-    var list: std.ArrayList([]const u8) = .empty;
-    for (v.array.items) |item| {
-        if (item == .string) list.append(lib.alloc, item.string) catch {};
-    }
-    return list.toOwnedSlice(lib.alloc) catch &.{};
-}
-
 fn tool_main(input: []const u8, out: *lib.Out) !void {
     const parsed = try std.json.parseFromSliceLeaky(std.json.Value, lib.alloc, input, .{});
     if (parsed != .object) return lib.fail(out, "input must be a JSON object with an \"args\" array");
@@ -51,29 +36,18 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
         }
     }
 
-    const patterns = allowedPatterns();
+    const patterns = glob.patternsFromConfig(lib.alloc, lib.config());
     if (patterns.len == 0) {
         return lib.fail(out, "gh is disabled: no exec_pattern_allow patterns are configured. Add e.g. \"gh pr create*\" / \"gh pr merge*\" under agent.exec_pattern_allow.");
     }
 
-    // Join argv = "gh" + args for the glob match so `*` spans arguments.
+    var full_argv: std.ArrayList([]const u8) = .empty;
+    defer full_argv.deinit(lib.alloc);
+    try full_argv.append(lib.alloc, "gh");
+    try full_argv.appendSlice(lib.alloc, args.items);
     var join_buf: [2048]u8 = undefined;
-    var w: std.Io.Writer = .fixed(&join_buf);
-    w.writeAll("gh") catch {};
-    for (args.items) |a| {
-        w.writeByte(' ') catch {};
-        w.writeAll(a) catch {};
-    }
-    const joined = join_buf[0..w.end];
-
-    var matched = false;
-    for (patterns) |pat| {
-        if (glob.match(pat, joined)) {
-            matched = true;
-            break;
-        }
-    }
-    if (!matched) {
+    const joined = glob.joinArgv(&join_buf, full_argv.items);
+    if (!glob.anyMatch(patterns, joined)) {
         var msg_buf: [512]u8 = undefined;
         var mw: std.Io.Writer = .fixed(&msg_buf);
         mw.writeAll("gh is governed by exec_pattern_allow and '") catch {};
