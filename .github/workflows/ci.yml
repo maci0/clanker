@@ -24,6 +24,7 @@ concurrency:
   # the fast cancel. Queueing a tag run rather than cancelling it cannot wedge
   # the ref for good: every job here carries a `timeout-minutes`, so the queued
   # run starts once the running one is killed by its own budget.
+  group: ci-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 # Same pinned environment for every job. The fixed epoch keeps timestamps in
