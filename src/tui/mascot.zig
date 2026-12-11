@@ -310,6 +310,14 @@ const png_frames = [3][frame_count][]const u8{
     },
 };
 
+/// One cell's pixel size, as the terminal reported it. Named so a stored
+/// key and `Vaxis.cellPixelSize`'s answer compare by value, not by type
+/// identity (two anonymous structs with identical fields are distinct types).
+pub const CellGeometry = struct {
+    width: u16,
+    height: u16,
+};
+
 pub const State = struct {
     mode: Mode = .off,
     size: Size = .medium,
@@ -338,10 +346,18 @@ pub const State = struct {
     sixel_frame: u8 = 0,
     sixel_flip: Flip = .none,
     sixel_ms: i64 = 0,
+    /// Set by a `refreshSixel` rebuild (a resize dropped the raster on
+    /// screen): the next `presentSixel` is due at once, not throttled onto
+    /// the frame the dropped raster showed. Cleared on that presentation.
+    sixel_fresh: bool = false,
     /// Set once a sixel setup has failed. The fallback is permanent for the
     /// session: a terminal that failed to take a raster will fail again, and
     /// retrying every frame is how a decoration turns into a stall.
     sixel_failed: bool = false,
+    /// Cell pixel geometry the kitty clips were derived at. A resize that
+    /// changes it stale-dates the transmitted ids the same way it
+    /// stale-dates sixel payloads; `refreshKitty` re-transmits on a change.
+    kitty_cell: ?CellGeometry = null,
 
     pub fn enabled(self: State) bool {
         return self.mode != .off;
@@ -453,6 +469,10 @@ pub const State = struct {
             self.refreshSixel(gpa, vx);
             return;
         }
+        if (self.graphics == .kitty) {
+            self.refreshKitty(gpa, vx, tty);
+            return;
+        }
         if (self.graphics != .unknown) return;
         if (!vx.caps.kitty_graphics) {
             // Sixel is the next renderer down, not a peer of kitty: it only
@@ -478,6 +498,60 @@ pub const State = struct {
             }
         }
         self.graphics = .{ .kitty = ids };
+        // The pixel clips `drawKitty` derives from the cell geometry at
+        // transmit time: a resize (or font change) that changes the cell
+        // size stale-dates them, exactly as it stale-dates sixel payloads.
+        self.kitty_cell = if (vx.cellPixelSize()) |c|
+            .{ .width = c.width, .height = c.height }
+        else
+            null;
+    }
+
+    /// Re-transmits the kitty frames when a resize changed the cell geometry.
+    ///
+    /// `drawKitty` clips the 192px source by `cols * cell_w`: the clip is in
+    /// terminal pixels, so old ids under new cell size paint the wrong
+    /// slice -- too much (the frame past the box) or too little (a cut-off
+    /// robot). A terminal that clears images on resize makes this outright
+    /// broken (ids that no longer exist); one that keeps them makes it
+    /// skewed. Either way the geometry is the validity key, the same rule
+    /// sixel already follows in `refreshSixel`, whose payloads are re-encoded
+    /// at the new geometry for the same reason. Unknown geometry (no pixel
+    /// report) keeps the transmitted frames: their clips were terminal-side
+    /// derivations, and there is nothing better to key on.
+    ///
+    /// Old ids are deleted before the new set is stored, so a failed
+    /// re-transmit latches `.cells` with nothing placed: `freeImage` speaks
+    /// to the terminal directly and cannot fail the draw.
+    fn refreshKitty(self: *State, gpa: std.mem.Allocator, vx: *vaxis.Vaxis, tty: *std.Io.Writer) void {
+        const now = vx.cellPixelSize() orelse return;
+        if (self.kitty_cell) |then| {
+            if (then.width == now.width and then.height == now.height) return;
+        }
+        const old = switch (self.graphics) {
+            .kitty => |ids| ids,
+            else => return,
+        };
+        for (old, 0..) |orientation, o| {
+            for (orientation, 0..) |id, i| {
+                _ = i;
+                _ = o;
+                vx.freeImage(tty, id);
+            }
+        }
+        self.graphics = .unknown;
+        self.ensureGraphics(gpa, vx, tty);
+        // `ensureGraphics` re-enters through the kitty branch only on
+        // success; a failure already latched `.cells` there. A sixel
+        // result is possible only when kitty capability vanished, which
+        // cannot happen mid-session; either way the geometry record must
+        // match the stored renderer, so re-stamp it here when kitty held.
+        if (self.graphics == .kitty) {
+            self.kitty_cell = if (vx.cellPixelSize()) |c|
+                .{ .width = c.width, .height = c.height }
+            else
+                null;
+        }
     }
 
     /// Builds the sixel rasters, once, if this terminal proved it can show
@@ -488,7 +562,17 @@ pub const State = struct {
     /// configured cell footprint), a decode that failed, or a raster the
     /// terminal said it will not accept. The caller falls back to cells, which
     /// is a working mascot rather than a missing one.
+    ///
+    /// `via_refresh` distinguishes a first setup from a resize rebuild: a
+    /// rebuild replaces payloads the terminal has already dropped, so the
+    /// presentation throttle must not hold the stale frame over the rebuilt
+    /// raster (see `presentSixel`'s `fresh` flag) -- the next draw presents
+    /// at once, whatever the tick clock says.
     fn ensureSixel(self: *State, gpa: std.mem.Allocator, vx: *vaxis.Vaxis) bool {
+        return self.ensureSixelMode(gpa, vx, false);
+    }
+
+    fn ensureSixelMode(self: *State, gpa: std.mem.Allocator, vx: *vaxis.Vaxis, via_refresh: bool) bool {
         if (!sixel_supported) return false;
         if (sixel_supported) {
             if (self.sixel_failed) return false;
@@ -519,6 +603,10 @@ pub const State = struct {
                 .cell_w = cell.width,
                 .cell_h = cell.height,
             } };
+            // A rebuild after a resize dropped the raster the terminal
+            // holds: the next presentation must not be throttled onto the
+            // frame (`sixel_frame`) that raster no longer shows.
+            self.sixel_fresh = via_refresh;
             return true;
         }
         return false;
@@ -539,7 +627,7 @@ pub const State = struct {
             };
             if (vx.hasSixelImage(current.ids[0][0])) return;
             self.graphics = .unknown;
-            if (!self.ensureSixel(gpa, vx)) self.graphics = .cells;
+            if (!self.ensureSixelMode(gpa, vx, true)) self.graphics = .cells;
         }
     }
 
@@ -554,11 +642,17 @@ pub const State = struct {
         const want = self.flip();
         const due = now_ms -| self.sixel_ms >= sixel_interval_ms_min;
         // The first presentation is always due: `sixel_ms` starts at zero and
-        // a mascot that waited for a tick boundary would flash in late.
-        if (due or self.sixel_ms == 0) {
+        // a mascot that waited for a tick boundary would flash in late. A
+        // rebuild (`sixel_fresh`, set only by `refreshSixel`) is due at once
+        // for the same reason: the raster on screen was dropped by the
+        // resize, so holding the previously presented frame over the rebuilt
+        // payloads would leave whatever was under the raster showing until
+        // the throttle next expires.
+        if (due or self.sixel_ms == 0 or self.sixel_fresh) {
             self.sixel_ms = now_ms;
             self.sixel_frame = self.frame;
             self.sixel_flip = want;
+            self.sixel_fresh = false;
         }
         return .{ .frame = self.sixel_frame, .flip = self.sixel_flip };
     }
@@ -1321,6 +1415,61 @@ test "drawCells off screen paints nothing at all" {
     for (surface.buffer) |cell| try testing.expect(cell.default);
 }
 
+test "refreshKitty keeps the ids at the same cell geometry and re-transmits on a change" {
+    // The clip `drawKitty` derives is in terminal pixels, so a cell-geometry
+    // change (resize / font change) stale-dates the transmitted ids exactly
+    // as it stale-dates sixel payloads. Pin both halves: no re-transmit at
+    // the same geometry, and a dropped-to-cells latch, with the old ids
+    // deleted, when the re-transmit cannot happen -- here kitty capability
+    // is off in the fake, so `ensureGraphics` falls through sixel (also off
+    // resolution without geometry) to cells.
+    const gpa = testing.allocator;
+    var ids: [3][frame_count]u32 = undefined;
+    for (&ids, 0..) |*set, o| {
+        for (set, 0..) |*one, i| one.* = @intCast(100 + 20 * o + i);
+    }
+    var env_map = try std.testing.environ.createMap(gpa);
+    defer env_map.deinit();
+    var tty_buf: [8192]u8 = undefined;
+    var tty = std.Io.Writer.fixed(&tty_buf);
+    // Same geometry: nothing is deleted, nothing is re-transmitted.
+    {
+        var vx = try vaxis.Vaxis.init(std.testing.io, gpa, &env_map, .{});
+        defer vx.deinit(gpa, &tty);
+        vx.caps.kitty_graphics = true;
+        vx.screen.width_pix = 800;
+        vx.screen.height_pix = 480;
+        vx.screen.width = 80;
+        vx.screen.height = 24;
+        var st: State = .{ .mode = .loop, .graphics = .{ .kitty = ids } };
+        st.kitty_cell = .{ .width = 10, .height = 20 };
+        st.refreshKitty(gpa, &vx, &tty);
+        try testing.expectEqual(@as(u32, 100), switch (st.graphics) {
+            .kitty => |k| k[0][0],
+            else => unreachable,
+        });
+        try testing.expectEqual(@as(usize, 0), tty.buffered().len);
+    }
+    // Changed geometry: old ids are deleted and the stale set is never kept.
+    {
+        var vx = try vaxis.Vaxis.init(std.testing.io, gpa, &env_map, .{});
+        defer vx.deinit(gpa, &tty);
+        vx.caps.kitty_graphics = false;
+        vx.screen.width_pix = 1600;
+        vx.screen.height_pix = 960;
+        vx.screen.width = 80;
+        vx.screen.height = 24;
+        var st: State = .{ .mode = .loop, .graphics = .{ .kitty = ids } };
+        st.kitty_cell = .{ .width = 10, .height = 20 };
+        st.refreshKitty(gpa, &vx, &tty);
+        switch (st.graphics) {
+            .kitty => unreachable,
+            else => {},
+        }
+        try testing.expect(tty.buffered().len > 0);
+    }
+}
+
 test "drawKitty places one image cell with a clip matching the visible columns" {
     const gpa = testing.allocator;
     const surface = try testSurface(gpa, .{ .width = 40, .height = 14 });
@@ -1460,6 +1609,27 @@ test "presentSixel holds the frame rate without holding the animation back" {
     try testing.expectEqual(@as(u8, 6), st.presentSixel(1_100).frame);
     // ...and mascot state was never touched by any of it.
     try testing.expectEqual(@as(u8, 6), st.frame);
+}
+
+test "presentSixel after a resize rebuild presents at once, not on the throttle" {
+    // A resize drops every sixel raster (`Vaxis.resize` calls
+    // `clearSixelImages`) and `refreshSixel` rebuilds the payloads. The
+    // throttle clock still names the last presentation, so without the
+    // fresh flag the rebuilt raster would sit unshown -- covered by
+    // whatever the terminal drew under it -- until the interval expired.
+    var st: State = .{ .mode = .loop };
+    st.frame = 3;
+    _ = st.presentSixel(1_000);
+    st.frame = 7;
+    // Inside the 100ms interval: held, as the rate test above pins.
+    try testing.expectEqual(@as(u8, 3), st.presentSixel(1_010).frame);
+    // The rebuild marks the next presentation fresh; it is due now.
+    st.sixel_fresh = true;
+    try testing.expectEqual(@as(u8, 7), st.presentSixel(1_010).frame);
+    try testing.expectEqual(false, st.sixel_fresh);
+    // And the throttle resumes from that presentation.
+    st.frame = 8;
+    try testing.expectEqual(@as(u8, 7), st.presentSixel(1_020).frame);
 }
 
 test "presentSixel presents at most ten frames a second" {
