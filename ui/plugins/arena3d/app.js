@@ -119,6 +119,30 @@ export function mountArena3D(host) {
   });
 }
 
+/* Which device answered, for the record: a GPU-time claim is only valid
+   for one GPU/driver/clock, and `powerPreference` is a hint the browser
+   may ignore, so the stage's key field is what the context actually used.
+   Read once at mount, never per frame; masked (null) where the debug
+   extension is unavailable, which the log says rather than inventing a
+   name. This is a record for anyone who later times this stage, not a
+   measurement of it, and the log line is the only output. */
+function gpuKeyOf(gl) {
+  var ext = null;
+  try { ext = gl.getExtension("WEBGL_debug_renderer_info"); } catch (_) { ext = null; }
+  function param(pname) {
+    try {
+      var v = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+      return typeof v === "string" && v ? v : "(unknown)";
+    } catch (_) { return "(unknown)"; }
+  }
+  var vendor = "(unknown)";
+  var rendererName = param();
+  if (ext) {
+    try { vendor = String(gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) || "(unknown)"); } catch (_) { vendor = "(unknown)"; }
+  }
+  return { vendor: vendor, renderer: rendererName, masked: !ext };
+}
+
 function mountStage(host) {
   var w = Math.max(1, host.clientWidth || 640);
   var h = Math.max(240, Math.round(w * 0.45));
@@ -126,6 +150,8 @@ function mountStage(host) {
      every rAF while visible and nothing reads the buffer back, so both
      defaults (desktop GPU, preserved buffer) only cost power and memory. */
   var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "low-power", preserveDrawingBuffer: false });
+  var gpu = gpuKeyOf(renderer.getContext());
+  console.info("[arena3d] gpu key vendor=" + gpu.vendor + " renderer=" + gpu.renderer + " unmasked=" + (!gpu.masked));
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(w, h);
   renderer.domElement.style.width = "100%";

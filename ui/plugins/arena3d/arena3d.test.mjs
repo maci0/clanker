@@ -77,6 +77,28 @@ test("the renderer asks for a low-power GPU and no preserved buffer", () => {
   assert.match(js, /preserveDrawingBuffer: false/); // low-power, no readback
 });
 
+test("the stage records which GPU answered, once at mount, and never times it", () => {
+  // powerPreference is a hint the browser may ignore, and a GPU-time claim
+  // holds for one GPU/driver/clock only: without the device that actually
+  // answered, a later timing of this stage cannot be keyed to a baseline.
+  // The key is read once at mount (the debug extension where available,
+  // masked otherwise) and logged once; it must not enter the frame loop
+  // or be read as a cost, and no timer query may appear.
+  const mount = js.indexOf("function gpuKeyOf(gl)");
+  const body = js.slice(mount, js.indexOf("function mountStage(", mount));
+  assert.match(body, /WEBGL_debug_renderer_info/);
+  assert.match(body, /UNMASKED_RENDERER_WEBGL/);
+  assert.match(body, /\(unknown\)/, "a masked renderer is recorded as unknown, not invented");
+
+  const stage = js.slice(js.indexOf("function mountStage("), js.indexOf("function resize()", js.indexOf("function mountStage(")));
+  assert.match(stage, /gpuKeyOf\(renderer\.getContext\(\)\)/, "the key is read from the context that answered");
+  assert.match(stage, /console\.info\("\[arena3d\] gpu key vendor=" /, "the key is logged once at mount");
+
+  const tickBody = js.slice(js.indexOf("function tick("), js.indexOf("function stepScene("));
+  assert.doesNotMatch(tickBody, /gpuKeyOf|getParameter|getContext\(\)/, "never per frame");
+  assert.doesNotMatch(js, /EXT_disjoint_timer_query|timerQuery|beginQuery\(|endQuery\(/, "no GPU timer query claims a time here");
+});
+
 test("a lost WebGL context unmounts the stage instead of rendering into it forever", () => {
   // three only logs "Context Lost" and sets its internal flag; it keeps
   // accepting render() calls, so without this the tick loop burns rAFs
