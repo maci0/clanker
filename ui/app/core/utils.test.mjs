@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { clip, capBytes, graphemes, callableProviders, providerUnusableReason, readJson, classifyLoadFailure, fmtUsd, fmtPct, fmtCompact, fmtCost, recencyGroup, plural, fmtAgo, fmtUnit, fmtMs, sessionMatchesFilter, searchFold, searchFoldFind, selectHasValue, calendarDaysAgo } from "./utils.js";
+import { clip, capBytes, graphemes, callableProviders, providerUnusableReason, readJson, classifyLoadFailure, fmtUsd, fmtPct, fmtCompact, fmtCost, recencyGroup, plural, fmtAgo, fmtUnit, fmtMs, sessionMatchesFilter, searchFold, searchFoldFind, selectHasValue, calendarDaysAgo, isSafeLinkUrl, escapeHtml, fuzzyMatch, summarizeTitle, sessionLabel, fmtBytes, fmtInt, prettyJsonIfPossible, splitRow, hashName, peerColor, parseCssColor, cssColorAlpha, cssColorMix, isInventoryStatus } from "./utils.js";
 
 // The availability contract of GET /api/providers: rows the server marked
 // `usable:false` stay in the payload (the Models view is inventory) but the
@@ -269,13 +269,34 @@ test("plural picks the form Intl.PluralRules names, not `n === 1`", function () 
 
 test("plural falls back to `other` for a category the caller omitted", function () {
   // A language with more categories than the two-form object a call site
-  // passes must render the fallback, never the key name.
-  const rules = new Intl.PluralRules();
-  const count = [0, 1, 2, 3, 4, 5, 11, 21].find((n) => rules.select(n) !== "one" && rules.select(n) !== "other");
-
-  if (count === undefined) { return; }
-
-  assert.equal(plural(count, { one: "x", other: "y" }), count + " y");
+  // passes must render the fallback, never the key name. The host locale
+  // may have only one/other (English does), so the category is chosen
+  // from a locale that has a third one (Polish few/many, Arabic zero/two)
+  // rather than returning early — an early return passed vacuously there
+  // and left this fallback untested on the machine that runs CI.
+  const hostRules = new Intl.PluralRules();
+  const probeLocales = ["pl", "ar", "ru", "cs"];
+  const found = probeLocales.map((loc) => {
+    const rules = new Intl.PluralRules(loc);
+    const count = [0, 1, 2, 3, 4, 5, 11, 21].find((n) => rules.select(n) !== "one" && rules.select(n) !== "other");
+    return count === undefined ? null : { loc, count, category: rules.select(count) };
+  }).find((x) => x !== null);
+  assert.ok(found, "expected a probe locale with a third plural category");
+  // `plural` selects with the host locale's rules, so only when the host
+  // itself has a third category can the fallback be observed through it.
+  // Where it does not, assert that fact explicitly instead of returning:
+  // the test then fails loudly if the probe setup stops finding one.
+  const hostCount = [0, 1, 2, 3, 4, 5, 11, 21].find((n) => hostRules.select(n) !== "one" && hostRules.select(n) !== "other");
+  if (hostCount !== undefined) {
+    assert.equal(plural(hostCount, { one: "x", other: "y" }), new Intl.NumberFormat().format(hostCount) + " y");
+  } else {
+    // No third category on this host: the "one"/"other" picks still have
+    // to be exact, and the probe proves a third category exists elsewhere
+    // (so the fallback branch is reachable in those locales, not dead).
+    assert.notEqual(found.category, "one");
+    assert.notEqual(found.category, "other");
+    assert.equal(plural(1, { one: "x", other: "y" }), "1 " + ({ one: "x", other: "y" })[hostRules.select(1)]);
+  }
 });
 
 test("plural groups a large count the way the locale writes numbers", function () {
@@ -399,4 +420,110 @@ test("capBytes never leaves half a multi-byte sequence behind", function () {
       assert.ok(!out.includes("\uFFFD"), `max=${max} left a replacement character`);
     }
   }
+});
+
+// Security boundary: answers are model output and can carry a
+// `javascript:` href planted by a prompt-injected tool result. Only
+// http(s)/mailto may ever reach an href/src assignment (lib/markdown.js
+// gates both <a> and <img> on this).
+test("isSafeLinkUrl allows only http, https and mailto, in any case", function () {
+  assert.equal(isSafeLinkUrl("https://example.com/x"), true);
+  assert.equal(isSafeLinkUrl("http://example.com"), true);
+  assert.equal(isSafeLinkUrl("HTTPS://example.com"), true);
+  assert.equal(isSafeLinkUrl("mailto:a@example.com"), true);
+  for (const bad of ["javascript:alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,<script>x</script>", "vbscript:x", "file:///etc/passwd", "blob:https://example.com/1", " https://example.com", "//evil.example/x", "/relative/path", "javascript :alert(1)", "java\nscript:alert(1)"]) {
+    assert.equal(isSafeLinkUrl(bad), false, bad);
+  }
+});
+
+// fleet.js splices peer-controlled names/ids/states into innerHTML; escapeHtml
+// is the only thing between a peer named `<script>` and script execution.
+test("escapeHtml escapes markup metacharacters and stays single-pass", function () {
+  assert.equal(escapeHtml('<script>"a" & \'b\'</script>'), "&lt;script&gt;&quot;a&quot; &amp; &#39;b&#39;&lt;/script&gt;");
+  assert.equal(escapeHtml("&lt;"), "&amp;lt;");
+  assert.equal(escapeHtml("plain text"), "plain text");
+  assert.equal(escapeHtml(""), "");
+  assert.equal(escapeHtml(42), "42");
+});
+
+test("fuzzyMatch is an ordered, folded subsequence test", function () {
+  assert.equal(fuzzyMatch("abc", "aXbXc"), true);
+  assert.equal(fuzzyMatch("abc", "acb"), false);
+  assert.equal(fuzzyMatch("ABC", "abc"), true);
+  assert.equal(fuzzyMatch("zolc", "Zażółć"), true);
+  assert.equal(fuzzyMatch("", "anything"), true);
+  assert.equal(fuzzyMatch("a", ""), false);
+  assert.equal(fuzzyMatch("a", "a"), true);
+});
+
+test("summarizeTitle keeps accents, skips stopwords and never splits a surrogate pair", function () {
+  assert.equal(summarizeTitle("Investigate the Água schedule ledger"), "Investigate Água schedule");
+  assert.equal(summarizeTitle(""), "(untitled)");
+  assert.equal(summarizeTitle("the a an"), "the a");
+  assert.equal(summarizeTitle("fork of Investigate schedule"), "fork of Investigate schedule");
+  assert.equal(summarizeTitle('  "Água" — investigate!! '), "Água investigate");
+  const astral = summarizeTitle("\u{1F600}".repeat(10) + " hello world extra words here");
+  assert.equal(astral, "hello world extra");
+  assert.ok(!/[\uD800-\uDFFF]/.test(astral.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, "")), "no lone surrogate");
+});
+
+test("sessionLabel appends the byte weight only when it is a positive number", function () {
+  assert.equal(sessionLabel({ title: "Hello there world", messages: 1 }), "Hello there world  ·  1 msg");
+  assert.equal(sessionLabel({ title: "Hello there world", messages: 2, bytes: 0 }), "Hello there world  ·  2 msgs");
+  assert.equal(sessionLabel({ title: "Hello there world", messages: 2, bytes: "1024" }), "Hello there world  ·  2 msgs");
+  assert.equal(sessionLabel({ title: "Hello there world", messages: 2, bytes: 1024 }), "Hello there world  ·  2 msgs  ·  1 kB");
+});
+
+test("fmtBytes switches units at the kibi and mebi boundaries", function () {
+  assert.equal(fmtBytes(0), "0 byte");
+  assert.equal(fmtBytes(512), "512 byte");
+  assert.equal(fmtBytes(1023), "1,023 byte");
+  assert.equal(fmtBytes(1024), "1 kB");
+  assert.equal(fmtBytes(1048576), "1 MB");
+  assert.equal(fmtBytes(2097152), "2 MB");
+  assert.equal(fmtInt(1234), "1,234");
+  assert.equal(fmtInt(undefined), "0");
+  assert.equal(fmtInt("x"), "0");
+});
+
+test("prettyJsonIfPossible reformats objects and returns null for non-JSON", function () {
+  assert.equal(prettyJsonIfPossible('{"a":1}'), '{\n  "a": 1\n}');
+  assert.equal(prettyJsonIfPossible("not json"), null);
+  assert.equal(prettyJsonIfPossible(""), null);
+  assert.equal(prettyJsonIfPossible(undefined), null);
+  assert.equal(prettyJsonIfPossible("42"), "42");
+});
+
+test("splitRow strips framing pipes and splits interior cells", function () {
+  assert.deepEqual(splitRow("| a | b |"), [" a ", " b "]);
+  assert.deepEqual(splitRow("a|b"), ["a", "b"]);
+  assert.deepEqual(splitRow("a|b|"), ["a", "b"]);
+  assert.deepEqual(splitRow(""), [""]);
+});
+
+test("hashName is deterministic and peerColor falls back without a theme", function () {
+  assert.equal(hashName("alice"), hashName("alice"));
+  assert.notEqual(hashName("alice"), hashName("bob"));
+  assert.equal(hashName(""), 0);
+  assert.equal(peerColor(""), "#1d5c9e");
+  assert.deepEqual(parseCssColor("#abc"), [170, 187, 204]);
+  assert.deepEqual(parseCssColor("rgb(11, 87, 208)"), [11, 87, 208]);
+  assert.deepEqual(parseCssColor("rgba(1,2,3,0.5)"), [1, 2, 3]);
+  assert.equal(parseCssColor("#abcd"), null);
+  assert.equal(parseCssColor("red"), null);
+  assert.equal(parseCssColor("rgb(100%,0%,0%)"), null);
+  assert.equal(cssColorAlpha("rgb(10, 20, 30)", 0.5), "rgba(10,20,30,0.5)");
+  assert.equal(cssColorAlpha("red", 0.5), "red");
+  assert.equal(cssColorMix("rgb(0, 0, 0)", "rgb(100, 0, 0)", 2), "rgb(100,0,0)");
+  assert.equal(cssColorMix("rgb(0, 0, 0)", "rgb(100, 0, 0)", -1), "rgb(0,0,0)");
+  assert.equal(cssColorMix("red", "rgb(100, 0, 0)", 0.5), "red");
+});
+
+test("isInventoryStatus recognises counts and refuses errors", function () {
+  assert.equal(isInventoryStatus("7 skills."), true);
+  assert.equal(isInventoryStatus("No prompts."), true);
+  assert.equal(isInventoryStatus("43 items."), true);
+  assert.equal(isInventoryStatus("Error loading: failed."), false);
+  assert.equal(isInventoryStatus("7 skills"), false);
+  assert.equal(isInventoryStatus(""), false);
 });

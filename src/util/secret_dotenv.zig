@@ -118,4 +118,10 @@ test "isSecretDotenvPath refuses a secret name at any depth and position" {
     try testing.expect(!isSecretDotenvPath("a/.envrcs"));
     try testing.expect(!isSecretDotenvPath("a/README.md"));
     try testing.expect(!isSecretDotenvPath(""));
+    try testing.expect(isSecretDotenvPath("dir/.env/"));
+    try testing.expect(isSecretDotenvPath("a//.env"));
+    try testing.expect(isSecretDotenvName(".env."));
+    try testing.expect(isSecretDotenvName(".env.foo"));
+    try testing.expect(!isSecretDotenvName("env"));
+    try testing.expect(!isSecretDotenvPath("a/.envrcs/b"));
 }

@@ -877,8 +877,31 @@ test "deinit on empty job tables is a no-op" {
     var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
     defer threaded.deinit();
     const io = threaded.io();
-    deinit(io, std.testing.allocator);
-    deinit(io, std.testing.allocator);
+    // Snapshot metrics before: deinit on empty tables must not charge a
+    // start/completion/error or move the active gauge, and must leave the
+    // tables empty so a second call is equally inert. Without these
+    // assertions the test passed even if deinit signalled pids, double-freed
+    // the lists, or corrupted the counters on an empty table.
+    const before = snapshotJobMetrics();
+    var counts: [2]usize = undefined;
+    for (&counts) |*c| {
+        deinit(io, std.testing.allocator);
+        mu.lock();
+        c.* = execs.items.len + subs.items.len;
+        mu.unlock();
+    }
+    try std.testing.expectEqual(@as(usize, 0), counts[0]);
+    try std.testing.expectEqual(@as(usize, 0), counts[1]);
+    const after = snapshotJobMetrics();
+    try std.testing.expectEqual(before.starts_total, after.starts_total);
+    try std.testing.expectEqual(before.completions_total, after.completions_total);
+    try std.testing.expectEqual(before.errors_total, after.errors_total);
+    // `active` is process-global and other tests run jobs concurrently in
+    // principle, so only require it not to underflow past the start value
+    // by more than completions explain — on an empty table it must be
+    // unchanged by deinit itself. Snapshot both sides of each call above is
+    // racy across tests; the strong pin is totals + empty tables.
+    try std.testing.expectEqual(before.active, after.active);
 }
 
 test "makeId is 16 hex and unique at the same timestamp" {

@@ -189,6 +189,23 @@ test "match honors every star, not just the first" {
     try std.testing.expect(match("a*b*c", "axxbyyc"));
     try std.testing.expect(!match("a*b*c", "acb"));
     try std.testing.expect(match("kanban_*_x*", "kanban_card_xyz"));
+    // Boundary: `?` matches one byte but never `/`, so `src/?ain.zig`
+    // cannot match across the separator in either direction, and a
+    // pattern ending in `?` needs that byte present.
+    try std.testing.expect(!match("?", "/"));
+    try std.testing.expect(match("?", "a"));
+    try std.testing.expect(!match("a?", "a"));
+    try std.testing.expect(!match("src/?", "src//"));
+    try std.testing.expect(match("src/?", "src/a"));
+    // Empty pattern/name: only empty matches empty. The fuzz harness
+    // covers arbitrary bytes, but these two pins keep the documented
+    // empty case from drifting with a matcher rewrite that the fuzzer
+    // seeds may not reach in a short run.
+    try std.testing.expect(match("", ""));
+    try std.testing.expect(!match("", "a"));
+    try std.testing.expect(!match("a", ""));
+    try std.testing.expect(match("*", ""));
+    try std.testing.expect(match("**", "anything/at/all"));
 }
 
 /// The documented semantics as a table walk, kept beside the greedy loop so

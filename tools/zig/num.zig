@@ -135,7 +135,20 @@ test "intFromFloatExact additionally refuses a fraction" {
     try std.testing.expectEqual(@as(u32, 5), intFromFloatExact(u32, 5.0).?);
     try std.testing.expect(intFromFloatExact(u32, 2.5) == null);
     try std.testing.expect(intFromFloatExact(u32, std.math.nan(f64)) == null);
-    try std.testing.expect(intFromFloatExact(u32, -0.0) != null);
+    // The old assertion was `!= null` only: a regression returning 1 (or
+    // any non-zero) for -0.0 passed. -0.0 is exactly zero here.
+    try std.testing.expectEqual(@as(u32, 0), intFromFloatExact(u32, -0.0).?);
+    // Exactness must not outrun the range check: an integral but
+    // out-of-range value is refused, and a fraction just below an
+    // out-of-range integer is refused for the fraction, not truncated in.
+    try std.testing.expect(intFromFloatExact(u32, 1e30) == null);
+    try std.testing.expect(intFromFloatExact(u32, -1.0) == null);
+    try std.testing.expect(intFromFloatExact(u32, std.math.inf(f64)) == null);
+    try std.testing.expectEqual(@as(i32, -5), intFromFloatExact(i32, -5.0).?);
+    try std.testing.expect(intFromFloatExact(i32, -2.5) == null);
+    // An integral value at the type's edge is accepted exactly.
+    try std.testing.expectEqual(@as(u32, 4294967295), intFromFloatExact(u32, 4294967295).?);
+    try std.testing.expect(intFromFloatExact(u32, 4294967296.0) == null);
 }
 
 test "clampInt saturates instead of refusing" {

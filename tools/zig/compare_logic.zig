@@ -337,6 +337,14 @@ test "blindOrder is a permutation, stable per seed and not the input order" {
         try std.testing.expect(!seen[s]);
         seen[s] = true;
     }
+    // Pin the exact permutation, not just "is a permutation": blindOrder
+    // with the identity shuffle (a no-op loop) also satisfies permutation,
+    // stability and a different-seed-permutes checks below if the other
+    // seed happens to shuffle — and, worse, would show answers in
+    // configured order, un-blinding the comparison the module exists for.
+    // The expected order is what the Fisher-Yates in blindOrder produces
+    // for this seed today; change it only with a deliberate shuffle change.
+    try std.testing.expectEqualSlices(usize, &.{ 2, 1, 0, 3 }, &slots);
 
     var again: [4]usize = undefined;
     blindOrder(&again, seedFrom("compare-1", "why is the sky blue"));
@@ -347,8 +355,15 @@ test "blindOrder is a permutation, stable per seed and not the input order" {
     var other: [4]usize = undefined;
     blindOrder(&other, seedFrom("compare-2", "why is the sky blue"));
     try std.testing.expect(seedFrom("compare-1", "x") != seedFrom("compare-2", "x"));
+    // The prompt is part of the seed too: same id, different prompt must
+    // not reuse the order (seedFrom ignores its prompt argument in a
+    // regression that passes the checks above).
+    try std.testing.expect(seedFrom("compare-1", "why is the sky blue") != seedFrom("compare-1", "what is the sky blue"));
+    try std.testing.expectEqualSlices(usize, &.{ 1, 3, 2, 0 }, &other);
+    try std.testing.expect(!std.mem.eql(usize, &slots, &other));
     var seen_other = [_]bool{false} ** 4;
     for (other) |s| {
+        try std.testing.expect(s < 4);
         try std.testing.expect(!seen_other[s]);
         seen_other[s] = true;
     }

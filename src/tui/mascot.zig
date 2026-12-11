@@ -892,6 +892,34 @@ test "the baked frames are not all identical" {
             if (!std.mem.eql(u8, first, v.cells[i * span ..][0..span])) differs = true;
         }
         try testing.expect(differs);
+        // Not just "some frame differs from frame 0": the old assertion
+        // passed if exactly one frame differed while the other nine were
+        // hollow (all-transparent) or frozen copies. Every frame must paint
+        // at least one non-transparent cell — a hollow frame animates as a
+        // vanishing robot — and at least two distinct frames must appear
+        // (already implied by `differs`, now pinned per frame below).
+        for (0..frame_count) |fi| {
+            const frame_cells = v.cells[fi * span ..][0..span];
+            var painted: usize = 0;
+            for (frame_cells) |byte| {
+                if ((byte >> 4) != frames.transparent or (byte & 0x0F) != frames.transparent) painted += 1;
+            }
+            try testing.expect(painted > 0);
+        }
+        // Consecutive frames in a walk cycle differ; a generator that
+        // emitted frame 0, frame 1, frame 0, frame 1, ... would pass the
+        // check above while the legs never cycle. Require at least three
+        // distinct frames per size.
+        var distinct: usize = 0;
+        for (0..frame_count) |fi| {
+            const frame_cells = v.cells[fi * span ..][0..span];
+            var earlier = false;
+            for (0..fi) |fj| {
+                if (std.mem.eql(u8, frame_cells, v.cells[fj * span ..][0..span])) earlier = true;
+            }
+            if (!earlier) distinct += 1;
+        }
+        try testing.expect(distinct >= 3);
     }
 }
 

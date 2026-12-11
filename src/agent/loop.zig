@@ -4461,6 +4461,17 @@ test "the transform chain type-checks before anything calls it" {
     // the analysis now.
     _ = &Agent.runChain;
     _ = &Agent.runTransform;
+    // Both functions are called on the shipped path (runChain at every
+    // tool before/after phase, runTransform from runChain), so a stub
+    // would break real runs — this test's job is only the type-analysis
+    // pin above. Pin the payload types so changing runChain's return to
+    // `!?[]const u8` (declining) or runTransform's to `![]const u8`
+    // (always rewriting) fails here until the call sites' `orelse`/`catch`
+    // handling is updated with it, rather than drifting silently.
+    const chain_payload = @typeInfo(@typeInfo(@TypeOf(Agent.runChain)).@"fn".return_type.?).error_union.payload;
+    const transform_payload = @typeInfo(@typeInfo(@TypeOf(Agent.runTransform)).@"fn".return_type.?).error_union.payload;
+    try std.testing.expectEqual([]const u8, chain_payload);
+    try std.testing.expectEqual(?[]const u8, transform_payload);
 }
 
 test "wasmBytes reads each wasm path from disk only once (cached slice)" {
