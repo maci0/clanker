@@ -24,9 +24,13 @@ import { doneColumn as doneColumnOf, blockers as blockersOf, dueState, priorityR
 var _goals = null;
 
 var el = null;
+
 var _setTabCount = null;
+
 var _openRun = null;
+
 var _getKnownPeers = null;
+
 var _renderBoardList = null;
 
 
@@ -388,20 +392,22 @@ function boardColumn(col, s) {
   var items = shown.map(function (c) {
     return T.li({ class: CARD_ITEM_CLASS }, cardNode(c), cardMemberControl(c), cardQuickActions(c));
   });
+
   if (!shown.length) {
     var emptySlot = document.createElement("li");
     emptySlot.className = EMPTY_SLOT_CLASS;
+
     if (boardHasActiveFilters(s)) {
-      // The board-level #board-filter-empty names the same state once, below
-      // the grid; a per-lane line with no way out repeats it in every lane
-      // and leaves the reader hunting for which lane is "the" empty one.
-      emptySlot.appendChild(document.createTextNode("No cards in this lane match the filters. "));
-      var clearLane = document.createElement("button");
+      /* The board-level #board-filter-empty names the same state once, below
+         the grid; a per-lane line with no way out repeats it in every lane
+         and leaves the reader hunting for which lane is "the" empty one. */
+      emptySlot.append(document.createTextNode("No cards in this lane match the filters. "));
+      const clearLane = document.createElement("button");
       clearLane.type = "button";
       clearLane.className = "secondary";
       clearLane.textContent = "Clear filters";
-      clearLane.addEventListener("click", function(e){ e.stopPropagation(); clearBoardFilters(); });
-      emptySlot.appendChild(clearLane);
+      clearLane.addEventListener("click", (e) => { e.stopPropagation(); clearBoardFilters(); });
+      emptySlot.append(clearLane);
     } else {
       emptySlot.textContent = "Drop here, or ";
       var addLink = document.createElement("button");
@@ -604,11 +610,13 @@ function boardColumn(col, s) {
             menu.dataset.open = "true";
             menu.setAttribute("role", "menu");
             menuBtn.setAttribute("aria-expanded", "true");
-            function closeMenu(refocus) {
+
+            const closeMenu = (refocus) => {
               menu.remove(); backdrop.remove();
               menuBtn.setAttribute("aria-expanded", "false");
               if (refocus) menuBtn.focus();
-            }
+            };
+
             var title = document.createElement("div");
             title.className = MENU_TITLE_CLASS;
             title.textContent = "List actions";
@@ -630,10 +638,10 @@ function boardColumn(col, s) {
             function reorderLane(cmp) {
               var listEl = document.getElementById("board-cards-" + col.id);
               if (!listEl) return;
-              shown.slice().sort(cmp).forEach(function (c) {
-                var node = listEl.querySelector("[data-card='" + cssEscape(c.id) + "']");
-                var item = node && (node.closest ? node.closest("li") : node.parentNode);
-                if (item) listEl.appendChild(item);
+              shown.slice().sort(cmp).forEach((c) => {
+                const node = listEl.querySelector("[data-card='" + cssEscape(c.id) + "']");
+                const item = node && (node.closest ? node.closest("li") : node.parentNode);
+                if (item) { listEl.append(item); }
               });
             }
             function sortItem(label, cmp) {
@@ -763,33 +771,42 @@ function menuPopup(anchored) {
   popup.setAttribute("role", "menu");
   return popup;
 }
-/* Opening a menu moves focus into it and arms the trigger's expanded state;
-   every close path goes through popup.remove(), so wrapping that one method
-   resets aria-expanded and returns focus to the trigger when the focused
-   item is detached (a pick, or Escape handled by dismissOnOutside). Mirrors
-   the Move menu below, which set role/expanded and focused its first item. */
+/**
+ * Opening a menu moves focus into it and arms the trigger's expanded state;
+ * every close path goes through popup.remove(), so wrapping that one method
+ * resets aria-expanded and returns focus to the trigger when the focused
+ * item is detached (a pick, or Escape handled by dismissOnOutside). Mirrors
+ * the Move menu below, which set role/expanded and focused its first item.
+ * @param {HTMLElement} popup the menu element, already in the document
+ * @param {HTMLElement | null} trigger the button that opened it, if any
+ */
 function openMenu(popup, trigger) {
   if (trigger) {
     trigger.setAttribute("aria-haspopup", "menu");
     trigger.setAttribute("aria-expanded", "true");
-    var removeSelf = popup.remove.bind(popup);
+    const removeSelf = popup.remove.bind(popup);
     popup.remove = function () {
       removeSelf();
       trigger.setAttribute("aria-expanded", "false");
-      if (document.activeElement === document.body && trigger.focus) trigger.focus();
+      if (document.activeElement === document.body) { trigger.focus(); }
     };
   }
-  popup.addEventListener("keydown", function (e) {
-    var items = Array.prototype.slice.call(popup.querySelectorAll('[role="menuitem"]'));
-    if (!items.length) return;
-    var idx = items.indexOf(document.activeElement);
-    if (e.key === "ArrowDown") { e.preventDefault(); items[(idx + 1) % items.length].focus(); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); items[(idx - 1 + items.length) % items.length].focus(); }
-    else if (e.key === "Home") { e.preventDefault(); items[0].focus(); }
-    else if (e.key === "End") { e.preventDefault(); items[items.length - 1].focus(); }
+
+  popup.addEventListener("keydown", (e) => {
+    const items = Array.prototype.slice.call(popup.querySelectorAll('[role="menuitem"]'));
+    if (items.length === 0) { return; }
+
+    const idx = items.indexOf(document.activeElement);
+    let next = -1;
+    if (e.key === "ArrowDown") { next = (idx + 1) % items.length; }
+    else if (e.key === "ArrowUp") { next = (idx - 1 + items.length) % items.length; }
+    else if (e.key === "Home") { next = 0; }
+    else if (e.key === "End") { next = items.length - 1; }
+
+    if (next !== -1) { e.preventDefault(); items[next].focus(); }
   });
-  var first = popup.querySelector('[role="menuitem"]');
-  if (first) first.focus();
+  const first = popup.querySelector('[role="menuitem"]');
+  if (first) { first.focus(); }
 }
 function menuTitle(text, plain) {
   var t = document.createElement("div");
@@ -1738,8 +1755,10 @@ function showCardDetail(id) {
   // Priority sidebar button with dropdown
   var prioWrap = document.createElement("div");
   prioWrap.className = BOARD_REL_CLASS;
-  var curPrio = c.priority || "normal";
-  var prioIcons = { low: "arrowDown", normal: "minus", high: "arrowUp" };
+
+  var curPrio = c.priority || "normal",
+    prioIcons = { low: "arrowDown", normal: "minus", high: "arrowUp" };
+
   var prioBtn = document.createElement("button");
   prioBtn.type = "button";
   prioBtn.appendChild(icon(prioIcons[curPrio] || "minus", 14));
@@ -1937,11 +1956,13 @@ function showCardDetail(id) {
   headerTitle.setAttribute("role", "button");
   headerTitle.tabIndex = 0;
   function openTitleEdit() {
-    uiPrompt("Card title", c.title, { maxlength: 500 }).then(function (newTitle) {
-      if (newTitle && newTitle.trim() && newTitle.trim() !== c.title) {
-        postBoard({ op: "update", id: c.id, title: newTitle.trim() }, "Title updated.");
-      }
-    });
+    uiPrompt("Card title", c.title, { maxlength: 500 }).then(
+      /** @param {string | null | undefined} newTitle the typed title, or null when cancelled */
+      function (newTitle) {
+        if (newTitle && newTitle.trim() && newTitle.trim() !== c.title) {
+          postBoard({ op: "update", id: c.id, title: newTitle.trim() }, "Title updated.");
+        }
+      });
   }
   headerTitle.addEventListener("click", function(e) {
     if (e.target !== headerTitle) return;
