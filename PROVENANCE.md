@@ -482,3 +482,24 @@ clock-pinned from here, and none was started.
   entries at zero removed, none raised or added (checked by diffing the JSON).
 - Verified: `bun run lint` passes, `bun test ui` 528 pass, `bun run typecheck`
   exits 0, every changed file parses with `bun build --no-bundle`.
+
+## 2026-12-12: re-resolve threat model citations, regenerate tailwind.css
+
+- Found by `scripts/verify.sh` during the 0.16.0 release; both CI steps sat
+  behind the red lint step, so neither had run on main since 134a7d9b.
+- `docs/THREAT_MODEL.md`: 140 of 584 references stale. ec7bf900 was the last
+  commit where `scripts/check-threat-model.py` passed and the doc is unchanged
+  since, so each stale line number was mapped through
+  `git diff -U0 ec7bf900 HEAD -- <file>` (unchanged lines only; none of the
+  cited lines had changed). Six still failed because the checker matches only
+  symbols the cell names and new doc comments moved incidental neighbours out
+  of its window; those cells now name the cited symbol (`handleMcpServers`,
+  `isSecretDotenvName`, `api_key_env`), and the "hidden from the listing"
+  citation now points at the listing skip (`src/cli.zig:15476`), not the
+  path refusal. "Last reviewed" is unchanged: no content review was done.
+- `ui/app/tailwind.css`: 4fb08622 deleted the unused `VIEW_CLASS` export, the
+  only source of 58 view-shell utility rules, without rebuilding; regenerated
+  with `bun run css:build`. A clean rebuild at 5a1b4919 (before the lint
+  work) produced the identical file.
+- Verified: checker reports 0 stale; `scripts/test_check_threat_model.py`
+  passes; `ui/app/verify-css.sh` passes.
