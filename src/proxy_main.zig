@@ -424,11 +424,11 @@ fn handleRequest(conn: *Conn) !void {
 fn respond(stream: std.Io.net.Stream, status: u16, reason: []const u8, body: []const u8) void {
     request_status = status;
     var hbuf: [256]u8 = undefined;
-    const request_id = log.getContext();
+    const request_id = if (log.headerSafe(log.getContext())) log.getContext() else "";
     const hdr = if (request_id.len > 0)
-        std.fmt.bufPrint(&hbuf, "HTTP/1.1 {d} {s}\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nX-Request-ID: {s}\r\nConnection: close\r\n\r\n", .{ status, reason, body.len, request_id }) catch return
+        std.fmt.bufPrint(&hbuf, "HTTP/1.1 {d} {s}\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nX-Content-Type-Options: nosniff\r\nX-Request-ID: {s}\r\nConnection: close\r\n\r\n", .{ status, reason, body.len, request_id }) catch return
     else
-        std.fmt.bufPrint(&hbuf, "HTTP/1.1 {d} {s}\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nConnection: close\r\n\r\n", .{ status, reason, body.len }) catch return;
+        std.fmt.bufPrint(&hbuf, "HTTP/1.1 {d} {s}\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n", .{ status, reason, body.len }) catch return;
     raw_http.writeAllFd(stream.socket.handle, hdr);
     // RFC 9110 §9.3.2, the rule `respond` in cli.zig and `writeFixed` in
     // serve/proxy.zig carry: a HEAD response sends the headers (Content-Length

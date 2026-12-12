@@ -390,7 +390,7 @@ fn idleTickSawHangup(io: std.Io, fd: std.posix.fd_t) bool {
 /// See docs/reports/bugs/2026-08-23-events-cap-503-declares-the-wrong-length.md.
 const too_many_subs_body = "{\"ok\":false,\"error\":\"too many live subscribers\"}";
 const too_many_subs_response = std.fmt.comptimePrint(
-    "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {d}\r\n\r\n{s}",
+    "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\nContent-Length: {d}\r\n\r\n{s}",
     .{ too_many_subs_body.len, too_many_subs_body },
 );
 
@@ -409,7 +409,7 @@ pub fn serveSse(io: std.Io, fd: std.posix.fd_t, topics: []const u8) u16 {
         return 503;
     };
     defer unsubscribe(id);
-    raw_http.writeAll(fd, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\nX-Accel-Buffering: no\r\n\r\nretry: 2000\n\n") catch return 200;
+    raw_http.writeAll(fd, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\nX-Accel-Buffering: no\r\n\r\nretry: 2000\n\n") catch return 200;
     // Enough frames for a realistic burst, so a batch of small events is one
     // `write(2)`. `drain` stops when the buffer is full and the loop comes
     // straight back for the rest, so this bounds the syscall count without

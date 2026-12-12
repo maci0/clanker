@@ -18957,12 +18957,22 @@ fn respond(stream: std.Io.net.Stream, status: u16, reason: []const u8, body: []c
     // Keep-alive is honored, not forced closed: the flag is only ever true for
     // a fully-read GET, where the framing (Content-Length above) lets the
     // connection carry the SPA's next poll without a new TCP handshake.
-    const request_id = log.getContext();
+    const request_id = if (log.headerSafe(log.getContext())) log.getContext() else "";
     var abuf: [96]u8 = undefined;
-    const allow_hdr = if (response_allow.len == 0)
+    // response_allow is a header value built by respondMethodNotAllowed from a
+    // closed verb list; emit it only when every byte is in that vocabulary, so
+    // a future caller passing request bytes cannot split the response here.
+    const allow_safe = blk: {
+        if (response_allow.len == 0 or response_allow.len > 64) break :blk false;
+        for (response_allow) |c| {
+            if (!(std.ascii.isUpper(c) or c == ',' or c == ' ')) break :blk false;
+        }
+        break :blk true;
+    };
+    const allow_hdr = if (!allow_safe)
         ""
     else
-        std.fmt.bufPrint(&abuf, "Allow: {s}\r\n", .{response_allow}) catch "Allow: \r\n";
+        std.fmt.bufPrint(&abuf, "Allow: {s}\r\n", .{response_allow}) catch "";
     response_allow = "";
     const hdr = if (request_id.len > 0)
         std.fmt.bufPrint(&hbuf, "HTTP/1.1 {d} {s}\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nX-Content-Type-Options: nosniff\r\n{s}X-Request-ID: {s}\r\n{s}\r\n", .{ status, reason, body.len, allow_hdr, request_id, connHeader() }) catch return
@@ -19215,7 +19225,7 @@ fn respondHtmlGz(gpa: std.mem.Allocator, stream: std.Io.net.Stream, body: []cons
     request_status = 200;
     const encoding: []const u8 = if (gzipped != null) "Content-Encoding: gzip\r\n" else "";
     var hbuf: [4096]u8 = undefined;
-    const hdr = std.fmt.bufPrint(&hbuf, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {d}\r\n{s}ETag: {s}\r\nVary: Accept-Encoding\r\nContent-Security-Policy: {s}\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-cache\r\n{s}\r\n", .{ out.len, encoding, etag, csp, connHeader() }) catch return;
+    const hdr = std.fmt.bufPrint(&hbuf, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {d}\r\n{s}ETag: {s}\r\nVary: Accept-Encoding\r\nContent-Security-Policy: {s}\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-cache\r\n{s}\r\n", .{ out.len, encoding, etag, csp, connHeader() }) catch return;
     raw_http.writeAllFd(stream.socket.handle, hdr);
     if (!request_head) raw_http.writeAllFd(stream.socket.handle, out);
 }
@@ -22304,6 +22314,59 @@ fn routeCapture(buf: []u8, request: []const u8) ![]const u8 {
 
 fn testRequest(buf: []u8, method: []const u8, target: []const u8) ![]const u8 {
     return std.fmt.bufPrint(buf, "{s} {s} HTTP/1.1\r\nHost: 127.0.0.1:{d}\r\n\r\n", .{ method, target, test_route_port });
+}
+
+test "respond omits a header-unsafe correlation id instead of splitting the response" {
+    // The intake validator (proxy.correlationId) refuses CR/LF, but a context
+    // set by any other path (a run id reaching the log context, a tool
+    // origin) reaches `respond` unscreened. Emitting it verbatim inside an
+    // X-Request-ID header would split the response at the CR and let the
+    // remainder become headers of the responder's choosing.
+    const saved = log.getContext();
+    const saved_allow = response_allow;
+    defer {
+        log.setContext(saved);
+        response_allow = saved_allow;
+    }
+    log.setContext("bad\r\nX-Injected: yes");
+    const pair = try testRespondSocketPair();
+    defer _ = std.c.close(pair[1]);
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const stream: std.Io.net.Stream = .{ .socket = .{ .handle = pair[0], .address = undefined } };
+    response_allow = "GET\r\nX-Injected: yes";
+    respond(stream, 200, "OK", "{}");
+    _ = std.c.close(pair[0]);
+    var buf: [1024]u8 = undefined;
+    var used: usize = 0;
+    while (used < buf.len) {
+        const n = std.c.read(pair[1], buf[used..].ptr, buf.len - used);
+        if (n <= 0) break;
+        used += @intCast(n);
+    }
+    const out = buf[0..used];
+    try std.testing.expect(std.mem.startsWith(u8, out, "HTTP/1.1 200 OK\r\n"));
+    try std.testing.expect(std.mem.find(u8, out, "X-Injected") == null);
+    try std.testing.expect(std.mem.find(u8, out, "X-Request-ID:") == null);
+    try std.testing.expect(std.mem.find(u8, out, "Allow:") == null);
+    try std.testing.expect(std.mem.find(u8, out, "X-Content-Type-Options: nosniff\r\n") != null);
+    // Control: a well-formed id still rides, so the omission is the gate.
+    log.setContext("http-7");
+    response_allow = "GET, POST";
+    const pair2 = try testRespondSocketPair();
+    defer _ = std.c.close(pair2[1]);
+    const stream2: std.Io.net.Stream = .{ .socket = .{ .handle = pair2[0], .address = undefined } };
+    respond(stream2, 200, "OK", "{}");
+    _ = std.c.close(pair2[0]);
+    used = 0;
+    while (used < buf.len) {
+        const n = std.c.read(pair2[1], buf[used..].ptr, buf.len - used);
+        if (n <= 0) break;
+        used += @intCast(n);
+    }
+    const out2 = buf[0..used];
+    try std.testing.expect(std.mem.find(u8, out2, "X-Request-ID: http-7\r\n") != null);
+    try std.testing.expect(std.mem.find(u8, out2, "Allow: GET, POST\r\n") != null);
 }
 
 test "successful API completion logs require debug and retain request correlation" {

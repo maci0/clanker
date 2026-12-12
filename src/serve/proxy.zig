@@ -1433,7 +1433,7 @@ fn methodNotAllowedBody(family: Family) []const u8 {
 
 fn writeAllow(ctx: Ctx, status: u16, allow: []const u8) u16 {
     var hbuf: [512]u8 = undefined;
-    const request_id = log.getContext();
+    const request_id = if (log.headerSafe(log.getContext())) log.getContext() else "";
     const body = methodNotAllowedBody(familyOf(ctx.path, ctx.headers_raw));
     const hdr = std.fmt.bufPrint(&hbuf, "HTTP/1.1 {d} Method Not Allowed\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nAllow: {s}\r\nX-Content-Type-Options: nosniff\r\nX-Request-ID: {s}\r\nConnection: close\r\n\r\n", .{
         status,
@@ -1462,7 +1462,7 @@ fn isHeadMethod(method: []const u8) bool {
 
 fn writeFixed(ctx: Ctx, status: u16, reason: []const u8, content_type: []const u8, body: []const u8) void {
     var hbuf: [768]u8 = undefined;
-    const request_id = log.getContext();
+    const request_id = if (log.headerSafe(log.getContext())) log.getContext() else "";
     const hdr = std.fmt.bufPrint(&hbuf, "HTTP/1.1 {d} {s}\r\nContent-Type: {s}\r\nContent-Length: {d}\r\nX-Content-Type-Options: nosniff\r\nX-Request-ID: {s}\r\nConnection: close\r\n\r\n", .{
         status,
         reason,
@@ -1478,7 +1478,7 @@ fn writeFixed(ctx: Ctx, status: u16, reason: []const u8, content_type: []const u
 
 fn writeStreamHead(stream: std.Io.net.Stream, status: u16, reason: []const u8, content_type: []const u8) void {
     var hbuf: [512]u8 = undefined;
-    const request_id = log.getContext();
+    const request_id = if (log.headerSafe(log.getContext())) log.getContext() else "";
     const hdr = std.fmt.bufPrint(&hbuf, "HTTP/1.1 {d} {s}\r\nContent-Type: {s}\r\nX-Content-Type-Options: nosniff\r\nX-Request-ID: {s}\r\nConnection: close\r\n\r\n", .{
         status,
         reason,

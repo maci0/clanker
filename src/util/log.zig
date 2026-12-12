@@ -96,6 +96,23 @@ pub fn setContext(value: []const u8) void {
     context = value;
 }
 
+/// True when `value` can ride verbatim in an `X-Request-ID` response header:
+/// 1..128 bytes of `[A-Za-z0-9._:-]`. The HTTP intake
+/// (`serve/proxy.correlationId`) already refuses anything outside that set;
+/// this is the emit-side twin for the responders that splice the context
+/// into a header with `bufPrint`. A context that fails it is still logged
+/// (the newline collapse in `log` keeps one physical line), but no
+/// responder may emit it as a header — a CR there splits the response and
+/// injects headers the caller never sent. `Allow` values are built from the
+/// same closed verb vocabulary and checked the same way in `cli.zig`.
+pub fn headerSafe(value: []const u8) bool {
+    if (value.len == 0 or value.len > 128) return false;
+    for (value) |c| {
+        if (!(std.ascii.isAlphanumeric(c) or c == '-' or c == '_' or c == '.' or c == ':')) return false;
+    }
+    return true;
+}
+
 pub fn clearContext() void {
     context = "";
 }
@@ -246,6 +263,18 @@ test "writePanicLine reaches the fd without going through std.Io" {
     try std.testing.expect(std.mem.find(u8, got, "[ERROR] ts_ms=") != null);
     try std.testing.expect(std.mem.find(u8, got, "panic: reached unreachable code") != null);
     try std.testing.expectEqual(@as(u8, '\n'), got[got.len - 1]);
+}
+
+test "headerSafe admits the correlation-id alphabet and refuses splits" {
+    try std.testing.expect(headerSafe("http-42"));
+    try std.testing.expect(headerSafe("edge-17:abc_def.1"));
+    try std.testing.expect(!headerSafe(""));
+    try std.testing.expect(!headerSafe("bad value"));
+    try std.testing.expect(!headerSafe("bad\rvalue"));
+    try std.testing.expect(!headerSafe("bad\nvalue"));
+    try std.testing.expect(!headerSafe("bad\x00value"));
+    try std.testing.expect(!headerSafe("x" ** 129));
+    try std.testing.expect(headerSafe("x" ** 128));
 }
 
 test "writePanicLine keeps a panic message on one physical line" {
