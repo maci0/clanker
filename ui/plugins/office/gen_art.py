@@ -82,7 +82,7 @@ def from_map(rows, legend, base=None):
 
 # ------------------------------------------------------------------ tiles --
 
-def tile_floor(dark=False):
+def tile_floor(*, dark=False):
     """Plank floor, two tones so the room can checker per-tile: every other
     course catches the light, grain and knots dithered in."""
     t1 = WOOD1 if not dark else tuple(max(c - 13, 0) for c in WOOD1)
@@ -365,13 +365,13 @@ DOOR_L = dict(TILE_LEGEND, D=WOOD2, w=WOOD0, E=EYE, **{"2": WOOD1})
 
 def build_tiles():
     order = [
-        tile_floor(False),
+        tile_floor(dark=False),
         tile_wall(),
         from_map(PLANT, TILE_LEGEND),
         from_map(BIN, BIN_L),
         from_map(SHELF, TILE_LEGEND),
         from_map(COOLER, COOLER_L),
-        tile_floor(True),
+        tile_floor(dark=True),
         from_map(SOFA_L, TILE_LEGEND),
         from_map(SOFA_R, TILE_LEGEND),
         from_map(DESK, DESK_L),
@@ -497,7 +497,7 @@ CAP_COLOR = (44, 74, 148)
 CAP_HI = (100, 132, 196)
 
 
-def robot_frame(body, legs, ramp, head_variant, cap=False):
+def robot_frame(body, legs, ramp, head_variant, *, cap=False):
     base, shadow, hi = ramp
     legend = {
         "K": K, "B": base, "b": shadow, "H": hi,
