@@ -226,10 +226,15 @@ function openDialog(build) {
     });
     // Name from the built heading/label; showModal traps and restores.
     var heading = form.querySelector("h3,h2,label");
+
     if (heading) {
-      if (!heading.id) heading.id = "ui-dialog-title-" + Math.floor(Math.random() * 1e9);
+      if (!heading.id) {
+        heading.id = `ui-dialog-title-${Math.floor(Math.random() * 1e9)}`;
+      }
+
       dlg.setAttribute("aria-labelledby", heading.id);
     }
+
     dlg.addEventListener("close", function () {
       dlg.remove();
       resolve(null);
