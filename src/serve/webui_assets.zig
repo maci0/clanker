@@ -495,20 +495,21 @@ test "a gzip slot answers only the bytes it compressed" {
     // can be offered two bodies. Answering the second with the first's
     // gzip under the second's ETag is a corrupt response, not a cache hit:
     // the slot must refuse, and the caller serves its own bytes instead.
+    // A published slot is never freed (it lives as long as the server), so
+    // the cache writes into an arena this test owns and tears down.
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
     var cache: GzipCache = .{};
-    defer if (cache.state.load(.acquire) == .ready) std.testing.allocator.free(cache.body);
     const first = "untagged document";
     const second = "tagged document, rewritten";
-    const got = gzipCached(std.testing.allocator, &cache, first).?;
+    const got = gzipCached(arena, &cache, first).?;
     try std.testing.expect(got.len > 0);
-    try std.testing.expect(gzipCached(std.testing.allocator, &cache, second) == null);
+    try std.testing.expect(gzipCached(arena, &cache, second) == null);
     // Same bytes again still hit, and a fresh slot compresses the second
     // body on its own terms.
-    try std.testing.expectEqualStrings(got, gzipCached(std.testing.allocator, &cache, first).?);
-    // The defers above hand both slots back so the testing allocator
-    // does not report the publish as a leak.
+    try std.testing.expectEqualStrings(got, gzipCached(arena, &cache, first).?);
     var other: GzipCache = .{};
-    defer if (other.state.load(.acquire) == .ready) std.testing.allocator.free(other.body);
-    const got2 = gzipCached(std.testing.allocator, &other, second).?;
+    const got2 = gzipCached(arena, &other, second).?;
     try std.testing.expect(got2.len > 0);
 }

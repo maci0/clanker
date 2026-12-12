@@ -106,6 +106,15 @@ fn loadFromDir(io: std.Io, gpa: std.mem.Allocator, environ_map: *std.process.Env
 fn valuePart(raw: []const u8) []const u8 {
     const trimmed = std.mem.trim(u8, raw, " \t");
     if (quoted(trimmed)) |inner| return inner;
+    // A quoted value followed by a side note (`"a # b" # note`): the comment
+    // cut below would take the '#' inside the quotes for the note and end
+    // the value mid-quote, so a value that opens with a quote and closes
+    // somewhere is taken whole up to its closing quote.
+    if (trimmed.len >= 2 and (trimmed[0] == '"' or trimmed[0] == '\'')) {
+        if (std.mem.indexOfScalarPos(u8, trimmed, 1, trimmed[0])) |close| {
+            return trimmed[1..close];
+        }
+    }
     if (inlineCommentEnd(raw)) |cut| {
         const kept = std.mem.trim(u8, raw[0..cut], " \t");
         if (quoted(kept)) |inner| return inner;
@@ -308,6 +317,35 @@ test "a quoted value closes, so it is not reported as unterminated" {
     try std.testing.expectEqualStrings("a b", env.get("CLOSED").?);
     try std.testing.expectEqualStrings("v", env.get("PLAIN").?);
     try std.testing.expect(std.mem.indexOf(u8, capture.text(), "never closes") == null);
+}
+
+test "a quoted value holding a hash survives the comment that follows it" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    const saved_level = log.getLevel();
+    log.setLevel(.warn);
+    defer log.setLevel(saved_level);
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = ".env", .data =
+        \\HASHED="a # b" # staging note
+        \\SINGLE='x # y' # note
+        \\PLAINHASH=pre#fix # note
+    });
+
+    var env = std.process.Environ.Map.init(std.testing.allocator);
+    defer env.deinit();
+    loadFromDir(io, std.testing.allocator, &env, tmp.dir);
+
+    // The comment cut ran before quote handling on the raw half, so the
+    // first whitespace-led '#' -- the one inside the quotes -- ended the
+    // value mid-quote and the credential lost its tail.
+    try std.testing.expectEqualStrings("a # b", env.get("HASHED").?);
+    try std.testing.expectEqualStrings("x # y", env.get("SINGLE").?);
+    try std.testing.expectEqualStrings("pre#fix", env.get("PLAINHASH").?);
 }
 
 test "an unterminated quote is detected on the value that survives" {

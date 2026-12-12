@@ -386,3 +386,30 @@ clock-pinned from here, and none was started.
   26/26; full `zig build test` progressed through the JS suites with
   no failures before the tool timeout. `bun run lint` could not run
   (node_modules missing in this worktree; not installed per rules).
+## 2026-12-11: three red-green fixes — gzip buffer, credential tail, dotenv hash-in-quotes
+
+- `src/serve/webui_assets.zig` `gzipAlloc`: dest was allocated at exactly
+  `raw.len`, but a gzip stream is always longer (18-byte header/footer plus
+  stored-block headers), so `finish` failed WriteFailed on small bodies and
+  `Compress.init`'s >8-byte assert panicked on inputs of 8 bytes or fewer.
+  Dest now carries framing slack; the existing slot test (which crashed at
+  `gzipCached(...).?`) passes, with the test's cache writes moved to an arena
+  it owns since a published slot is never freed. Verified red first:
+  `zig build test -Dtest-filter="a gzip slot answers only the bytes it
+  compressed"` crashed with "attempt to use null value" before the fix.
+- `src/util/redact.zig`: credential scrubbing stopped masking at a 96-byte
+  run bound, leaving the tail of a JWT or long key (the signature half) in
+  log/stat records verbatim. The bound is removed; the minimum-run rule and
+  prose preservation are unchanged. New test failed first on the JWT tail
+  assertion, then passed.
+- `src/util/dotenv.zig` `valuePart`: a quoted value followed by a comment
+  (`KEY="a # b" # note`) was cut at the '#' inside the quotes, mangling the
+  value to `"a`. A value opening with a quote and closing later is now taken
+  whole up to its closing quote before the comment cut runs. New test failed
+  first (`expected a # b, found "a`), then passed.
+- Verified: full `zig build test` 2654 pass / 6 skipped (2 new tests over the
+  2652 baseline), `zig build tools` clean, `zig fmt --check` clean on touched
+  files. One pre-existing bun failure remains, unrelated: `board-goals-cycle`
+  resolves a vendor module through a sibling worktree path in bun's shared
+  cache (`...-l1-lane-6/...` does not exist here); it fails identically with
+  none of these files touched and is environmental, not a regression.

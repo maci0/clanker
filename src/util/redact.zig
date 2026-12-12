@@ -42,7 +42,6 @@ const credential_shapes = [_][]const u8{
 /// punctuation they contain. Bounded below so a word of ordinary prose after
 /// `sk-` is still masked, which is the failure we care about.
 const min_credential_run: usize = 8;
-const max_credential_run: usize = 96;
 
 fn isCredentialByte(c: u8) bool {
     return std.ascii.isAlphanumeric(c) or c == '-' or c == '_' or c == '.' or c == '+' or c == '/' or c == '=';
@@ -78,7 +77,9 @@ fn scrubInPlace(buf: []u8) void {
         while (i + shape.len <= buf.len) {
             if (std.ascii.eqlIgnoreCase(buf[i .. i + shape.len], shape)) {
                 var j = i + shape.len;
-                while (j < buf.len and isCredentialByte(buf[j]) and j - i < max_credential_run) j += 1;
+                // No upper bound: a JWT or long key masked only to 96 bytes
+                // left its tail (the signature) in the record verbatim.
+                while (j < buf.len and isCredentialByte(buf[j])) j += 1;
                 maskRun(buf, i, j);
                 i = j;
             } else {
@@ -97,7 +98,7 @@ fn scrubBearer(buf: []u8) void {
             (i == 0 or !isCredentialByte(buf[i - 1])))
         {
             var j = i + scheme.len;
-            while (j < buf.len and isCredentialByte(buf[j]) and j - i < max_credential_run) j += 1;
+            while (j < buf.len and isCredentialByte(buf[j])) j += 1;
             if (j - (i + scheme.len) > min_credential_run) {
                 maskRun(buf, i, j);
                 i = j;
@@ -163,6 +164,27 @@ test "forCaller masks a credential too, and stays valid UTF-8" {
     const out = try forCaller(arena, "AIzaSyD-0123456789abcdefghijklmn denied, café");
     try std.testing.expect(std.mem.indexOf(u8, out, "0123456789abcdefghijklmn") == null);
     try std.testing.expect(std.unicode.utf8ValidateSlice(out));
+}
+
+test "forCaller masks the whole run of a long credential, not a prefix" {
+    // A JWT or a long API key runs well past the old 96-byte mask bound: the
+    // prefix was replaced and the tail -- still credential material, the
+    // signature half of a JWT -- stayed in the log record verbatim.
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const token = "eyJhbGciOiJIUzI1NiJ9" ++ ("A" ** 40) ++ "." ++ ("B" ** 40) ++ "." ++ ("C" ** 40);
+    const msg = try std.fmt.allocPrint(arena, "denied: Bearer {s} end", .{token});
+    const out = try forCaller(arena, msg);
+    try std.testing.expect(std.mem.indexOf(u8, out, "B" ** 40) == null);
+    try std.testing.expect(std.mem.indexOf(u8, out, "C" ** 40) == null);
+    try std.testing.expect(std.mem.indexOf(u8, out, "[redacted]") != null);
+    try std.testing.expect(std.mem.endsWith(u8, out, " end"));
+
+    const key = "sk-" ++ ("x" ** 200);
+    const msg2 = try std.fmt.allocPrint(arena, "bad key {s} rejected", .{key});
+    const out2 = try forCaller(arena, msg2);
+    try std.testing.expect(std.mem.indexOf(u8, out2, "x" ** 50) == null);
 }
 
 test "a short run after a scheme is not masked" {
