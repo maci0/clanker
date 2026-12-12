@@ -60,7 +60,7 @@ export function graphTotals(built) {
   var timed = 0;
   var consider = function (node, kind) {
     var ms = node && node.duration_ms;
-    if (typeof ms !== "number" || !(ms > 0)) return;
+    if (!(Number.isFinite(ms) && ms > 0)) return;
     total += ms;
     timed += 1;
     if (!slowest || ms > slowest.duration_ms) { slowest = node; slowestKind = kind; }
@@ -233,6 +233,25 @@ export function buildNodeBox(d, slowest, nodeW, opts) {
   return box;
 }
 
+/* The caller owns the retry (re-running layoutGraph with the same
+   built graph), so the button lives here and the wiring rides opts. */
+const appendLayoutError = (canvas, statusEl, prefix, err, opts) => {
+  const errEl = document.createElement("p");
+  errEl.className = "run-empty";
+  errEl.append(document.createTextNode(prefix + err.message + " "));
+  if (typeof opts.onRetry === "function") {
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "secondary";
+    retry.textContent = "Try again";
+    retry.addEventListener("click", () => { opts.onRetry(); });
+    errEl.append(retry);
+  }
+
+  canvas.append(errEl);
+  if (statusEl) statusEl.textContent = errEl.textContent;
+};
+
 export function layoutGraph(canvas, built, slowest, opts) {
   opts = opts || {};
   var onSelect = opts.onSelect || function () {};
@@ -269,21 +288,7 @@ export function layoutGraph(canvas, built, slowest, opts) {
     var dag;
     try { dag = window.d3.dagStratify()(data); } catch (e) {
       canvas.textContent = "";
-      var errEl = document.createElement("p");
-      errEl.className = "run-empty";
-      errEl.appendChild(document.createTextNode("Could not lay out this run\u2019s graph: " + e.message + " "));
-      // The caller owns the retry (re-running layoutGraph with the same
-      // built graph), so the button lives here and the wiring rides opts.
-      if (typeof opts.onRetry === "function") {
-        var retry = document.createElement("button");
-        retry.type = "button";
-        retry.className = "secondary";
-        retry.textContent = "Try again";
-        retry.addEventListener("click", function () { opts.onRetry(); });
-        errEl.appendChild(retry);
-      }
-      canvas.appendChild(errEl);
-      if (statusEl) statusEl.textContent = errEl.textContent;
+      appendLayoutError(canvas, statusEl, "Could not lay out this run\u2019s graph: ", e, opts);
       return;
     }
     window.d3.sugiyama().nodeSize([nodeW + hGap, nodeH + vGap])(dag);
@@ -429,19 +434,7 @@ export function layoutGraph(canvas, built, slowest, opts) {
       })(kind, dn.data.node, box2, dn.data.iteration);
     }
   }).catch(function (err) {
-    var errEl2 = document.createElement("p");
-    errEl2.className = "run-empty";
-    errEl2.appendChild(document.createTextNode("Could not load the graph layout library: " + err.message + " "));
-    if (typeof opts.onRetry === "function") {
-      var retry2 = document.createElement("button");
-      retry2.type = "button";
-      retry2.className = "secondary";
-      retry2.textContent = "Try again";
-      retry2.addEventListener("click", function () { opts.onRetry(); });
-      errEl2.appendChild(retry2);
-    }
-    canvas.appendChild(errEl2);
-    if (statusEl) statusEl.textContent = errEl2.textContent;
+    appendLayoutError(canvas, statusEl, "Could not load the graph layout library: ", err, opts);
   });
 }
 
