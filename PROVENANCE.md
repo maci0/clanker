@@ -458,3 +458,27 @@ clock-pinned from here, and none was started.
   `posixStatFile` (`lib/std/Io/Threaded.zig`, non-Linux) maps `ENOTDIR` to
   `FileNotFound`; Linux statx keeps `NotDir`. The test now expects the
   per-OS error. Verified on Linux with `-Dtest-filter`; macOS via CI.
+
+## 2026-12-12: pay down JS lint drift instead of raising the baseline
+
+- Asked by the operator: CI `verify` failed `bun run lint` on every push since
+  134a7d9b (183 file/rule pairs, 968 findings over `tools/oxlint/baseline.json`,
+  from UI commits after the baseline commit 546c4697). The owner ruled out
+  raising the baseline.
+- Fixed in the code, one commit per file, behavior-preserving rewrites only:
+  `//` blocks to `/* */`, template literals, `const`/`let`, arrow callbacks,
+  `append`, braces and spacing, `void test(...)`, `u` regex flags, merged
+  duplicate blocks into helpers, and JSDoc types that remove `any` reads.
+  Source-pinned test regexes were kept (e.g. knowledge.js `toast("Sync failed: `
+  stays concatenated); `arena.test.mjs` follows the `catch (error)` rename.
+- `ui/app/lib/graph.js` `graphTotals`: `typeof ms !== "number"` became
+  `!Number.isFinite(ms)`; `duration_ms` is a JSON integer from the host, so
+  only `Infinity`, which it cannot hold, differs.
+- `ui/plugins/arena3d/app.js`: four `oxlint-disable-next-line` comments, on
+  the operator's instruction, each with its reason: the GPU-key `console.info`
+  is the feature (pinned by `arena3d.test.mjs`), and three WebGL probe catches
+  map a failed probe to "(unknown)"/null by design.
+- `bun run lint:baseline` then recorded only falls: 124 counts down, 16
+  entries at zero removed, none raised or added (checked by diffing the JSON).
+- Verified: `bun run lint` passes, `bun test ui` 528 pass, `bun run typecheck`
+  exits 0, every changed file parses with `bun build --no-bundle`.
