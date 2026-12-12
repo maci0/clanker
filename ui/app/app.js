@@ -19,12 +19,14 @@ import { renderUsageTable as usageRenderTable } from "./core/usage.js";
 import { renderStatusInto as statusRenderInto } from "./core/status.js";
 import { pendingImages as attachImages, renderAttachments as attachRender, addMediaFile as attachAddMedia } from "./core/attachments.js";
 import { bindPlugins as pluginsBind, loadWebuiPlugins as pluginsLoadWebuiPlugins, pluginViewShown as pluginsViewShown } from "./core/plugins.js";
-// core/palette.js is NOT imported statically: a chat-only visit never opens
-// the command palette, so its ~3K gz rides the lazy chunk that loadPaletteModule
-// fetches on the first Ctrl+K / palette-open click. The Tab/Escape/? handling
-// that used to live in paletteKeyHandler stays eager below (it must trap
-// overlays that exist before the palette ever loads); only opening the
-// palette itself waits for the chunk.
+/*
+ * core/palette.js is NOT imported statically: a chat-only visit never opens
+ * the command palette, so its ~3K gz rides the lazy chunk that openPaletteLazy
+ * fetches on the first Ctrl+K / palette-open click. The Tab/Escape/? handling
+ * that used to live in paletteKeyHandler stays eager below (it must trap
+ * overlays that exist before the palette ever loads); only opening the
+ * palette itself waits for the chunk.
+ */
 import { loadProviders as mpLoadProviders, runOptions as mpRunOptions, syncSubmitLabel as mpSyncSubmit, bindModelPicker as mpBind, applyChatPrefs as mpApplyChatPrefs, openModelPicker as mpOpen, toggleModelPicker as mpToggle, setModelChipLabel as mpSetChip } from "./core/modelpicker.js";
 import { goalStatusLabel } from "./core/goals.js";
 import { createAnswerHead, ANSWER_LABEL } from "./core/ai-disclosure.js";
@@ -792,8 +794,7 @@ function enableDragScroll(node) {
     node.scrollTop = startTop - dy;
     e.preventDefault();
   });
-  function end() { dragging = false; }
-  window.addEventListener("mouseup", end);
+  window.addEventListener("mouseup", () => { dragging = false; });
   /* A drag that ends over a conversation row would otherwise fire the row's
      click (which switches conversation) on release. Suppress that click when a
      real drag happened. */
@@ -3849,12 +3850,20 @@ if (el.chatRoomFilter) el.chatRoomFilter.addEventListener("input", function () {
 });
 
 function closeChatPins() {
-  if (!el.chatPinsPanel) return;
+  if (!el.chatPinsPanel) {
+    return;
+  }
+
   // Hiding the focused panel strands focus on hidden content; restore it.
-  var hadFocusInside = el.chatPinsPanel.contains(document.activeElement);
+  const hadFocusInside = el.chatPinsPanel.contains(document.activeElement);
+
   el.chatPinsPanel.hidden = true;
-  if (hadFocusInside && el.chatPinToggle) el.chatPinToggle.focus();
+
+  if (hadFocusInside && el.chatPinToggle) {
+    el.chatPinToggle.focus();
+  }
 }
+
 function loadChatPins(room) {
   if (!el.chatPinsList) return;
   el.chatPinsList.textContent = "Loading…";
@@ -3921,9 +3930,14 @@ const chatSearch = chatMessageSearch(),
     if (!el.chatSearchBar) { return; }
 
     // Restore focus to the toggle if it was inside (see closeChatPins).
-    var hadFocusInside = el.chatSearchBar.contains(document.activeElement);
+    const hadFocusInside = el.chatSearchBar.contains(document.activeElement);
+
     el.chatSearchBar.hidden = true;
-    if (hadFocusInside && el.chatSearchToggle) el.chatSearchToggle.focus();
+
+    if (hadFocusInside && el.chatSearchToggle) {
+      el.chatSearchToggle.focus();
+    }
+
     el.chatSearchResults.textContent = "";
     el.chatSearchInput.value = "";
 
@@ -3977,15 +3991,22 @@ const drawChatSearchState = (state) => {
   if (state.status === "cleared") { return; }
 
   if (state.hits.length === 0) {
-    const empty = document.createElement("p");
-    empty.appendChild(document.createTextNode(`No messages mention “${state.query}”. `));
-    const cl = document.createElement("button");
+    const cl = document.createElement("button"),
+      empty = document.createElement("p");
+
+    empty.append(document.createTextNode(`No messages mention “${state.query}”. `));
     cl.type = "button";
     cl.className = "secondary";
     cl.textContent = "Clear search";
-    cl.onclick = function () { el.chatSearchInput.value = ""; el.chatSearchInput.focus(); el.chatSearchResults.textContent = ""; void chatSearch.run(""); };
-    empty.appendChild(cl);
+    cl.addEventListener("click", () => {
+      el.chatSearchInput.value = "";
+      el.chatSearchInput.focus();
+      el.chatSearchResults.textContent = "";
+      void chatSearch.run("");
+    });
+    empty.append(cl);
     el.chatSearchResults.append(empty);
+
     return;
   }
 
@@ -4035,10 +4056,11 @@ if (el.chatEmojiBtn && el.chatEmojiPicker) {
       b.className = "cursor-pointer rounded-plate-sm border-0 bg-transparent p-1 text-base hover:bg-surface-2";
       b.textContent = emoji;
       // Glyph alone announces as "button"; name the insert action.
-      b.setAttribute("aria-label", "Insert emoji " + emoji);
-      b.addEventListener("click", function () {
-        var start = el.chatText.selectionStart || el.chatText.value.length;
-        var end = el.chatText.selectionEnd || el.chatText.value.length;
+      b.setAttribute("aria-label", `Insert emoji ${emoji}`);
+      b.addEventListener("click", () => {
+        const end = el.chatText.selectionEnd || el.chatText.value.length,
+          start = el.chatText.selectionStart || el.chatText.value.length;
+
         el.chatText.value = el.chatText.value.slice(0, start) + emoji + el.chatText.value.slice(end);
         el.chatText.focus();
         el.chatText.selectionStart = el.chatText.selectionEnd = start + emoji.length;
@@ -4290,11 +4312,18 @@ function loadToolsModule() {
 }
 /* Reached from the command palette, which can fire before the Tools view has
    ever been opened; the module loads on demand and the detail opens after. */
+/** @param {{ name?: string } | null | undefined} t The tool whose detail to open. */
 var showToolDetail = function (t) {
-  loadToolsModule().then(function (m) { m.showToolDetail(t); }).catch(function (err) {
-    if (!el.toolDetail) return;
-    showLoadError(el.toolDetail, "Could not open " + ((t && t.name) || "tool") + " detail" + (err && err.message ? ": " + err.message : ""), function () { showToolDetail(t); });
-  });
+  /** @param {Error | null | undefined} error Why the tools chunk failed to load. */
+  const showFailure = (error) => {
+    if (!el.toolDetail) {
+      return;
+    }
+
+    showLoadError(el.toolDetail, `Could not open ${t?.name || "tool"} detail${error?.message ? `: ${error.message}` : ""}`, () => { showToolDetail(t); });
+  };
+
+  void loadToolsModule().then((m) => { m.showToolDetail(t); }).catch(showFailure);
 };
 
 // ---- views: one section visible at a time -----------------------------
@@ -4303,12 +4332,11 @@ var VIEWS = ["chat", "kanban", "runs", "fleet", "arena", "rooms", "models", "kno
 
 var arenaModulePromise = null;
 function loadArenaModule() {
-  if (!arenaModulePromise) {
-    arenaModulePromise = import("./features/arena.js").catch(function (err) {
-      arenaModulePromise = null; // a failed chunk import must be retryable
-      throw err;
-    });
-  }
+  arenaModulePromise ??= import("./features/arena.js").catch(function (err) {
+    arenaModulePromise = null; // a failed chunk import must be retryable
+    throw err;
+  });
+
   return arenaModulePromise;
 }
 var fleetModulePromise = null;
@@ -4327,12 +4355,11 @@ function loadFleetModule() {
 }
 var todosModulePromise = null;
 function loadTodosModule() {
-  if (!todosModulePromise) {
-    todosModulePromise = import("./features/todos.js").catch(function (err) {
-      todosModulePromise = null; // a failed chunk import must be retryable
-      throw err;
-    });
-  }
+  todosModulePromise ??= import("./features/todos.js").catch(function (err) {
+    todosModulePromise = null; // a failed chunk import must be retryable
+    throw err;
+  });
+
   return todosModulePromise;
 }
 /* The view modules below (board, goals, prompts, models)
@@ -4386,22 +4413,20 @@ wireRefresh(el.toolsRefresh, function () {
 
 var promptsModulePromise = null;
 function loadPromptsModule() {
-  if (!promptsModulePromise) {
-    promptsModulePromise = import("./features/prompts.js").catch(function (err) {
-      promptsModulePromise = null; // a failed chunk import must be retryable
-      throw err;
-    });
-  }
+  promptsModulePromise ??= import("./features/prompts.js").catch(function (err) {
+    promptsModulePromise = null; // a failed chunk import must be retryable
+    throw err;
+  });
+
   return promptsModulePromise;
 }
 var modelsModulePromise = null;
 function loadModelsModule() {
-  if (!modelsModulePromise) {
-    modelsModulePromise = import("./features/models.js").catch(function (err) {
-      modelsModulePromise = null; // a failed chunk import must be retryable
-      throw err;
-    });
-  }
+  modelsModulePromise ??= import("./features/models.js").catch(function (err) {
+    modelsModulePromise = null; // a failed chunk import must be retryable
+    throw err;
+  });
+
   return modelsModulePromise;
 }
 /* The System view's config editor and MCP server list. They used to be
@@ -4411,12 +4436,11 @@ function loadModelsModule() {
    the same retryable-rejection rule. */
 var systemModulePromise = null;
 function loadSystemModule() {
-  if (!systemModulePromise) {
-    systemModulePromise = import("./features/system.js").catch(function (err) {
-      systemModulePromise = null; // a failed chunk import must be retryable
-      throw err;
-    });
-  }
+  systemModulePromise ??= import("./features/system.js").catch(function (err) {
+    systemModulePromise = null; // a failed chunk import must be retryable
+    throw err;
+  });
+
   return systemModulePromise;
 }
 var knowledgeModulePromise = null;
@@ -4901,16 +4925,24 @@ function applyTurnFilter() {
     }
   });
   if (shown) {
-    el.turnFilterCount.textContent = plural(hits, { one: "match in", other: "matches in" }) + " " + shown + " " + plural(shown, { one: "turn", other: "turns" });
+    el.turnFilterCount.textContent = `${plural(hits, { one: "match in", other: "matches in" })} ${shown} ${plural(shown, { one: "turn", other: "turns" })}`;
+
     return;
   }
+
   el.turnFilterCount.textContent = "No turns match. ";
-  var c = document.createElement("button");
+
+  const c = document.createElement("button");
+
   c.type = "button";
   c.className = "secondary";
   c.textContent = "Clear filter";
-  c.onclick = function () { el.turnFilter.value = ""; el.turnFilter.focus(); applyTurnFilter(); };
-  el.turnFilterCount.appendChild(c);
+  c.addEventListener("click", () => {
+    el.turnFilter.value = "";
+    el.turnFilter.focus();
+    applyTurnFilter();
+  });
+  el.turnFilterCount.append(c);
 }
 
 el.turnFilter.addEventListener("input", applyTurnFilter);
@@ -5665,6 +5697,7 @@ paletteRefs.knownSessionsHolder = knownSessionsHolder;
 paletteRefs.allToolsHolder = allToolsHolder;
 paletteRefs.sessionLabel = sessionLabel;
 paletteRefs.runLabel = runLabel;
+
 /* The command palette chunk (core/palette.js) loads on first use: the
    Ctrl+K keystroke below or a click on the palette-open button, whichever
    comes first. `paletteBound` runs the module's bind exactly once -- its
@@ -5673,32 +5706,50 @@ paletteRefs.runLabel = runLabel;
    same rule every lazy view loader here follows. `paletteOpenMod` lets the
    eager key handler open the palette once the chunk is in without knowing
    how it got there. */
-var paletteModulePromise = null;
-var paletteOpenMod = null;
-function loadPaletteModule() {
-  if (!paletteModulePromise) paletteModulePromise = import("./core/palette.js").then(function (m) {
-    m.bindPalette({
-      VIEWS, showView, el,
-      refs: paletteRefs,
-      setRailOpen, switchSession, openRun, renderBoard, showToolDetail,
-      setOpenCardId
-    });
-    paletteOpenMod = m.openPalette || null;
-    return m;
-  }).catch(function (err) {
-    paletteModulePromise = null;
-    paletteOpenMod = null;
-    throw err;
-  });
-  return paletteModulePromise;
-}
+/** @type {Promise<typeof import("./core/palette.js")> | null} */
+let paletteModulePromise = null;
+/** @type {(() => void) | null} */
+let paletteOpenMod = null;
+
 function openPaletteLazy() {
-  if (paletteOpenMod) { paletteOpenMod(); return; }
-  loadPaletteModule().then(function (m) { if (m.openPalette) m.openPalette(); }).catch(function (err) {
-    showLoadError(el.paletteList, "Command palette failed to load" + (err && err.message ? ": " + err.message : "") + ".", openPaletteLazy);
-    if (el.palette) { el.palette.hidden = false; }
-  });
+  if (paletteOpenMod) {
+    paletteOpenMod();
+
+    return;
+  }
+
+  paletteModulePromise ??= (async () => {
+    try {
+      const m = await import("./core/palette.js");
+
+      m.bindPalette({
+        VIEWS, showView, el,
+        refs: paletteRefs,
+        setRailOpen, switchSession, openRun, renderBoard, showToolDetail,
+        setOpenCardId
+      });
+      paletteOpenMod = m.openPalette;
+
+      return m;
+    } catch (error) {
+      paletteModulePromise = null;
+      paletteOpenMod = null;
+      throw error;
+    }
+  })();
+
+  /** @param {Error | null | undefined} error Why the palette chunk failed to load. */
+  const showFailure = (error) => {
+    showLoadError(el.paletteList, `Command palette failed to load${error?.message ? `: ${error.message}` : ""}.`, openPaletteLazy);
+
+    if (el.palette) {
+      el.palette.hidden = false;
+    }
+  };
+
+  void paletteModulePromise.then((m) => { m.openPalette(); }).catch(showFailure);
 }
+
 /* Tab trapping, Escape and `?` stay eager: they guard overlays that exist
    before the palette chunk ever loads (the help sheet, a text prompt, the
    workspace dialog), so they cannot wait on it. Ctrl+K is the one key that
@@ -5706,43 +5757,73 @@ function openPaletteLazy() {
    its own paletteKeyHandler is not registered a second time -- this handler
    covers the palette's Tab/Escape arms by element, so wiring both would
    double-handle every keystroke. */
-function paletteKeyHandleEager(e) {
+document.addEventListener("keydown", (e) => {
+  /* Trello/Slack-style card modal owns focus while open — Esc closes, Tab
+     traps. Lives in features/board.js with the rest of the modal; the
+     handler is only wired once the board module has been loaded. */
+  if (cardModalKeyHandler && cardModalKeyHandler(e)) {
+    return;
+  }
+
   if (e.key === "Tab") {
-    if (el.workspaceNewDialog && !el.workspaceNewDialog.hidden) { overlayTrapTab(e, el.workspaceNewDialog); return true; }
-    if (el.textPrompt && !el.textPrompt.hidden) { overlayTrapTab(e, el.textPrompt); return true; }
-    if (el.palette && !el.palette.hidden) { overlayTrapTab(e, el.palette); return true; }
-    if (el.help && !el.help.hidden) { overlayTrapTab(e, el.help); return true; }
-    return false;
+    for (const overlay of [el.workspaceNewDialog, el.textPrompt, el.palette, el.help]) {
+      if (overlay?.hidden === false) {
+        overlayTrapTab(e, overlay);
+
+        return;
+      }
+    }
+
+    return;
   }
+
   if (e.key === "Escape") {
-    if (el.workspaceNewDialog && !el.workspaceNewDialog.hidden) { overlayClose(el.workspaceNewDialog); e.preventDefault(); return true; }
-    if (el.textPrompt && !el.textPrompt.hidden) { finishTextPrompt(null); e.preventDefault(); return true; }
-    if (el.palette && !el.palette.hidden) { overlayClose(el.palette); e.preventDefault(); return true; }
-    if (el.rail && el.rail.getAttribute("data-open") === "true") { setRailOpen(false); if (el.railToggle) el.railToggle.focus(); e.preventDefault(); return true; }
-    if (el.help && !el.help.hidden) { overlayClose(el.help); e.preventDefault(); return true; }
-    return false;
+    if (el.workspaceNewDialog?.hidden === false) {
+      overlayClose(el.workspaceNewDialog);
+    } else if (el.textPrompt?.hidden === false) {
+      finishTextPrompt(null);
+    } else if (el.palette?.hidden === false) {
+      overlayClose(el.palette);
+    } else if (el.rail?.dataset.open === "true") {
+      setRailOpen(false);
+
+      el.railToggle?.focus();
+    } else if (el.help?.hidden === false) {
+      overlayClose(el.help);
+    } else {
+      return;
+    }
+
+    e.preventDefault();
+
+    return;
   }
+
   if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) {
     e.preventDefault();
-    if (el.palette && !el.palette.hidden) { overlayClose(el.palette); } else { openPaletteLazy(); }
-    return true;
-  }
-  if (e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    var t = e.target;
-    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return false;
-    if (el.help && el.help.hidden) { e.preventDefault(); openOverlay(el.help, el.helpClose); return true; }
-    return false;
-  }
-  return false;
-}
-document.addEventListener("keydown", function (e) {
-  // Trello/Slack-style card modal owns focus while open — Esc closes, Tab
-  // traps. Lives in features/board.js with the rest of the modal; the
-  // handler is only wired once the board module has been loaded.
-  if (cardModalKeyHandler && cardModalKeyHandler(e)) return;
-  if (paletteKeyHandleEager(e)) return;
-});
 
+    if (el.palette?.hidden === false) {
+      overlayClose(el.palette);
+    } else {
+      openPaletteLazy();
+    }
+
+    return;
+  }
+
+  if (e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const t = e.target;
+
+    if (t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) {
+      return;
+    }
+
+    if (el.help?.hidden === true) {
+      e.preventDefault();
+      openOverlay(el.help, el.helpClose);
+    }
+  }
+});
 // Settings surface wires the same header affordances (single source of truth)
 try {
   (function(){
