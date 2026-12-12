@@ -5,6 +5,8 @@ numbers follow the policy in [RELEASES.md](RELEASES.md).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-12
+
 Compatibility-breaking minor. The changes that stop a config loading, refuse
 an invocation, or change an answer are under Breaking, each with the edit that
 keeps it working; the rest are additive or fixes.
@@ -69,6 +71,8 @@ keeps it working; the rest are additive or fixes.
 
 ### Fixed
 
+- The improve loop refuses to run again when `state/improvements.jsonl` is a directory: the bounded tail read reported it as empty history, so the dedup gates ran with no memory.
+- `clanker version --help` fits 80 columns.
 - The `opencv` tool's runtime-fetched Python packages are now range-capped and inventoried: `opencv-python-headless>=4.14,<4.15` and `numpy>=1.26,<2` (were `~=4.14`, which admits 4.15+, and `numpy<3`, which admitted a future major), the host refuses any other `--with` spec on the `uv` exec line, and the release SBOM names both as optional BSD-3-Clause components instead of shipping without them.
 - The HTTP server loop's peer-host capture dropped an `orelse` on the non-optional socket address that kept the host binary from compiling.
 - A filtered `zig build test -Dtest-filter=...` run now skips the bun JS suites and the clispec check (they took no filter, cost ~50 bun spawns per Zig-only iteration, and failed the loop outright on a machine without bun). Unfiltered runs are unchanged.
@@ -4848,7 +4852,8 @@ Developer tooling only: no public surface changes.
   `*.tool.json` files load unchanged. A manifest declaring a version this build
   does not understand is refused rather than read under version 1 rules.
 
-[unreleased]: https://github.com/maci0/clanker/compare/v0.15.0...HEAD
+[unreleased]: https://github.com/maci0/clanker/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/maci0/clanker/releases/tag/v0.16.0
 [0.15.0]: https://github.com/maci0/clanker/releases/tag/v0.15.0
 [0.14.0]: https://github.com/maci0/clanker/releases/tag/v0.14.0
 [0.13.0]: https://github.com/maci0/clanker/releases/tag/v0.13.0
