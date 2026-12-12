@@ -118,12 +118,13 @@ function renderPrompts(prompts){
     head.appendChild(copyBtn);
     var delBtn=kit.button({variant:"secondary-danger"}, "Delete");
     delBtn.addEventListener("click",function(){
-      uiConfirm("Delete prompt \""+(p.title||p.id)+"\"?", { danger: true, confirmLabel: "Delete" }).then(function(yes){
+      const label=String(p.title||p.id);
+      uiConfirm("Delete prompt \""+label+"\"?", { danger: true, confirmLabel: "Delete" }).then(function(yes){
         if(!yes) return;
         fetch("/api/prompts",{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:p.id})})
           .then(readJson)
-          .then(function(){ toast("Deleted \""+(p.title||p.id)+"\"."); loadPromptsView(); try{ refreshLocalPrompts(); }catch(_){} })
-          .catch(function(e){ toast("Could not delete \""+(p.title||p.id)+"\": " + e.message); });
+          .then(function(){ toast("Deleted \""+label+"\"."); loadPromptsView(); try{ refreshLocalPrompts(); }catch(_){} })
+          .catch(function(e){ toast(`Could not delete "${label}": ${e.message}`); });
       });
     });
     head.appendChild(delBtn); card.appendChild(head);
@@ -195,7 +196,7 @@ export function bindPrompts(){
         }
         loadPromptsView(); refreshLocalPrompts();
       })
-      .catch(function(e){ toast("Could not save \""+title+"\": " + e.message); }).finally(function(){ if(createBtn) createBtn.disabled=false; });
+      .catch(function(e){ toast(`Could not save "${title}": ${e.message}`); }).finally(function(){ if(createBtn) createBtn.disabled=false; });
   });
   wireRefresh(refreshBtn, loadPromptsView);
   if(filterEl) filterEl.addEventListener("input",applyPromptFilter);
