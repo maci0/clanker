@@ -1,7 +1,7 @@
 // Drives the shipped hidden-form and primary-button rules. A PF form class
 // on a [hidden] node paints it; a bare button must not be an accent pill.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { promises as fsp, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -35,16 +35,15 @@ function ruleBody(selector) {
 }
 
 
-test("card-form stays in the tree as a hidden compatibility form", function () {
+void test("card-form stays in the tree as a hidden compatibility form", () => {
   assert.match(html, /id="card-form"[^>]*\bhidden\b|id="card-form" hidden/);
 });
 
-test("author CSS hides a hidden form so PF display cannot leak it", function () {
-  const body = ruleBody("form[hidden]");
-  assert.match(body, /display:\s*none/);
+void test("author CSS hides a hidden form so PF display cannot leak it", () => {
+  assert.match(ruleBody("form[hidden]"), /display:\s*none/);
 });
 
-test("the page does not call a removed bridge", function () {
+void test("the page does not call a removed bridge", () => {
   // Built from pieces so this file itself does not contain the banned spellings.
   const bridge = ["up", "grade", "P", "f"].join("");
   const klass = ["p", "f-", "v", "6-"].join("");
@@ -67,39 +66,38 @@ test("the page does not call a removed bridge", function () {
   assert.deepEqual(hits, [], "a bridge name or a library class is still in the page");
 });
 
-test("rooms log is not a live region; status is", function () {
+void test("rooms log is not a live region; status is", () => {
   assert.match(html, /id="chat-log"[^>]*role="log"/);
   assert.doesNotMatch(html, /id="chat-log"[^>]*aria-live=/);
   assert.match(html, /id="chat-status"[^>]*aria-live="polite"/);
   assert.match(html, /Loading channels/);
 });
 
-test("progress log is not a live region; status is", function () {
+void test("progress log is not a live region; status is", () => {
   assert.match(html, /id="progress-log"[^>]*role="log"/);
   assert.doesNotMatch(html, /id="progress-log"[^>]*aria-live=/);
   assert.match(html, /id="progress-status"[^>]*aria-live="polite"/);
 });
 
-test("header model chip is not a live region", function () {
+void test("header model chip is not a live region", () => {
   assert.match(html, /id="header-model"/);
   assert.doesNotMatch(html, /id="header-model"[^>]*aria-live=/);
 });
 
-test("run graph measures node heights after one layout flush", function () {
+void test("run graph measures node heights after one layout flush", () => {
   const graphSrc = readFileSync(join(here, "..", "lib", "graph.js"), "utf8");
   assert.match(graphSrc, /void canvas\.offsetHeight/);
-  const writeThenRead = graphSrc.indexOf("canvas.appendChild(d.el)") < graphSrc.indexOf("void canvas.offsetHeight");
-  assert.ok(writeThenRead, "append all nodes before reading offsetHeight");
+  assert.ok(graphSrc.indexOf("canvas.appendChild(d.el)") < graphSrc.indexOf("void canvas.offsetHeight"), "append all nodes before reading offsetHeight");
 });
 
-test("theme toggle opens a list, not a cycle", function () {
+void test("theme toggle opens a list, not a cycle", () => {
   const themeSrc = readFileSync(join(here, "theme.js"), "utf8");
   assert.match(themeSrc, /export function bindThemeToggle/);
   assert.match(html, /id="theme-toggle"[^>]*aria-haspopup="listbox"/);
   assert.doesNotMatch(themeSrc, /THEMES\.indexOf\(theme\) \+ 1/);
 });
 
-test("settings and palette choose a theme instead of cycling", function () {
+void test("settings and palette choose a theme instead of cycling", () => {
   assert.match(html, /id="settings-theme-cycle"[^>]*>Choose theme</);
   assert.doesNotMatch(html, />Cycle theme</);
   const pal = readFileSync(join(here, "palette.js"), "utf8");
@@ -107,23 +105,22 @@ test("settings and palette choose a theme instead of cycling", function () {
   assert.doesNotMatch(pal, /Cycle theme/);
 });
 
-test("voice input copy matches click-to-start behavior", function () {
+void test("voice input copy matches click-to-start behavior", () => {
   assert.match(html, /id="voice-btn"[^>]*title="Voice input \(click to start\)"/);
   assert.doesNotMatch(html, /hold or click/);
 });
 
-test("phone composer suggestions and attachment remove are 44px", function () {
+void test("phone composer suggestions and attachment remove are 44px", () => {
   assert.match(css, /#view-chat \.suggestion \{ min-height: 44px/);
   assert.match(css, /\.attachment button \{[\s\S]*min-height: 44px/);
 });
 
-test("Search sits in Work, not the folded Set up group", function () {
-  const spec = readFileSync(join(here, "../../plugins/search/plugin.json"), "utf8");
-  assert.match(spec, /"group": "Work"/);
+void test("Search sits in Work, not the folded Set up group", () => {
+  assert.match(readFileSync(join(here, "../../plugins/search/plugin.json"), "utf8"), /"group": "Work"/);
   assert.doesNotMatch(html, /id="tab-search"/);
 });
 
-test("empty transcript names the new conversation, not Idle", function () {
+void test("empty transcript names the new conversation, not Idle", () => {
   const empty = html.slice(html.indexOf('id="transcript-empty"'), html.indexOf('id="transcript-empty"') + 280);
   assert.match(empty, />New conversation</);
   assert.doesNotMatch(empty, />Idle</);
@@ -131,27 +128,27 @@ test("empty transcript names the new conversation, not Idle", function () {
   assert.match(html, /id="chat-channel-title">Loading…</);
 });
 
-test("conversation filter says it matches titles", function () {
+void test("conversation filter says it matches titles", () => {
   assert.match(html, /id="session-filter"[^>]*placeholder="Filter by title…"/);
 });
 
-test("channel name pattern explains the allowed characters", function () {
+void test("channel name pattern explains the allowed characters", () => {
   assert.match(html, /id="chat-new-room-name"[^>]*title="Letters, numbers, underscores, and hyphens only/);
   assert.match(html, /id="chat-new-room-hint"/);
 });
 
-test("workspace plus minus hit 44px on coarse pointers", function () {
+void test("workspace plus minus hit 44px on coarse pointers", () => {
   // The buttons are utilities now: the floor rides the element as a variant
   // rather than a media block naming a hook class.
   assert.match(html, /id="workspace-new"[^>]*pointer-coarse:min-h-11|pointer-coarse:min-h-11[^>]*id="workspace-new"/);
   assert.match(html, /id="workspace-remove"[^>]*pointer-coarse:min-h-11|pointer-coarse:min-h-11[^>]*id="workspace-remove"/);
 });
 
-test("config file picker has a visible label", function () {
+void test("config file picker has a visible label", () => {
   assert.match(html, /<label for="config-editor-file">File<\/label>/);
 });
 
-test("attaching an image does not wipe the plan/research hint", function () {
+void test("attaching an image does not wipe the plan/research hint", () => {
   const attach = readFileSync(join(here, "attachments.js"), "utf8");
   const app = readFileSync(join(here, "../app.js"), "utf8");
   assert.doesNotMatch(attach, /els\.hint\.textContent/);
@@ -160,17 +157,17 @@ test("attaching an image does not wipe the plan/research hint", function () {
   assert.match(app, /onAttachmentsChange = updateComposerModeHint/);
 });
 
-test("toasts expose a visible dismiss control", function () {
+void test("toasts expose a visible dismiss control", () => {
   assert.match(uiSrc, /className = "toast-dismiss"/);
   assert.match(uiSrc, /dismiss\.textContent = "Dismiss"/);
   assert.match(chrome, /\.toast-dismiss\s*\{/);
 });
 
-test("required field labels are marked in CSS", function () {
+void test("required field labels are marked in CSS", () => {
   assert.match(css, /label:has\(\+ input\[required\]\)::after/);
 });
 
-test("parseCssColor reads rgb and hex", async function () {
+void test("parseCssColor reads rgb and hex", async () => {
   const { parseCssColor, cssColorMix, cssColorAlpha } = await import("./utils.js");
   assert.deepEqual(parseCssColor("rgb(11, 87, 208)"), [11, 87, 208]);
   assert.deepEqual(parseCssColor("#0b57d0"), [11, 87, 208]);
@@ -178,14 +175,14 @@ test("parseCssColor reads rgb and hex", async function () {
   assert.equal(cssColorMix("rgb(0, 0, 0)", "rgb(100, 0, 0)", 0.5), "rgb(50,0,0)");
 });
 
-test("knowledge search hits open the matching collection", function () {
+void test("knowledge search hits open the matching collection", () => {
   const src = readFileSync(join(here, "../features/knowledge.js"), "utf8");
   assert.match(src, /openCollection\(h\.collection_id,\s*h\.doc_id\)/);
   assert.match(src, /kit\.recordRow\.row/);
   assert.match(src, /function openCollection\(id, docId\)/);
 });
 
-test("knowledge deep link opens the real collection view", function () {
+void test("knowledge deep link opens the real collection view", () => {
   const app = readFileSync(join(here, "../app.js"), "utf8");
   const kb = readFileSync(join(here, "../features/knowledge.js"), "utf8");
   assert.doesNotMatch(app, /knowledge-preview/);
@@ -193,92 +190,91 @@ test("knowledge deep link opens the real collection view", function () {
   assert.match(kb, /Show all/);
 });
 
-test("tools filter empty offers to clear the query", function () {
+void test("tools filter empty offers to clear the query", () => {
   const src = readFileSync(join(here, "tools.js"), "utf8");
   assert.match(src, /No tool matches “" \+ s\.filter \+ "”/);
   assert.match(src, /Clear filter/);
 });
 
-test("prompts filter empty offers to clear the query", function () {
-  const src = readFileSync(join(here, "../features/prompts.js"), "utf8");
-  assert.match(src, /Clear filter/);
+void test("prompts filter empty offers to clear the query", () => {
+  assert.match(readFileSync(join(here, "../features/prompts.js"), "utf8"), /Clear filter/);
 });
 
-test("rail title-filter empty offers to clear the query", function () {
-  const app = readFileSync(join(here, "../app.js"), "utf8");
+void test("rail title-filter empty offers to clear the query", async () => {
+  const app = await fsp.readFile(join(here, "../app.js"), "utf8");
   assert.match(app, /No title matches/);
   assert.match(app, /clear the filter/);
 });
 
-test("rooms message-search empty offers to clear the query", function () {
-  const app = readFileSync(join(here, "../app.js"), "utf8");
-  assert.match(app, /No messages mention/);
-  assert.match(app, /"Clear search"/);
-  assert.match(app, /chatSearchInput\.value = ""/);
+void test("rooms message-search empty offers to clear the query", async () => {
+  const app = await fsp.readFile(join(here, "../app.js"), "utf8");
+  assert.match(app, /No messages mention/u);
+  assert.match(app, /"Clear search"/u);
+  assert.match(app, /chatSearchInput\.value = ""/u);
 });
 
-test("transcript filter empty offers to clear the query", function () {
-  const app = readFileSync(join(here, "../app.js"), "utf8");
-  assert.match(app, /No turns match/);
-  assert.match(app, /"Clear filter"/);
+void test("transcript filter empty offers to clear the query", async () => {
+  const app = await fsp.readFile(join(here, "../app.js"), "utf8");
+  assert.match(app, /No turns match/u);
+  assert.match(app, /"Clear filter"/u);
 });
 
-test("palette tool detail failure is said where the detail would open", function () {
-  const app = readFileSync(join(here, "../app.js"), "utf8");
-  assert.match(app, /Could not open .* detail/);
-  assert.match(app, /showLoadError\(el\.toolDetail,/);
+void test("palette tool detail failure is said where the detail would open", async () => {
+  const app = await fsp.readFile(join(here, "../app.js"), "utf8");
+  assert.match(app, /Could not open .* detail/u);
+  assert.match(app, /showLoadError\(el\.toolDetail,/u);
 });
 
-test("fleet DMs-unavailable empty names both causes and offers Config and retry", function () {
-  const src = readFileSync(join(here, "../features/fleet.js"), "utf8");
-  assert.match(src, /If the chat module is off, enable it in Config/);
-  assert.match(src, /Open Config/);
-  assert.match(src, /Try again/);
+void test("fleet DMs-unavailable empty names both causes and offers Config and retry", async () => {
+  const src = await fsp.readFile(join(here, "../features/fleet.js"), "utf8");
+  assert.match(src, /If the chat module is off, enable it in Config/u);
+  assert.match(src, /Open Config/u);
+  assert.match(src, /Try again/u);
 });
 
-test("a run with no nodes says why and offers the way back", function () {
-  const fleet = readFileSync(join(here, "../features/fleet.js"), "utf8");
-  assert.match(fleet, /No nodes recorded\. This run may have stopped/);
-  assert.match(fleet, /Open Runs/);
-  const runs = readFileSync(join(here, "../features/runs.js"), "utf8");
-  assert.match(runs, /This run recorded no nodes\. It may have stopped/);
-  assert.match(runs, /Back to run list/);
+void test("a run with no nodes says why and offers the way back", async () => {
+  const fleet = await fsp.readFile(join(here, "../features/fleet.js"), "utf8");
+  assert.match(fleet, /No nodes recorded\. This run may have stopped/u);
+  assert.match(fleet, /Open Runs/u);
+  const runs = await fsp.readFile(join(here, "../features/runs.js"), "utf8");
+  assert.match(runs, /This run recorded no nodes\. It may have stopped/u);
+  assert.match(runs, /Back to run list/u);
 });
 
-test("board filter empty offers to clear the filters", function () {
+void test("board filter empty offers to clear the filters", async () => {
   assert.match(html, /id="board-filter-empty"/);
   assert.match(html, /id="board-filter-clear"/);
-  const src = readFileSync(join(here, "../features/board.js"), "utf8");
+  const src = await fsp.readFile(join(here, "../features/board.js"), "utf8");
   assert.match(src, /function clearBoardFilters/);
   assert.match(src, /No cards in this lane match the filters/);
 });
 
-test("knowledge sync names the empty path on the field and failures as toasts", function () {
-  const src = readFileSync(join(here, "../features/knowledge.js"), "utf8");
+void test("knowledge sync names the empty path on the field and failures as toasts", async () => {
+  const src = await fsp.readFile(join(here, "../features/knowledge.js"), "utf8");
   /* The only builder that paints a refusal where the reader is looking. */
-  assert.match(src, /requireText\(input, "Enter the folder path on the server\."\)/);
+  assert.match(src, /requireText\(input, "Enter the folder path on the server\."\)/u);
   /* #knowledge-status is sr-only, so a sync failure written only there was
      invisible to a sighted reader; toasts are the visible surface. */
-  assert.match(src, /toast\("Sync failed: /);
-  assert.doesNotMatch(src, /status\.textContent = "Sync failed:/);
+  assert.match(src, /toast\("Sync failed: /u);
+  assert.doesNotMatch(src, /status\.textContent = "Sync failed:/u);
 });
 
-test("knowledge and prompts write failures name the thing that was not saved", function () {
-  const knowledge = readFileSync(join(here, "../features/knowledge.js"), "utf8");
-  const prompts = readFileSync(join(here, "../features/prompts.js"), "utf8");
-  assert.match(knowledge, /Could not delete /);
-  assert.match(knowledge, /Could not add /);
-  assert.match(knowledge, /Could not create collection /);
-  assert.match(prompts, /Could not delete /);
-  assert.match(prompts, /Could not save /);
+void test("knowledge and prompts write failures name the thing that was not saved", async () => {
+  const knowledge = await fsp.readFile(join(here, "../features/knowledge.js"), "utf8");
+  const prompts = await fsp.readFile(join(here, "../features/prompts.js"), "utf8");
+  assert.match(knowledge, /Could not delete /u);
+  assert.match(knowledge, /Could not add /u);
+  assert.match(knowledge, /Could not create collection /u);
+  assert.match(prompts, /Could not delete /u);
+  assert.match(prompts, /Could not save /u);
 });
 
-test("runs compare and export failures toast with the action named", function () {
-  const runs = readFileSync(join(here, "../features/runs.js"), "utf8");
-  assert.match(runs, /Could not compare runs:/);
-  assert.match(runs, /toast\("Could not export run /);
-  assert.doesNotMatch(runs, /Diff failed:/);
-  assert.doesNotMatch(runs, /Export failed:/);
+void test("runs compare and export failures toast with the action named", async () => {
+  const runs = await fsp.readFile(join(here, "../features/runs.js"), "utf8");
+  assert.match(runs, /Could not compare runs:/u);
+  assert.match(runs, /toast\("Could not export run /u);
+  assert.doesNotMatch(runs, /Diff failed:/u);
+  assert.doesNotMatch(runs, /Export failed:/u);
 });
 
 function creationFormPage(feature) {
@@ -424,7 +420,7 @@ for (const failure of [false, true]) {
   });
 }
 
-test("editing a knowledge query clears results and invalidates the pending search", async function () {
+void test("editing a knowledge query clears results and invalidates the pending search", async () => {
   const page = knowledgeSearchPage();
   page.search("older");
   const input = page.nodes["knowledge-search"];
@@ -435,7 +431,7 @@ test("editing a knowledge query clears results and invalidates the pending searc
   assert.equal(page.nodes["knowledge-status"].textContent, "");
 });
 
-test("knowledge search failure still offers a working retry", async function () {
+void test("knowledge search failure still offers a working retry", async () => {
   const page = knowledgeSearchPage();
   page.search("notes");
   await page.settle(0, true);
@@ -452,29 +448,28 @@ test("knowledge search failure still offers a working retry", async function () 
   assert.equal(page.nodes["knowledge-status"].textContent, "");
 });
 
-test("knowledge search empty offers to clear the query", function () {
+void test("knowledge search empty offers to clear the query", () => {
   const src = readFileSync(join(here, "../features/knowledge.js"), "utf8");
   assert.match(src, /No documents mention/);
   assert.match(src, /Clear search/);
 });
 
-test("compare and arena empty lists sit in the picker, not only the status line", function () {
+void test("compare and arena empty lists sit in the picker, not only the status line", () => {
   const compare = readFileSync(join(here, "../../plugins/compare/app.js"), "utf8");
   const arena = readFileSync(join(here, "../features/arena.js"), "utf8");
   assert.match(compare, /No comparisons yet\. Run one with /);
   assert.match(arena, /No matches yet\. Run one with /);
 });
 
-test("Rooms does not steal Ctrl+K from the Jump palette", function () {
+void test("Rooms does not steal Ctrl+K from the Jump palette", () => {
   const app = readFileSync(join(here, "../app.js"), "utf8");
   assert.doesNotMatch(app, /slack-quick-switch/);
   assert.doesNotMatch(app, /Switch to channel or DM/);
-  const pal = readFileSync(join(here, "palette.js"), "utf8");
-  assert.match(pal, /e\.key === "k" \|\| e\.key === "K"/);
+  assert.match(readFileSync(join(here, "palette.js"), "utf8"), /e\.key === "k" \|\| e\.key === "K"/);
   assert.match(html, /id="palette-open"[^>]*title="Jump to anything \(Ctrl\+K\)"/);
 });
 
-test("rooms filter and message search are search inputs", function () {
+void test("rooms filter and message search are search inputs", () => {
   assert.match(html, /type="search" id="chat-room-filter"/);
   assert.match(html, /type="search" id="chat-search-input"/);
   const app = readFileSync(join(here, "../app.js"), "utf8");
@@ -482,18 +477,17 @@ test("rooms filter and message search are search inputs", function () {
   assert.match(app, /No channel matches/);
 });
 
-test("steer row has a visible label", function () {
+void test("steer row has a visible label", () => {
   assert.match(html, /<label[^>]*for="steer-input"[^>]*>Steer this turn<\/label>/);
 });
 
-test("empty Run control explains the disabled state", function () {
+void test("empty Run control explains the disabled state", () => {
   const submit = html.slice(html.indexOf('id="submit"'), html.indexOf('id="submit"') + 220);
   assert.match(submit, /title="Write a task first"/);
-  const src = readFileSync(join(here, "modelpicker.js"), "utf8");
-  assert.match(src, /Write a task first/);
+  assert.match(readFileSync(join(here, "modelpicker.js"), "utf8"), /Write a task first/);
 });
 
-test("empty Rooms Send control explains the disabled state", function () {
+void test("empty Rooms Send control explains the disabled state", () => {
   const send = html.slice(html.indexOf('id="chat-send"'), html.indexOf('id="chat-send"') + 220);
   assert.match(send, /title="Write a message first"/);
   const app = readFileSync(join(here, "../app.js"), "utf8");
@@ -502,43 +496,43 @@ test("empty Rooms Send control explains the disabled state", function () {
   assert.match(app, /Pick a channel first/);
 });
 
-test("required marker covers a required input nested in its label", function () {
+void test("required marker covers a required input nested in its label", () => {
   assert.match(css, /label:has\(> input\[required\]\)::after/);
   assert.match(html, /id="models-edit-provider"[^>]*required/);
   assert.match(html, /id="models-edit-model"[^>]*required/);
 });
 
-test("Search field names conversations, not Find", function () {
+void test("Search field names conversations, not Find", () => {
   const src = readFileSync(join(here, "../../plugins/search/app.js"), "utf8");
   assert.match(src, /Search conversations/);
   assert.match(src, /setAttribute\("for", "search-q"\)/);
 });
 
-test("Board create goal is the primary action", function () {
+void test("Board create goal is the primary action", () => {
   assert.match(html, /id="goal-add"[^>]*class="primary"|class="primary"[^>]*id="goal-add"/);
   assert.match(html, /id="board-empty-create"[^>]*class="primary"|class="primary"[^>]*id="board-empty-create"/);
   assert.match(html, /id="board-empty-create"[^>]*>New goal</);
 });
 
-test("create and save forms use a primary CTA", function () {
+void test("create and save forms use a primary CTA", () => {
   assert.match(html, /id="knowledge-create"[^>]*class="primary"|class="primary"[^>]*id="knowledge-create"/);
   assert.match(html, /id="prompts-create"[^>]*class="primary"|class="primary"[^>]*id="prompts-create"/);
   assert.match(html, /id="workspace-new-save"[^>]*class="primary"|class="primary"[^>]*id="workspace-new-save"/);
   assert.match(html, /id="text-prompt-save"[^>]*class="primary"|class="primary"[^>]*id="text-prompt-save"/);
 });
 
-test("Settings surfaces the Enter-sends composer preference", function () {
+void test("Settings surfaces the Enter-sends composer preference", () => {
   assert.match(html, /id="settings-enter-sends"/);
   assert.match(html, /Enter sends, Shift\+Enter makes a new line/);
 });
 
-test("empty log picker names the empty state", function () {
+void test("empty log picker names the empty state", () => {
   const src = readFileSync(join(here, "logs.js"), "utf8");
   assert.match(src, /No log files yet/);
   assert.match(src, /logSelect\.disabled = true/);
 });
 
-test("rooms composer does not park a leftover hash in the text field", function () {
+void test("rooms composer does not park a leftover hash in the text field", () => {
   const app = readFileSync(join(here, "..", "app.js"), "utf8");
   assert.doesNotMatch(app, /chat-composer::before/);
   const form = /<form class="([^"]*)" id="chat-form"/.exec(html);
@@ -546,7 +540,7 @@ test("rooms composer does not park a leftover hash in the text field", function 
   assert.match(form[1], /\bflex-col\b/);
 });
 
-test("rooms message actions stay visible without hover", function () {
+void test("rooms message actions stay visible without hover", () => {
   // A pointer with no hover cannot reveal them, so the row's actions carry the
   // sheet's own `hover-none` variant, which compiles to @media (hover: none).
   const app = readFileSync(join(here, "..", "app.js"), "utf8");
@@ -556,7 +550,7 @@ test("rooms message actions stay visible without hover", function () {
   assert.match(app, /CHAT_ACTIONS_CLASS/);
 });
 
-test("the channel topic is a keyboard control, not a clickable span", function () {
+void test("the channel topic is a keyboard control, not a clickable span", () => {
   // Setting a topic is an action, so the control that does it has to be a
   // control. It was a <span> with an onclick and nothing else: no role, no tab
   // stop, no key handler, so the task was reachable by mouse only and a screen
@@ -576,7 +570,7 @@ test("the channel topic is a keyboard control, not a clickable span", function (
   assert.match(app, /renderChannelTopic\(room\)/);
 });
 
-test("rooms channel rows are 44px on coarse pointers", function () {
+void test("rooms channel rows are 44px on coarse pointers", () => {
   // The row is utilities now, so the guard is a variant on it rather than a
   // media block: `pointer-coarse:` compiles to `@media (pointer: coarse)`.
   const app = readFileSync(join(here, "..", "app.js"), "utf8");
@@ -584,7 +578,7 @@ test("rooms channel rows are 44px on coarse pointers", function () {
   assert.match(app, /ROOMS_ROOM_ITEM_CLASS/);
 });
 
-test("System view has an on-page jump list", function () {
+void test("System view has an on-page jump list", () => {
   assert.match(html, /aria-label="On this page"/);
   assert.match(html, /data-system-jump="settings-section"/);
   assert.match(html, /data-system-jump="mcp-section"/);
@@ -592,36 +586,34 @@ test("System view has an on-page jump list", function () {
   assert.match(html, /id="system-logs"/);
 });
 
-test("Run shape summary names the modes that are on", function () {
+void test("Run shape summary names the modes that are on", () => {
   const app = readFileSync(join(here, "../app.js"), "utf8");
   assert.match(app, /function syncRunShape/);
   assert.match(app, /bits\.join\(" · "\)/);
   assert.match(app, /el\.worktreeMode\.addEventListener\("change", updateComposerModeHint\)/);
   // The active state is a utility on the element now (group-data-[active=true]
   // on the summary, which reads the details' data-active), not a sheet rule.
-  const html2 = readFileSync(join(here, "../index.html"), "utf8");
-  assert.match(html2, /group-data-\[active=true\]:border-accent/);
+  assert.match(readFileSync(join(here, "../index.html"), "utf8"), /group-data-\[active=true\]:border-accent/);
 });
 
-test("rail Watch and Set up folds persist across loads", function () {
+void test("rail Watch and Set up folds persist across loads", () => {
   const app = readFileSync(join(here, "../app.js"), "utf8");
   assert.match(app, /clanker\.railFolds/);
   assert.match(app, /function restoreRailFolds/);
   assert.match(app, /restoreRailFolds\(\)/);
 });
 
-test("session Delete explains it is permanent", function () {
-  const del = html.slice(html.indexOf('id="session-delete"'), html.indexOf('id="session-delete"') + 220);
-  assert.match(del, /Permanently delete this conversation/);
+void test("session Delete explains it is permanent", () => {
+  assert.match(html.slice(html.indexOf('id="session-delete"'), html.indexOf('id="session-delete"') + 220), /Permanently delete this conversation/);
 });
 
-test("Search stays disabled until the query is long enough", function () {
+void test("Search stays disabled until the query is long enough", () => {
   const src = readFileSync(join(here, "../../plugins/search/app.js"), "utf8");
   assert.match(src, /btn\.disabled = on \|\| tooShort/);
   assert.match(src, /Type at least /);
 });
 
-test("knowledge hint tells the reader to include a collection in chat", function () {
+void test("knowledge hint tells the reader to include a collection in chat", () => {
   assert.match(html, /Check Include in chat on a collection to add its documents to the next chat/);
   assert.doesNotMatch(html, /inject documents/);
   const kb = readFileSync(join(here, "../features/knowledge.js"), "utf8");
@@ -629,7 +621,7 @@ test("knowledge hint tells the reader to include a collection in chat", function
   assert.match(kb, /includeTxt\.textContent="Include in chat"/);
 });
 
-test("goal Isolated worktree label matches the composer toggle", function () {
+void test("goal Isolated worktree label matches the composer toggle", () => {
   assert.match(html, /id="worktree-mode"/);
   assert.match(html, /id="goal-worktree"/);
   const composer = html.slice(html.indexOf('id="worktree-mode"') - 80, html.indexOf('id="worktree-mode"') + 180);
@@ -639,7 +631,7 @@ test("goal Isolated worktree label matches the composer toggle", function () {
   assert.doesNotMatch(html, /Use git worktree \(isolated branch\)/);
 });
 
-test("Prompts Use confirms before replacing an unsent task", function () {
+void test("Prompts Use confirms before replacing an unsent task", () => {
   const src = readFileSync(join(here, "../features/prompts.js"), "utf8");
   assert.match(src, /function applyPromptToComposer/);
   assert.match(src, /Replace the unsent task with this prompt\?/);
@@ -647,25 +639,25 @@ test("Prompts Use confirms before replacing an unsent task", function () {
   assert.match(src, /applyPromptToComposer\(p\.content\)/);
 });
 
-test("Compare pick asks before recording an irreversible choice", function () {
+void test("Compare pick asks before recording an irreversible choice", () => {
   const src = readFileSync(join(here, "../../plugins/compare/app.js"), "utf8");
   assert.match(src, /api\.confirm\("Pick answer " \+ a\.label \+ "\? You cannot change this later\."/);
   assert.match(src, /if \(yes\) (?:\{ )?recordPick\(doc\.id, a\.label\)/);
 });
 
-test("channel create turns spaces into hyphens as you type", function () {
+void test("channel create turns spaces into hyphens as you type", () => {
   const app = readFileSync(join(here, "../app.js"), "utf8");
   assert.match(app, /replace\(\/\\s\+\/g, "-"/);
   assert.match(app, /\[\^a-zA-Z0-9_\\-\]/);
 });
 
-test("disabling a web UI plugin offers a reload control", function () {
+void test("disabling a web UI plugin offers a reload control", () => {
   const src = readFileSync(join(here, "plugins.js"), "utf8");
   assert.match(src, /Reload page/);
   assert.match(src, /window\.location\.reload\(\)/);
 });
 
-test("showView waits for plugins before treating an unknown view as Chat", function () {
+void test("showView waits for plugins before treating an unknown view as Chat", () => {
   const app = readFileSync(join(here, "../app.js"), "utf8");
   assert.match(app, /var pluginsReady = false/);
   assert.match(app, /pendingPluginView/);
@@ -673,7 +665,7 @@ test("showView waits for plugins before treating an unknown view as Chat", funct
   assert.match(app, /function viewBase/);
 });
 
-test("pluginApi offers POST, live bus, dialogs, workspace, icons, storage, session", function () {
+void test("pluginApi offers POST, live bus, dialogs, workspace, icons, storage, session", () => {
   const src = readFileSync(join(here, "plugins.js"), "utf8");
   assert.match(src, /openSession(?::\s*function|\s*\()/);
   assert.match(src, /foldFind:\s*searchFoldFind/);
@@ -690,19 +682,19 @@ test("pluginApi offers POST, live bus, dialogs, workspace, icons, storage, sessi
   assert.match(src, /clanker\.plugin\./);
 });
 
-test("Board new-goal form sits behind a disclosure", function () {
+void test("Board new-goal form sits behind a disclosure", () => {
   assert.match(html, /id="board-create-fold"/);
   const fold = html.slice(html.indexOf('id="board-create-fold"'), html.indexOf('id="card-form"'));
   assert.match(fold, /id="goal-form"/);
 });
 
-test("rooms copy uses the shared copy feedback helper", function () {
+void test("rooms copy uses the shared copy feedback helper", () => {
   const app = readFileSync(join(here, "../app.js"), "utf8");
   assert.match(app, /copyText\(m\.text, copyBtn, "Copy"/);
   assert.match(app, /function syncChatLogEmpty/);
 });
 
-test("failed list loads keep a visible retry in the panel", function () {
+void test("failed list loads keep a visible retry in the panel", () => {
   assert.match(uiSrc, /export function showLoadError/);
   assert.match(uiSrc, /btn\.textContent = "Try again"/);
   // The empty half of the same shape: a panel that loaded and has nothing
@@ -756,14 +748,12 @@ test("failed list loads keep a visible retry in the panel", function () {
   // The form's labels carry `flex`, which outranks the UA [hidden] default, so
   // each of them states the hidden case. This was a `.models-edit-form label
   // [hidden]` rule the deferred sheet used to carry.
-  const models = readFileSync(join(here, "../index.html"), "utf8");
-  assert.match(models, /class="[^"]*\[hidden\]:hidden[^"]*">Local name</);
+  assert.match(readFileSync(join(here, "../index.html"), "utf8"), /class="[^"]*\[hidden\]:hidden[^"]*">Local name</);
   assert.match(logs, /els\.logView\.textContent = msg/);
   assert.match(app, /Could not load rooms: /);
   assert.match(app, /Try again/);
   assert.match(app, /Channels unavailable/);
-  const roomsCatch = app.slice(app.indexOf("Could not load rooms: "));
-  assert.match(roomsCatch, /loadChatRooms/);
+  assert.match(app.slice(app.indexOf("Could not load rooms: ")), /loadChatRooms/);
   const kb = readFileSync(join(here, "../features/knowledge.js"), "utf8");
   assert.match(kb, /Could not open this collection/);
   assert.match(kb, /openCollection\(id, docId\)/);
@@ -776,14 +766,14 @@ test("failed list loads keep a visible retry in the panel", function () {
   assert.match(activity, /var CARD_CLASS = /);
 });
 
-test("templates and skills say when none are on file", function () {
+void test("templates and skills say when none are on file", () => {
   const tools = readFileSync(join(here, "tools.js"), "utf8");
   assert.match(tools, /No templates on file/);
   assert.match(tools, /No skills on file/);
   assert.doesNotMatch(tools, /box\.hidden = list\.length === 0/);
 });
 
-test("phone fields stay at 16px so iOS does not zoom on focus", function () {
+void test("phone fields stay at 16px so iOS does not zoom on focus", () => {
   assert.match(css, /iOS Safari zooms the page when a focused field is under 16px/);
   // The guard is one grouped rule, so a selector may follow `.composer
   // textarea` inside it (the composer's two selects are in the same group).
@@ -822,7 +812,7 @@ test("phone fields stay at 16px so iOS does not zoom on focus", function () {
   assert.match(html, /\[&_select\]:max-\[640px\]:\[font-size:16px\]/, "phone workspace picker must override the desktop size");
 });
 
-test("accent pill is primary/#submit only, not every unmarked button", function () {
+void test("accent pill is primary/#submit only, not every unmarked button", () => {
   // A bare `button` rule still must not paint accent.
   // `button.primary, #submit` is the accent pill; a selector list that only
   // names bare `button` must not paint it.
@@ -832,7 +822,7 @@ test("accent pill is primary/#submit only, not every unmarked button", function 
   assert.match(html, /id="submit"[^>]*class="primary|class="primary[^"]*"[^>]*id="submit"/);
 });
 
-test("Search and Create channel use a primary CTA", function () {
+void test("Search and Create channel use a primary CTA", () => {
   const search = readFileSync(join(here, "../../plugins/search/app.js"), "utf8");
   assert.match(search, /api\.el\("button", "primary", "Search conversations"\)/);
   assert.match(html, /id="chat-create-confirm"[^>]*class="primary"|class="primary"[^>]*id="chat-create-confirm"/);
@@ -843,7 +833,7 @@ test("Search and Create channel use a primary CTA", function () {
   assert.match(app, /btn\.textContent = "Create a channel"/);
 });
 
-test("Fleet empty roster points at System Config instead of the phonebook", function () {
+void test("Fleet empty roster points at System Config instead of the phonebook", () => {
   const src = readFileSync(join(here, "../features/fleet.js"), "utf8");
   assert.match(src, /Add a peer in System → Config/);
   assert.match(src, /Open Config/);
@@ -856,7 +846,7 @@ test("Fleet empty roster points at System Config instead of the phonebook", func
   assert.doesNotMatch(src, /\[\[peers\]\]/);
 });
 
-test("Activity empty state offers to open the board", function () {
+void test("Activity empty state offers to open the board", () => {
   const src = readFileSync(join(here, "../../plugins/activity/app.js"), "utf8");
   assert.match(src, /Nothing recorded yet/);
   assert.match(src, /Open kanban/);
@@ -870,7 +860,7 @@ test("Activity empty state offers to open the board", function () {
   assert.match(src, /pointer-coarse:min-h-11/);
 });
 
-test("Knowledge add-document is a primary CTA", function () {
+void test("Knowledge add-document is a primary CTA", () => {
   const src = readFileSync(join(here, "../features/knowledge.js"), "utf8");
   assert.match(src, /kit\.button\(\{variant:"primary", type:"submit"\}/);
   assert.match(src, /kit\.button\(\{variant:"primary"\}, "Add collection"\)/);
@@ -919,7 +909,7 @@ function configEditorHarness() {
   };
 }
 
-test("config save keeps edits typed during the request unsaved", async function () {
+void test("config save keeps edits typed during the request unsaved", async () => {
   const h = configEditorHarness();
   h.requests.shift().resolve({ content: "original" });
   await h.settle();
@@ -949,7 +939,7 @@ test("config save keeps edits typed during the request unsaved", async function 
   assert.match(h.node("note").textContent, /^Saved\./);
 });
 
-test("config save failures retain edits and allow retry", async function () {
+void test("config save failures retain edits and allow retry", async () => {
   const h = configEditorHarness();
   h.requests.shift().resolve({ content: "original" });
   await h.settle();
@@ -965,7 +955,7 @@ test("config save failures retain edits and allow retry", async function () {
   assert.match(h.node("note").textContent, /connection lost/);
 });
 
-test("rooms own-message actions are labeled and report a failed write", function () {
+void test("rooms own-message actions are labeled and report a failed write", () => {
   const app = readFileSync(join(here, "../app.js"), "utf8");
   assert.match(app, /editBtn\.textContent = "Edit"/);
   assert.match(app, /delBtn\.textContent = "Delete"/);
@@ -983,7 +973,7 @@ function buttonElement(id) {
   return m[0];
 }
 
-test("icon actuators carry a glyph and not the labeled-button face", function () {
+void test("icon actuators carry a glyph and not the labeled-button face", () => {
   const app = readFileSync(join(here, "../app.js"), "utf8");
   const icons = [
     "rail-collapse", "help-open", "voice-btn", "workspace-new", "workspace-remove",
@@ -1013,7 +1003,7 @@ test("icon actuators carry a glyph and not the labeled-button face", function ()
   }
 });
 
-test("masthead, rail, and composer labels stay inside the control", function () {
+void test("masthead, rail, and composer labels stay inside the control", () => {
   assert.match(css, /#app-page,\s*#app-masthead,\s*#rail,\s*#task-form\s*\{[^}]*min-width:\s*0[^}]*max-width:\s*100%/);
   assert.match(css, /#app-page\s*\{[^}]*overflow-x:\s*hidden/);
   assert.match(css, /#app-masthead\s*\{[^}]*overflow:\s*hidden/);
@@ -1034,7 +1024,7 @@ test("masthead, rail, and composer labels stay inside the control", function () 
   }
 });
 
-test("shell fixes use cabinet tokens, not a one-off shadow or a second palette", function () {
+void test("shell fixes use cabinet tokens, not a one-off shadow or a second palette", () => {
   const face = css.match(/button\.icon-btn\s*\{[^}]+\}/);
   assert.ok(face, "missing icon-btn rule");
   assert.match(face[0], /var\(--fg-muted\)/);
@@ -1055,7 +1045,7 @@ test("shell fixes use cabinet tokens, not a one-off shadow or a second palette",
   assert.doesNotMatch(chat, /black\)/);
 });
 
-test("a count is worded through plural(), never glued to an English noun", function () {
+void test("a count is worded through plural(), never glued to an English noun", () => {
   /* "1 characters" in a button title is the shape of the bug: `plural()` picks
      the right form for Polish one/few/many, and a hand-written `n + " " + word`
      is wrong there whichever locale ships. Walk the shipped page and plugin
@@ -1118,7 +1108,7 @@ test("a count is worded through plural(), never glued to an English noun", funct
 // say the decorative contract is "inherited from #arena-stage", and #arena-
 // stage carried no aria-hidden at all, so both arenas and both fleet floors
 // announced themselves as an unlabelled graphic.
-test("animated canvases are hidden and their state lives in words", function () {
+void test("animated canvases are hidden and their state lives in words", () => {
   // #arena-stage holds both decorative stages (the canvas and the three.js
   // one, whose labels are canvas textures), so hiding the wrapper covers both.
   // #fleet-floor cannot be hidden wholesale: its #fleet-floor-status caption
@@ -1145,39 +1135,39 @@ const boardSrc2 = readFileSync(join(here, "..", "features", "board.js"), "utf8")
 const fleetSrc2 = readFileSync(join(here, "..", "features", "fleet.js"), "utf8");
 const paletteSrc2 = readFileSync(join(here, "palette.js"), "utf8");
 
-test("the column menu is a menu: expanded state, first item focused, Escape returns focus", function () {
+void test("the column menu is a menu: expanded state, first item focused, Escape returns focus", () => {
   assert.match(boardSrc2, /menuBtn\.setAttribute\("aria-haspopup", "menu"\)/);
   assert.match(boardSrc2, /menuBtn\.setAttribute\("aria-expanded", "true"\)/);
   assert.match(boardSrc2, /firstItem\.focus\(\)/);
   assert.match(boardSrc2, /closeMenu\(true\)/);
 });
 
-test("the shared popup dismissal closes on Escape and restores focus", function () {
+void test("the shared popup dismissal closes on Escape and restores focus", () => {
   assert.match(boardSrc2, /closeOnEscape/);
   assert.match(boardSrc2, /extra\.focus\(\)/);
 });
 
-test("the card-detail move menu names its items and its state", function () {
+void test("the card-detail move menu names its items and its state", () => {
   assert.match(boardSrc2, /moveBtn\.setAttribute\("aria-expanded", "true"\)/);
   assert.match(boardSrc2, /opt\.setAttribute\("role", "menuitem"\)/);
 });
 
-test("the board list view words Late and Soon, not colour alone", function () {
+void test("the board list view words Late and Soon, not colour alone", () => {
   assert.match(boardSrc2, /dueTd\.textContent="Late /);
   assert.match(boardSrc2, /dueTd\.textContent="Soon /);
 });
 
-test("the fleet DM card click is a mouse shortcut beside its Open button", function () {
+void test("the fleet DM card click is a mouse shortcut beside its Open button", () => {
   assert.match(fleetSrc2, /mouse shortcut to the same Open button/);
   assert.ok(!/card\.tabIndex/.test(fleetSrc2));
 });
 
-test("the palette input closes on Escape", function () {
+void test("the palette input closes on Escape", () => {
   assert.match(paletteSrc2, /paletteInput\.addEventListener\("keydown"/);
   assert.ok(paletteSrc2.includes("overlayClose(_el.palette)"));
 });
 
-test("card-detail fields carry accessible names", function () {
+void test("card-detail fields carry accessible names", () => {
   for (const label of [
     'qaTextarea.setAttribute("aria-label"',
     'txtIn.setAttribute("aria-label"',
