@@ -9522,8 +9522,10 @@ test "fsWriteIfImpl refuses when a parent component is a plain file, not a silen
     var sb = testSandboxAtRoot(gpa, io);
     try std.testing.expectEqual(Err.invalid, fsWriteIfImpl(&sb, fixture.tmp.dir, "blocker/child.txt", "", "data"));
     // Nothing was written under the blocker (stat through a plain file is
-    // NotDir, which proves the child path never came to exist).
-    try std.testing.expectError(error.NotDir, fixture.tmp.dir.statFile(io, "blocker/child.txt", .{}));
+    // ENOTDIR, which proves the child path never came to exist). std's
+    // non-Linux stat maps ENOTDIR to FileNotFound; Linux statx keeps NotDir.
+    const not_dir = if (@import("builtin").os.tag == .linux) error.NotDir else error.FileNotFound;
+    try std.testing.expectError(not_dir, fixture.tmp.dir.statFile(io, "blocker/child.txt", .{}));
 
     // And a fresh nested path still scaffolds its parents and writes.
     try std.testing.expectEqual(Err.ok, fsWriteIfImpl(&sb, fixture.tmp.dir, "fresh/sub/child.txt", "", "data"));

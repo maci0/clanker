@@ -452,3 +452,9 @@ clock-pinned from here, and none was started.
 - `src/cli.zig` `version` help detail was 94 columns; wrapped. Caught by
   "built-in command help stays within 80 columns".
 - Verified: both tests pass with `-Dtest-filter`; full gate run follows.
+- `src/sandbox/host.zig` test "fsWriteIfImpl refuses when a parent component
+  is a plain file": failed on CI `verify-macos` (run 48908533592) with
+  `expected error.NotDir, found error.FileNotFound`. Zig 0.16's
+  `posixStatFile` (`lib/std/Io/Threaded.zig`, non-Linux) maps `ENOTDIR` to
+  `FileNotFound`; Linux statx keeps `NotDir`. The test now expects the
+  per-OS error. Verified on Linux with `-Dtest-filter`; macOS via CI.
