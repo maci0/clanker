@@ -334,9 +334,11 @@ clanker.registerView({
 
     function setFocus(idx, scroll) {
       var rows = list.querySelectorAll("[role=option]");
-      rows.forEach(function(r) {
+
+      for (const r of rows) {
         r.setAttribute("aria-selected","false");
-      });
+      }
+
       focusIdx = idx;
       if (idx >= 0 && idx < rows.length) {
         rows[idx].setAttribute("aria-selected","true");
@@ -347,9 +349,9 @@ clanker.registerView({
     function activate(e, i) {
       setFocus(i, false);
       if (e.is_dir) {
-        load(cur.path ? cur.path+"/"+e.name : e.name);
+        load((cur.path ? cur.path+"/" : "")+e.name);
       } else {
-        openFile(cur.path ? cur.path+"/"+e.name : e.name, e.name);
+        openFile((cur.path ? cur.path+"/" : "")+e.name, e.name);
       }
     }
 
