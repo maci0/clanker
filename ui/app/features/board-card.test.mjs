@@ -433,3 +433,14 @@ test("Space opens the same prompt, and Enter inside a child does not", function 
   assert.equal(context.__key("a"), false);
   assert.deepEqual(box.prompted, ["Card title"]);
 });
+
+test("detail pickers open as menus and focus an item", function () {
+  // memberPicker / priority popups have role=menu and menuitem buttons, an
+  // aria-haspopup/expanded trigger, initial focus inside, and focus back to
+  // the trigger on Escape or pick, matching the Move menu's contract.
+  assert.match(js, /role", "menu"/);
+  assert.match(js, /role", "menuitem"/);
+  assert.match(js, /assignBtn\.setAttribute\("aria-haspopup", "menu"\)/);
+  assert.match(js, /prioBtn\.setAttribute\("aria-haspopup", "menu"\)/);
+  assert.match(js, /popup\.querySelector\(\'\[role="menuitem"\]\'\)/);
+});

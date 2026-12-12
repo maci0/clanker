@@ -459,6 +459,24 @@ fn formatElapsed(buf: []u8, ms: u64) []const u8 {
     return std.fmt.bufPrint(buf, " {d}h{d:0>2}m", .{ mins / 60, mins % 60 }) catch "";
 }
 
+test "reducedMotion reads CLANKER_REDUCED_MOTION" {
+    // The TUI has no OS reduced-motion query, so the env var is the setting:
+    // 1/true freeze spinner, mascot and folds; anything else animates.
+    var map = std.process.Environ.Map.init(std.testing.allocator);
+    defer map.deinit();
+    try std.testing.expectEqual(false, reducedMotion(&map));
+    try map.put("CLANKER_REDUCED_MOTION", "1");
+    try std.testing.expectEqual(true, reducedMotion(&map));
+    try map.put("CLANKER_REDUCED_MOTION", "true");
+    try std.testing.expectEqual(true, reducedMotion(&map));
+    try map.put("CLANKER_REDUCED_MOTION", "TRUE");
+    try std.testing.expectEqual(true, reducedMotion(&map));
+    try map.put("CLANKER_REDUCED_MOTION", "0");
+    try std.testing.expectEqual(false, reducedMotion(&map));
+    try map.put("CLANKER_REDUCED_MOTION", "yes");
+    try std.testing.expectEqual(false, reducedMotion(&map));
+}
+
 test "formatElapsed counts up in the units a reader watches" {
     var buf: [24]u8 = undefined;
     // Sub-second: nothing, so the label does not flicker a zero.
@@ -3108,6 +3126,14 @@ test "longestCommonPrefix completes toward the shared stem or nowhere" {
 /// "frappe", "macchiato", "tokyonight", "storm", "day", "mono", "default").
 /// The environment provides the persistent terminal default; `--theme`
 /// overrides it for one invocation and `/theme` for the current session.
+/// Reduced motion for the TUI: CLANKER_REDUCED_MOTION=1 (or =true) freezes
+/// the spinner, mascot and fold animation. The phase word and elapsed clock
+/// still carry the state, so nothing is hidden, only stilled.
+fn reducedMotion(environ_map: *const std.process.Environ.Map) bool {
+    const v = environ_map.get("CLANKER_REDUCED_MOTION") orelse return false;
+    return std.ascii.eqlIgnoreCase(v, "1") or std.ascii.eqlIgnoreCase(v, "true");
+}
+
 fn themeName(environ_map: *const std.process.Environ.Map) ?[]const u8 {
     const v = environ_map.get("CLANKER_THEME") orelse return null;
     return if (v.len > 0) v else null;
@@ -3150,6 +3176,7 @@ const Model = struct {
     text_field: vxfw.TextField,
     thread: ?std.Thread = null,
     spinner_frame: u8 = 0,
+    reduced_motion: bool = false,
     /// Counts stream-redraw ticks so the spinner advances every third one
     /// while the transcript itself repaints at the full ~30fps tick rate.
     tick_count: u32 = 0,
@@ -3557,6 +3584,9 @@ const Model = struct {
     fn toggleFold(self: *Model, idx: usize) void {
         if (idx >= self.folds.items.len) return;
         self.folds.items[idx].expanded = !self.folds.items[idx].expanded;
+        if (self.reduced_motion) {
+            self.folds.items[idx].anim = if (self.folds.items[idx].expanded) 1 else 0;
+        }
     }
 
     /// Start the animation heartbeat if it is not already running. The `.tick`
@@ -5477,7 +5507,7 @@ const Model = struct {
                 // re-arms it after that. `typing` deliberately gets no timer:
                 // a keystroke is already a redraw, and the robot is supposed
                 // to stand still between them.
-                if (self.mascot.mode.selfDriven()) {
+                if (self.mascot.mode.selfDriven() and !self.reduced_motion) {
                     self.timer_armed = true;
                     try ctx.tick(mascot_tick_ms, self.widget());
                 }
@@ -5528,13 +5558,13 @@ const Model = struct {
                     // spinner only every third frame so it still animates at a
                     // readable ~100ms/step rather than a blur.
                     self.tick_count +%= 1;
-                    if (self.tick_count % 3 == 0) self.spinner_frame +%= 1;
+                    if (self.tick_count % 3 == 0 and !self.reduced_motion) self.spinner_frame +%= 1;
                 }
                 // The self-driven modes advance here. `typing` advances in the
                 // draw path instead, off the redraw a keystroke already causes
                 // -- advancing it here as well would step it twice per frame
                 // during a streaming turn and not at all when idle.
-                if (self.mascot.mode.selfDriven()) self.mascot.advance(self.inputLen());
+                if (self.mascot.mode.selfDriven() and !self.reduced_motion) self.mascot.advance(self.inputLen());
                 // A fold mid-open or mid-close steps here too, and reports
                 // whether it still needs frames.
                 const folds_animating = self.advanceFolds();
@@ -5547,7 +5577,7 @@ const Model = struct {
                     stream_tick_ms
                 else if (folds_animating)
                     fold_tick_ms
-                else if (self.mascot.mode.selfDriven())
+                else if (self.mascot.mode.selfDriven() and !self.reduced_motion)
                     mascot_tick_ms
                 else
                     null;
@@ -6286,7 +6316,7 @@ const Model = struct {
         // input length changed since the last frame, which is exactly "a key
         // was pressed". The other live modes are stepped by the tick handler
         // instead, and `advance` ignores this call for them.
-        if (self.mascot.mode == .typing) self.mascot.advance(typed);
+        if (self.mascot.mode == .typing and !self.reduced_motion) self.mascot.advance(typed);
         const col = self.mascot.column(width, typed) + @as(i32, left);
         self.mascot.draw(surface, col, row);
     }
@@ -10313,6 +10343,7 @@ pub fn cmdReplVaxis(init: std.process.Init, opts: ReplOptions) !void {
         opts.mascot_speed,
         cfg.tui.mascot_speed,
     );
+    model.reduced_motion = reducedMotion(init.environ_map);
     model.mascot = .{
         .mode = mascot_choice.mode,
         .size = mascot_choice.size,

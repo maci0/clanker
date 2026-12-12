@@ -340,7 +340,7 @@ clanker.registerView({
       focusIdx = idx;
       if (idx >= 0 && idx < rows.length) {
         rows[idx].setAttribute("aria-selected","true");
-        if (scroll) rows[idx].scrollIntoView({block:"nearest"});
+        if (scroll) { rows[idx].focus(); rows[idx].scrollIntoView({block:"nearest"}); }
       }
     }
 

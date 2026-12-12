@@ -760,7 +760,36 @@ var ACTIVITY_TEXT_CLASS = "mt-1 whitespace-pre-wrap wrap-anywhere rounded-plate 
 function menuPopup(anchored) {
   var popup = document.createElement("div");
   popup.className = anchored ? POPUP_ANCHORED_CLASS : POPUP_CLASS;
+  popup.setAttribute("role", "menu");
   return popup;
+}
+/* Opening a menu moves focus into it and arms the trigger's expanded state;
+   every close path goes through popup.remove(), so wrapping that one method
+   resets aria-expanded and returns focus to the trigger when the focused
+   item is detached (a pick, or Escape handled by dismissOnOutside). Mirrors
+   the Move menu below, which set role/expanded and focused its first item. */
+function openMenu(popup, trigger) {
+  if (trigger) {
+    trigger.setAttribute("aria-haspopup", "menu");
+    trigger.setAttribute("aria-expanded", "true");
+    var removeSelf = popup.remove.bind(popup);
+    popup.remove = function () {
+      removeSelf();
+      trigger.setAttribute("aria-expanded", "false");
+      if (document.activeElement === document.body && trigger.focus) trigger.focus();
+    };
+  }
+  popup.addEventListener("keydown", function (e) {
+    var items = Array.prototype.slice.call(popup.querySelectorAll('[role="menuitem"]'));
+    if (!items.length) return;
+    var idx = items.indexOf(document.activeElement);
+    if (e.key === "ArrowDown") { e.preventDefault(); items[(idx + 1) % items.length].focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); items[(idx - 1 + items.length) % items.length].focus(); }
+    else if (e.key === "Home") { e.preventDefault(); items[0].focus(); }
+    else if (e.key === "End") { e.preventDefault(); items[items.length - 1].focus(); }
+  });
+  var first = popup.querySelector('[role="menuitem"]');
+  if (first) first.focus();
 }
 function menuTitle(text, plain) {
   var t = document.createElement("div");
@@ -773,6 +802,7 @@ function menuItem(opts) {
   opts = opts || {};
   var btn = document.createElement("button");
   btn.type = "button";
+  btn.setAttribute("role", "menuitem");
   btn.className = POPUP_ITEM_CLASS;
   if (opts.muted) btn.setAttribute("data-muted", "true");
   if (opts.current) btn.setAttribute("data-current", "true");
@@ -1170,6 +1200,7 @@ function cardMemberControl(c) {
     dismissOnOutside(popup, btn);
     wrap.appendChild(popup);
     btn.setAttribute("aria-expanded", "true");
+    openMenu(popup, null);
   });
   wrap.appendChild(btn);
   return wrap;
@@ -1691,12 +1722,15 @@ function showCardDetail(id) {
     unassigned.textContent = "unassigned";
     assignBtn.appendChild(unassigned);
   }
+  assignBtn.setAttribute("aria-haspopup", "menu");
+  assignBtn.setAttribute("aria-expanded", "false");
   assignBtn.addEventListener("click", function() {
     var existing = assignWrap.querySelector(".member-picker-popup");
-    if (existing) { existing.remove(); return; }
+    if (existing) { existing.remove(); assignBtn.setAttribute("aria-expanded", "false"); return; }
     var popup = memberPicker(c, true);
     dismissOnOutside(popup, assignBtn);
     assignWrap.appendChild(popup);
+    openMenu(popup, assignBtn);
   });
   assignWrap.appendChild(assignBtn);
   sidebarCol.appendChild(assignWrap);
@@ -1710,9 +1744,11 @@ function showCardDetail(id) {
   prioBtn.type = "button";
   prioBtn.appendChild(icon(prioIcons[curPrio] || "minus", 14));
   prioBtn.appendChild(document.createTextNode(" Priority: " + curPrio));
+  prioBtn.setAttribute("aria-haspopup", "menu");
+  prioBtn.setAttribute("aria-expanded", "false");
   prioBtn.addEventListener("click", function() {
     var existing = prioWrap.querySelector(".prio-picker-popup");
-    if (existing) { existing.remove(); return; }
+    if (existing) { existing.remove(); prioBtn.setAttribute("aria-expanded", "false"); return; }
     var popup = menuPopup(true);
     popup.classList.add("prio-picker-popup");
     popup.appendChild(menuTitle("Priority"));
@@ -1725,6 +1761,7 @@ function showCardDetail(id) {
     });
     dismissOnOutside(popup, prioBtn);
     prioWrap.appendChild(popup);
+    openMenu(popup, prioBtn);
   });
   prioWrap.appendChild(prioBtn);
   sidebarCol.appendChild(prioWrap);
