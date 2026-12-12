@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -16,22 +16,24 @@ import { installDom, serialize } from "../lib/dom-stub.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 
 async function loadUi() {
-  const src = readFileSync(join(here, "ui.js"), "utf8");
-  const wanted = /export function (showEmptyState|showLoadError)\b[\s\S]*?\n}\n/g;
-  const lifted = src.match(wanted).join("\n").replace(/^export /gm, "")
+  const src = await readFile(join(here, "ui.js"), "utf8"),
+    wanted = /export function (showEmptyState|showLoadError)\b[\s\S]*?\n\}\n/gu;
+  const lifted = src.match(wanted).join("\n").replace(/^export /gmu, "")
     + "\nexport { showEmptyState, showLoadError };\n";
+
   return import("data:text/javascript;base64," + Buffer.from(lifted).toString("base64"));
 }
 
-test("an empty panel says what to do next, in the shared empty shape", async function () {
+void test("an empty panel says what to do next, in the shared empty shape", async () => {
   const restore = installDom();
 
   try {
-    const ui = await loadUi();
-    const panel = document.createElement("div");
+    const mod = await loadUi(),
+      panel = document.createElement("div");
+
     panel.textContent = "Loading…";
 
-    ui.showEmptyState(panel, "No pins here yet. Pin one from a message menu.");
+    mod.showEmptyState(panel, "No pins here yet. Pin one from a message menu.");
 
     // `.run-empty` and not an inline colour: this is the one empty shape the
     // page already has, and a hand-rolled copy renders differently.
@@ -43,19 +45,20 @@ test("an empty panel says what to do next, in the shared empty shape", async fun
   }
 });
 
-test("a failed panel names the reason and offers a retry that reruns the fetch", async function () {
+void test("a failed panel names the reason and offers a retry that reruns the fetch", async () => {
   const restore = installDom();
 
   try {
-    const ui = await loadUi();
-    const panel = document.createElement("div");
+    const mod = await loadUi(),
+      panel = document.createElement("div");
+
     let tries = 0;
 
-    ui.showLoadError(panel, "Could not load pins: server said no", function () {
+    mod.showLoadError(panel, "Could not load pins: server said no", () => {
       tries += 1;
     });
 
-    assert.match(serialize(panel), /Could not load pins: server said no/);
+    assert.match(serialize(panel), /Could not load pins: server said no/u);
     const retry = panel.childNodes[0].childNodes.find((c) => c.tagName === "BUTTON");
     assert.equal(retry.textContent, "Try again");
     // The retry is what a user has instead of closing and reopening the
@@ -67,14 +70,14 @@ test("a failed panel names the reason and offers a retry that reruns the fetch",
   }
 });
 
-test("the retry is disabled while it runs and enabled again either way", async function () {
+void test("the retry is disabled while it runs and enabled again either way", async () => {
   const restore = installDom();
 
   try {
-    const ui = await loadUi();
-    const panel = document.createElement("div");
+    const mod = await loadUi(),
+      panel = document.createElement("div");
 
-    ui.showLoadError(panel, "Could not load.", function () { return Promise.reject(new Error("still down")); });
+    mod.showLoadError(panel, "Could not load.", () => Promise.reject(new Error("still down")));
     const retry = panel.childNodes[0].childNodes.find((c) => c.tagName === "BUTTON");
 
     retry.listeners.click[0]();
@@ -86,40 +89,45 @@ test("the retry is disabled while it runs and enabled again either way", async f
   }
 });
 
-test("the create-channel dialog names itself after its heading", async function () {
+void test("the create-channel dialog names itself after its heading", async () => {
   const restore = installDom();
+
   try {
-    const html = readFileSync(join(here, "..", "index.html"), "utf8");
-    assert.match(html, /id="chat-create-dialog"[^>]*aria-labelledby="chat-new-room-title"/);
-    assert.match(html, /<h3 id="chat-new-room-title">Create a channel<\/h3>/);
+    const html = await readFile(join(here, "..", "index.html"), "utf8");
+    assert.match(html, /id="chat-create-dialog"[^>]*aria-labelledby="chat-new-room-title"/u);
+    assert.match(html, /<h3 id="chat-new-room-title">Create a channel<\/h3>/u);
   } finally {
     restore();
   }
 });
 
-test("every chat emoji button carries a spoken name, not just the glyph", async function () {
+void test("every chat emoji button carries a spoken name, not just the glyph", async () => {
   const restore = installDom();
+
   try {
-    const appJs = readFileSync(join(here, "..", "app.js"), "utf8");
-    const at = appJs.indexOf("CHAT_EMOJI_PICKER_SET.forEach");
-    const seg = appJs.slice(at, at + 800);
-    assert.match(seg, /setAttribute\(/);
-    assert.match(seg, /aria-label/);
+    const appJs = await readFile(join(here, "..", "app.js"), "utf8"),
+      at = appJs.indexOf("CHAT_EMOJI_PICKER_SET.forEach"),
+      seg = appJs.slice(at, at + 800);
+
+    assert.match(seg, /setAttribute\(/u);
+    assert.match(seg, /aria-label/u);
   } finally {
     restore();
   }
 });
 
-test("closing chat search or pins returns focus to its toggle when focus was inside", async function () {
+void test("closing chat search or pins returns focus to its toggle when focus was inside", async () => {
   const restore = installDom();
+
   try {
-    const appJs = readFileSync(join(here, "..", "app.js"), "utf8");
-    const pins = appJs.slice(appJs.indexOf("function closeChatPins"), appJs.indexOf("function closeChatPins") + 900);
-    assert.match(pins, /chatPinToggle/);
-    assert.match(pins, /contains\(document\.activeElement\)/);
-    const search = appJs.slice(appJs.indexOf("closeChatSearch = () =>"), appJs.indexOf("closeChatSearch = () =>") + 1200);
-    assert.match(search, /chatSearchToggle/);
-    assert.match(search, /contains\(document\.activeElement\)/);
+    const appJs = await readFile(join(here, "..", "app.js"), "utf8"),
+      pins = appJs.slice(appJs.indexOf("function closeChatPins"), appJs.indexOf("function closeChatPins") + 900),
+      search = appJs.slice(appJs.indexOf("closeChatSearch = () =>"), appJs.indexOf("closeChatSearch = () =>") + 1200);
+
+    assert.match(pins, /chatPinToggle/u);
+    assert.match(pins, /contains\(document\.activeElement\)/u);
+    assert.match(search, /chatSearchToggle/u);
+    assert.match(search, /contains\(document\.activeElement\)/u);
   } finally {
     restore();
   }
