@@ -141,6 +141,6 @@ test("the selected row is drawn from aria-selected", function () {
   assert.doesNotMatch(js, /files-row-active/);
 });
 
-test("arrow keys move DOM focus to the row, not only aria-selected", function () {
-  assert.match(js, /rows\[idx\]\.focus\(\)/);
+void test("arrow keys move DOM focus to the row, not only aria-selected", () => {
+  assert.match(js, /rows\[idx\]\.focus\(\)/u);
 });
