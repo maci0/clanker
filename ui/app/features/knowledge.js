@@ -64,7 +64,7 @@ export function loadKnowledge(){
       } else cols.forEach(function(c){
         var card=document.createElement("div"); card.className=CARD_CLASS;
         var title=document.createElement("div"); title.className=TITLE_CLASS;
-        var cb=document.createElement("input"); cb.type="checkbox"; cb.value=c.id; cb.checked=selectedKnowledge.indexOf(c.id)!==-1;
+        var cb=document.createElement("input"); cb.type="checkbox"; cb.value=c.id; cb.checked=selectedKnowledge.indexOf(cb.value)!==-1;
         cb.setAttribute("aria-label","Include "+c.title+" in chat");
         cb.addEventListener("change",function(){
           if(cb.checked){ if(selectedKnowledge.indexOf(c.id)===-1) selectedKnowledge.push(c.id); }
@@ -161,10 +161,12 @@ function runFolderSync(){
   var status = document.getElementById("knowledge-status");
   if(!syncOpenId || !input) return;
   var path = input.value.trim();
-  // requireText paints the refusal on the field itself. The sr-only status
-  // alone left a sighted reader pressing Sync changes with nothing visible
-  // happening, while the hint text sat in the collection title's place.
-  if(!path){ if(!requireText(input, "Enter the folder path on the server.")) return; }
+  /*
+   * The refusal is painted on the field itself by requireText. The sr-only status
+   * alone left a sighted reader pressing Sync changes with nothing visible
+   * happening, while the hint text sat in the collection title's place.
+   */
+  if(!path && !requireText(input, "Enter the folder path on the server.")) return;
   rememberSyncPath(syncOpenId, path);
   btn.disabled = true;
   var go = function(){
@@ -243,7 +245,7 @@ function openCollection(id, docId){
         uiConfirm("Delete \""+d.name+"\"? This cannot be undone.", { danger: true, confirmLabel: "Delete" }).then(function(yes){
           if(!yes) return;
           fetch("/api/knowledge/"+encodeURIComponent(id)+"/docs/"+encodeURIComponent(d.id),{method:"DELETE"})
-            .then(readJson).then(function(){ toast("Deleted "+d.name+"."); openCollection(id); loadKnowledge(); }).catch(function(e){ toast("Could not delete \""+d.name+"\": " + e.message); });
+            .then(readJson).then(function(){ toast(`Deleted ${d.name}.`); openCollection(id); loadKnowledge(); }).catch(function(e){ toast(`Could not delete "${d.name}": ${e.message}`); });
         });
       });
       row.appendChild(rm);
@@ -281,7 +283,7 @@ function openCollection(id, docId){
       submit.disabled=true;
       fetch("/api/knowledge/"+encodeURIComponent(id)+"/docs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,content})})
         .then(readJson)
-        .then(function(){ toast("Added "+name+"."); openCollection(id); loadKnowledge(); }).catch(function(err){ toast("Could not add "+name+": " + err.message); }).finally(function(){ submit.disabled=false; });
+        .then(function(){ toast(`Added ${name}.`); openCollection(id); loadKnowledge(); }).catch(function(err){ toast(`Could not add ${name}: ${err.message}`); }).finally(function(){ submit.disabled=false; });
     });
     detail.appendChild(addForm);
     if(!docId){
@@ -299,7 +301,7 @@ function openCollection(id, docId){
       failed.appendChild(retry);
       detail.appendChild(failed);
     }
-    toast("Could not open this collection: " + err.message);
+    toast(`Could not open this collection: ${err.message}`);
   });
 }
 function deleteCollection(id,title){
@@ -308,7 +310,7 @@ function deleteCollection(id,title){
     fetch("/api/knowledge/"+encodeURIComponent(id),{method:"DELETE"})
       .then(readJson)
       .then(function(){ toast("Deleted \""+title+"\"."); var at=selectedKnowledge.indexOf(id); if(at!==-1) selectedKnowledge.splice(at,1); if(syncOpenId===id) closeCollection(); loadKnowledge(); updateHint(); refreshBadge(); })
-      .catch(function(err){ toast("Could not delete \""+title+"\": " + err.message); });
+      .catch(function(err){ toast(`Could not delete "${title}": ${err.message}`); });
   });
 }
 export function bindKnowledge(){
@@ -343,7 +345,7 @@ export function bindKnowledge(){
         }
         loadKnowledge();
       })
-      .catch(function(err){ toast("Could not create collection \""+title+"\": " + err.message); }).finally(function(){ if(createBtn) createBtn.disabled=false; });
+      .catch(function(err){ toast(`Could not create collection "${title}": ${err.message}`); }).finally(function(){ if(createBtn) createBtn.disabled=false; });
   });
   wireRefresh(refreshBtn, loadKnowledge);
   var searchSequence = 0;
