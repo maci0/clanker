@@ -633,6 +633,9 @@ pub const History = struct {
             };
             defer file.close(self.io);
             const st = file.stat(self.io) catch |err| return err;
+            // openFile succeeds on a directory; the whole-file read this
+            // replaced answered IsDir, and an unreadable log must not read as empty.
+            if (st.kind != .file) return error.IsDir;
             break :blk st.size;
         };
         if (size > max_log_read) return error.StreamTooLong;
