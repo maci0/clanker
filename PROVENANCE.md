@@ -568,3 +568,6 @@ clock-pinned from here, and none was started.
 - Set the program and both package manifests to `0.17.0`. The dated
   changelog records the compiler and macOS minimum changes, with migration
   instructions. The release contract's manifest check passed for `v0.17.0`.
+- Clean Linux CI exposed a redundant import move in the vaxis recovery
+  patch. The sixel patch already installs the import in its final location.
+  Dropped the redundant hunk and verified fresh application and idempotence.
