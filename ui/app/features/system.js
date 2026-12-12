@@ -49,22 +49,26 @@ function bindConfigEditor() {
         syncScroll();
       })
       .catch(function (err) {
-        // The editor textarea keeps the previous file's text on a failed
-        // load, so a note saying "could not read X" above Y's content reads
-        // as X loaded fine. Clear it (and the dirty flag with it, so the
-        // empty editor does not read as unsaved edits to a file that never
-        // arrived), and offer the retry where the eye already is.
+        /*
+         * The editor textarea keeps the previous file's text on a failed
+         * load, so a note saying "could not read X" above Y's content reads
+         * as X loaded fine. Clear it (and the dirty flag with it, so the
+         * empty editor does not read as unsaved edits to a file that never
+         * arrived), and offer the retry where the eye already is.
+         */
         text.value = "";
         savedText = "";
         paint();
         setNote("Could not read " + fileSel.value + ": " + err.message + " ");
+
         if (reloadBtn) {
-          var retry = document.createElement("button");
+          const retry = document.createElement("button");
+
           retry.type = "button";
           retry.className = "secondary";
           retry.textContent = "Try again";
           retry.addEventListener("click", load);
-          note.appendChild(retry);
+          note.append(retry);
         }
       });
   }
