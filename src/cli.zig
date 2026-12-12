@@ -2598,6 +2598,7 @@ const schema_fields = [_]FieldDesc{
     .{ .name = "clispec", .type = "string" },
     .{ .name = "name", .type = "string" },
     .{ .name = "version", .type = "string" },
+    .{ .name = "optimize", .type = "string" },
     .{ .name = "output", .type = "object" },
     .{ .name = "global_args", .type = "array", .items_type = "object" },
     .{ .name = "commands", .type = "array", .items_type = "object" },
@@ -2607,6 +2608,7 @@ const schema_fields = [_]FieldDesc{
 const version_fields = [_]FieldDesc{
     .{ .name = "name", .type = "string" },
     .{ .name = "version", .type = "string" },
+    .{ .name = "optimize", .type = "string" },
 };
 
 const Spec = struct {
@@ -2674,7 +2676,7 @@ const specs = [_]Spec{
     .{ .command = .doctor, .usage = "doctor", .blurb = "diagnose config, credentials and build outputs", .group = .maintain, .effects = .read_only, .output_kind = .data, .cardinality = "bounded", .output_fields = &doctor_fields, .detail = "Read-only and offline. Exits non-zero when something is broken, so it can\nguard a script or CI step. The check list goes to stdout; the tally, the\nfix-it advice and the copy-paste `diagnostic:` line go to stderr, so\n`clanker doctor > report.txt` keeps the evidence and nothing else.\n\n-o json            one document: items of section, status, label, detail.\n                   A failing check still exits 1. -o text is this list." },
     .{ .command = .schema, .usage = "schema [command]", .blurb = "print the CLI Spec 0.3 document", .group = .maintain, .effects = .read_only, .output_kind = .data, .cardinality = "single", .output_fields = &schema_fields, .detail = "Prints one JSON document and reads no config.\nA path keeps that command and any name that starts with it.\nThe document stays JSON when -o text is set." },
     .{ .command = .help, .usage = "help [command]", .blurb = "print command help", .group = .maintain, .effects = .read_only, .detail = "Same text as --help. With a command name, that command's page." },
-    .{ .command = .version, .usage = "version", .blurb = "print the version", .group = .maintain, .effects = .read_only, .output_kind = .data, .cardinality = "single", .output_fields = &version_fields, .detail = "-o json prints the name and the version. Otherwise the text line stands." },
+    .{ .command = .version, .usage = "version", .blurb = "print the version", .group = .maintain, .effects = .read_only, .output_kind = .data, .cardinality = "single", .output_fields = &version_fields, .detail = "-o json prints the name, version and optimize mode. Otherwise the text line stands." },
     .{ .command = .update, .usage = "update [--check] [--repo <owner/name>]", .blurb = "replace this binary with the latest verified release", .group = .maintain, .flags = &.{ .update_check, .update_repo }, .detail = "Replace this binary with the latest verified GitHub release.\n\n--check              report the latest release and do not download or replace\n--repo <owner/name>  repository as owner/name (default maci0/clanker)\n\nA failed verification does not replace the binary. The download must match\nthe .sha256 sidecar published with that release. The same version is left\nin place. Comparison is exact, not a range.\n\nStdout of --check is only the release page URL. The comparison is printed\non stderr. An optional GITHUB_TOKEN authenticates the API request." },
     .{ .command = .init, .usage = "init", .blurb = "create config.local.toml and state/", .group = .maintain, .detail = "Writes config.local.toml if it is missing, creates state/, and stops.\nDoes not check keys or tools; `clanker setup` is the guided first run." },
     .{ .command = .gate, .usage = "gate", .blurb = "run the full deterministic gate set", .group = .maintain, .detail = "Runs build, test, tools, fmt, lint, provider-kind, test-root-coverage,\njs-suite-coverage, tool-helper-coverage, webui-budget, sandbox-abi,\ntools-ts-toolchain, the release contract (CHANGELOG/RELEASES.md),\nreports-inventory (record ## Status vs README row), skills-inventory (every\nskill file has a prompt-visible trigger) and dep-patches (patches/ applied to\nzig-pkg/) gates against the current checkout.\nExits non-zero on the first failure, so it can guard a script or CI step." },

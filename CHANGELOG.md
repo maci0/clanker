@@ -5,6 +5,64 @@ numbers follow the policy in [RELEASES.md](RELEASES.md).
 
 ## [Unreleased]
 
+Compatibility-breaking minor. The changes that stop a config loading, refuse
+an invocation, or change an answer are under Breaking, each with the edit that
+keeps it working; the rest are additive or fixes.
+
+### Breaking
+
+- Config load refuses zero-valued mesh and chatroom knobs that previously
+  loaded and then could not work: `[mesh].listen_port`, `ping_interval_seconds`,
+  `max_members`, `max_pending_joins`, `prompt_timeout_seconds`, `max_frame_bytes`,
+  `max_file_bytes` (all must be at least 1), `[mesh].file_chunk_bytes` (must be
+  in `1..max_file_bytes`), and `[chatrooms].max_history` (must be at least 1).
+  Port 0 bound an ephemeral port peers could not reach, a zero frame cap
+  refused every frame, and `max_history = 0` emptied every room. Migration:
+  delete the zero entry to take the default (7420, 15s, 32, 8, 120s, 1 MiB,
+  32 MiB, 32 KiB, 500 respectively) or spell a positive value; there is no
+  spelling of "unbounded" or "off" here, so a large number does that job.
+- A boolean flag given a value (`--quiet=false`, `--help=true`,
+  `janitor --yes=false`) is now a usage error (exit 2) instead of setting the
+  flag anyway. Migration: drop the `=false` (or the flag); value flags keep
+  `--flag=value`. `clanker --version --help` and `--help --version` now honour
+  the first of the pair instead of the last, and `clanker help session export`
+  prints the two-word command's page instead of refusing the second word.
+- `clanker graph <missing-run>`, `clanker preset show <missing>` / `preset new`
+  on an existing name, and `clanker workflow show <missing>` exit 2 instead of
+  1. Scripts branching on 1 for "not found" must branch on 2.
+- `POST /api/chat/message` and `GET|POST /api/sessions/<id>/events` admit by
+  the connection's source host, never the body's `from`/`owner`: a configured
+  peer speaks from its configured host under its configured name, loopback
+  speaks as this instance, and any other host answers 403
+  `{"ok":false,"error":"unknown peer"}` (erase answers `erase refused`).
+  Migration: configure the peer's host in `[[peers]]` and deliver from it; a
+  same-host caller is loopback and needs no entry. A request a handler returns
+  without answering now answers `500` `{"ok":false,"error":"request not
+  answered"}` instead of a hangup with no response.
+- Non-finite model parameters (`temperature`, `top_p`, per-model costs) are
+  refused at load instead of passing every range check (every comparison on
+  NaN is false) and reaching sampling math or the cost ledger. A catalog price
+  that is negative or non-finite is dropped instead of applied. Migration:
+  name a finite value in range.
+- Theme keys `--violet` / `--violet-text` are removed from every shipped theme
+  and the `text-violet`/`bg-violet` utilities no longer exist; the icon key
+  `rocket` is renamed `actuator`. Migration: use `--accent`/`--accent-text`
+  (what violet aliased) and `icon("actuator", …)`; a custom theme may redeclare
+  the keys itself, but no shipped view reads them.
+
+### Added
+
+- `clanker version -o json` and `clanker schema` stamp an `optimize` field
+  (`Debug`/`ReleaseSafe`/`ReleaseFast`/`ReleaseSmall`) beside the version, and
+  the text `--version`, `doctor` header, and `clanker-proxy --version` carry
+  `optimize=<mode>` too, so a timing taken from a Debug build cannot pass for
+  the shipped ReleaseSafe bytes. The CLI Spec tables declare the field.
+- `clanker schema` lists the `--no-worktree` and `--no-proxy` negations beside
+  their positive flags.
+- Mesh admission honours `[mesh].max_members` (clamped to the fixed table):
+  a JOIN into a full table is refused honestly instead of acked and registered
+  nowhere; a re-JOIN from an id already in the table reuses its slot.
+
 ### Fixed
 
 - The `opencv` tool's runtime-fetched Python packages are now range-capped and inventoried: `opencv-python-headless>=4.14,<4.15` and `numpy>=1.26,<2` (were `~=4.14`, which admits 4.15+, and `numpy<3`, which admitted a future major), the host refuses any other `--with` spec on the `uv` exec line, and the release SBOM names both as optional BSD-3-Clause components instead of shipping without them.
