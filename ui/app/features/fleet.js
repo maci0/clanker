@@ -8,36 +8,37 @@ import { onLive, liveOk } from "../core/stream.js";
 /* The Fleet view's shapes, as Tailwind utilities over the cabinet tokens
    (ui/app/tailwind.src.css). The card's state tab stays a class: it is a
    pseudo-element with a two-shadow lit state, which is a component rule. */
-var SKELETON_CLASS = "my-2 h-[2.4rem] rounded-plate border border-rule bg-surface-2";
-var SKELETON_SM_CLASS = "h-[1.2rem] max-w-72";
-var ROSTER_CLASS = "min-w-0";
-var ROSTER_LIST_CLASS = "m-0 mt-2 list-none p-0 [&>li+li]:mt-2";
-var META_CLASS = "font-mono text-xs text-fg-muted tracking-wide tabular-nums wrap-anywhere";
-var ACTIONS_CLASS = "toolbar-actions flex min-w-0 flex-wrap items-center gap-3";
-var CARD_CLASS = chrome.row + " cursor-pointer rounded-plate transition-colors hover:border-border hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-1";
-var CARD_MAIN_CLASS = "min-w-0 flex-1 basis-72";
-var CHILD_GROUP_CLASS = "ml-4 mt-2 flex flex-col gap-2 border-l border-dashed border-rule pl-3";
-var CHILD_CLASS = chrome.row + " py-1";
-var NOTE_CLASS = "meta ml-4 mt-2 font-mono text-xs text-fg-muted";
-var EXTRA_ROW_CLASS = chrome.row + " ml-4";
-var DMS_CLASS = "mt-4 min-w-0";
-var DM_LIST_CLASS = "mt-2 flex flex-col gap-2";
-var DM_CARD_CLASS = "gap-3";
-var DM_TITLE_ROW_CLASS = "flex min-w-0 flex-wrap items-center gap-2";
-var DM_BADGE_CLASS = "text-xs";
-var DM_PREVIEW_CLASS = "mt-1 max-w-full overflow-hidden text-ellipsis whitespace-nowrap";
-var A2A_CLASS = "mt-4 rounded-plate-lg border border-rule bg-surface p-3";
-var A2A_HEAD_CLASS = "mb-2 font-sans text-xs font-semibold text-fg-muted";
-var A2A_NAME_CLASS = "font-mono text-sm font-bold text-fg wrap-anywhere";
-var A2A_ID_CLASS = "font-mono text-xs text-fg-muted wrap-anywhere";
-var A2A_SKILLS_CLASS = "mt-1 font-mono text-xs text-fg-muted wrap-anywhere";
-var STAGE_CLASS = "my-2 rounded-plate border border-rule bg-surface p-3";
-var STAGE_TOOLS_CLASS = "mb-0 ml-4 mr-0 mt-2 list-disc pl-4 [&>li+li]:mt-1";
-var CARD_TAB_PARENT = "fleet-card--parent";
-var CARD_TAB_PLAIN = "fleet-card--plain";
+const A2A_CLASS = "mt-4 rounded-plate-lg border border-rule bg-surface p-3",
+  A2A_HEAD_CLASS = "mb-2 font-sans text-xs font-semibold text-fg-muted",
+  A2A_ID_CLASS = "font-mono text-xs text-fg-muted wrap-anywhere",
+  A2A_NAME_CLASS = "font-mono text-sm font-bold text-fg wrap-anywhere",
+  A2A_SKILLS_CLASS = "mt-1 font-mono text-xs text-fg-muted wrap-anywhere",
+  ACTIONS_CLASS = "toolbar-actions flex min-w-0 flex-wrap items-center gap-3",
+  CARD_CLASS = chrome.row + " cursor-pointer rounded-plate transition-colors hover:border-border hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-1",
+  CARD_MAIN_CLASS = "min-w-0 flex-1 basis-72",
+  CARD_TAB_PARENT = "fleet-card--parent",
+  CARD_TAB_PLAIN = "fleet-card--plain",
+  CHILD_CLASS = chrome.row + " py-1",
+  CHILD_GROUP_CLASS = "ml-4 mt-2 flex flex-col gap-2 border-l border-dashed border-rule pl-3",
+  DMS_CLASS = "mt-4 min-w-0",
+  DM_BADGE_CLASS = "text-xs",
+  DM_CARD_CLASS = "gap-3",
+  DM_LIST_CLASS = "mt-2 flex flex-col gap-2",
+  DM_PREVIEW_CLASS = "mt-1 max-w-full overflow-hidden text-ellipsis whitespace-nowrap",
+  DM_TITLE_ROW_CLASS = "flex min-w-0 flex-wrap items-center gap-2",
+  EXTRA_ROW_CLASS = chrome.row + " ml-4",
+  META_CLASS = "font-mono text-xs text-fg-muted tracking-wide tabular-nums wrap-anywhere",
+  NOTE_CLASS = "meta ml-4 mt-2 font-mono text-xs text-fg-muted",
+  ROSTER_CLASS = "min-w-0",
+  ROSTER_LIST_CLASS = "m-0 mt-2 list-none p-0 [&>li+li]:mt-2",
+  SKELETON_CLASS = "my-2 h-[2.4rem] rounded-plate border border-rule bg-surface-2",
+  SKELETON_SM_CLASS = "h-[1.2rem] max-w-72",
+  STAGE_CLASS = "my-2 rounded-plate border border-rule bg-surface p-3",
+  STAGE_TOOLS_CLASS = "mb-0 ml-4 mr-0 mt-2 list-disc pl-4 [&>li+li]:mt-1";
 
 
 var _navShowView = null;
+var _refreshAll = null;
 export function setNavShowView(fn) { _navShowView = typeof fn === "function" ? fn : null; }
 var _openRun = null;
 export function setOpenRun(fn) { _openRun = typeof fn === "function" ? fn : null; }
@@ -84,12 +85,55 @@ function fmtRunMeta(r) {
   return [kind, prov, dur].filter(Boolean).join(" \u00b7 ");
 }
 
+/**
+ * @param {string} tag Element name.
+ * @param {string} [cls] Class list, skipped when empty.
+ * @param {unknown} [text] Text content, skipped when null or undefined.
+ * @returns {HTMLElement} The new element.
+ */
 function el(tag, cls, text) {
   var n = document.createElement(tag);
   if (cls) n.className = cls;
   if (text != null) n.textContent = text;
   return n;
 }
+
+/**
+ * The "Try again" button every failed or unavailable load in this view ends with.
+ * @param {() => void} onClick What the click runs.
+ */
+const tryAgainButton = (onClick) => {
+  const retry = document.createElement("button");
+  retry.className = "secondary";
+  retry.textContent = "Try again";
+  retry.type = "button";
+  retry.addEventListener("click", onClick);
+
+  return retry;
+};
+
+const refreshAllIfReady = () => {
+  if (_refreshAll) {
+    _refreshAll();
+  }
+};
+
+/* Switch to a view through the app's navigator, falling back to the hash. */
+const navToView = (view) => {
+  try {
+    if (_navShowView) {
+      _navShowView(view);
+    } else if (typeof window.showView === "function") {
+      window.showView(view);
+    } else if (window.clankerApp && typeof window.clankerApp.showView === "function") {
+      window.clankerApp.showView(view);
+    } else {
+      window.location.hash = `#${view}`;
+    }
+  } catch {
+    window.location.hash = `#${view}`;
+  }
+};
 
 function skeleton(container, count) {
   container.textContent = "";
@@ -116,12 +160,9 @@ function renderRoster(container, status, a2a, cards) {
        happened yet": doRefresh routes its __err here only when the fetch
        resolved without an instance, and the line offered no way to retry
        it — the reader had to guess the page Refresh button was the undo. */
-    var noStatus = el("p", "run-empty", "No status yet. The roster could not be loaded. ");
-    var retryStatus = el("button", "secondary", "Try again");
-    retryStatus.type = "button";
-    retryStatus.addEventListener("click", function () { if (typeof _refreshAll === "function") _refreshAll(); });
-    noStatus.appendChild(retryStatus);
-    container.appendChild(noStatus);
+    const noStatus = el("p", "run-empty", "No status yet. The roster could not be loaded. ");
+    noStatus.append(tryAgainButton(refreshAllIfReady));
+    container.append(noStatus);
     // still render self card if available even when status missing
     if (a2a) renderA2ACard(container, a2a);
     return;
@@ -138,12 +179,12 @@ function renderRoster(container, status, a2a, cards) {
   }
   var peers = status.peers || [];
   if (!peers.length) {
-    var empty = el("p", "run-empty", "No peers configured. Add a peer in System → Config to see its status and skills here. ");
-    var go = el("button", "primary", "Open Config");
+    const empty = el("p", "run-empty", "No peers configured. Add a peer in System → Config to see its status and skills here. ");
+    const go = el("button", "primary", "Open Config");
     go.type = "button";
     go.addEventListener("click", navToSystemConfig);
-    empty.appendChild(go);
-    container.appendChild(empty);
+    empty.append(go);
+    container.append(empty);
   } else {
     var ul = el("ul", ROSTER_LIST_CLASS);
     ul.setAttribute("role", "list");
@@ -202,12 +243,7 @@ function renderA2ACard(container, card) {
 }
 
 function navToSystemConfig() {
-  try {
-    if (_navShowView) _navShowView("system");
-    else if (typeof window.showView === "function") window.showView("system");
-    else if (window.clankerApp && typeof window.clankerApp.showView === "function") window.clankerApp.showView("system");
-    else window.location.hash = "#system";
-  } catch (_) { window.location.hash = "#system"; }
+  navToView("system");
   var target = document.getElementById("config-editor-section");
   if (!target || !target.scrollIntoView) return;
   var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -216,20 +252,10 @@ function navToSystemConfig() {
 function isDmRoom(room) { return typeof room === "string" && room.indexOf("dm:") === 0; }
 function dmNames(room) { return isDmRoom(room) ? room.slice(3).split("|").join(" \u2194 ") : room; }
 function navToChat() {
-  try {
-    if (_navShowView) _navShowView("chat");
-    else if (typeof window.showView === "function") window.showView("chat");
-    else if (window.clankerApp && typeof window.clankerApp.showView === "function") window.clankerApp.showView("chat");
-    else window.location.hash = "#chat";
-  } catch (_) { window.location.hash = "#chat"; }
+  navToView("chat");
 }
 function navToRooms(room) {
-  try {
-    if (_navShowView) _navShowView("rooms");
-    else if (typeof window.showView === "function") window.showView("rooms");
-    else if (window.clankerApp && typeof window.clankerApp.showView === "function") window.clankerApp.showView("rooms");
-    else window.location.hash = "#rooms";
-  } catch (_) { window.location.hash = "#rooms"; }
+  navToView("rooms");
   if (!room) return;
   var sel = document.getElementById("chat-room");
   if (!sel) return;
@@ -263,17 +289,12 @@ function renderDMs(container, chatData) {
        offered no way back either way. Name both causes and give the two
        next actions the sibling empties in this view already use: Config
        for the toggle, Refresh for the retry. */
-    var off = el("p", "run-empty", "DMs unavailable. If the chat module is off, enable it in Config; otherwise the rooms list failed to load. ");
-    var goConfig = el("button", "primary", "Open Config");
+    const off = el("p", "run-empty", "DMs unavailable. If the chat module is off, enable it in Config; otherwise the rooms list failed to load. ");
+    const goConfig = el("button", "primary", "Open Config");
     goConfig.type = "button";
     goConfig.addEventListener("click", navToSystemConfig);
-    off.appendChild(goConfig);
-    off.appendChild(document.createTextNode(" "));
-    var retry = el("button", "secondary", "Try again");
-    retry.type = "button";
-    retry.addEventListener("click", function () { if (typeof _refreshAll === "function") _refreshAll(); });
-    off.appendChild(retry);
-    container.appendChild(off);
+    off.append(goConfig, " ", tryAgainButton(refreshAllIfReady));
+    container.append(off);
     return;
   }
   var norm = normalizeChatData(chatData);
@@ -285,12 +306,12 @@ function renderDMs(container, chatData) {
   var subs = norm.subscribed || [];
   var dmRooms = rooms.filter(function (r) { return isDmRoom(r.room); });
   if (!dmRooms.length) {
-    var empty = el("p", "run-empty", "No DM channels yet. Open a peer in Rooms and send the first message. ");
-    var goRooms = el("button", "primary", "Open Rooms");
+    const empty = el("p", "run-empty", "No DM channels yet. Open a peer in Rooms and send the first message. ");
+    const goRooms = el("button", "primary", "Open Rooms");
     goRooms.type = "button";
-    goRooms.addEventListener("click", function () { navToRooms(); });
-    empty.appendChild(goRooms);
-    container.appendChild(empty);
+    goRooms.addEventListener("click", () => { navToRooms(); });
+    empty.append(goRooms);
+    container.append(empty);
     if (rooms.length && !dmRooms.length) {
       var hint = el("p", META_CLASS, plural(rooms.length, { one: "room", other: "rooms" }) + ", none are DMs.");
       container.appendChild(hint);
@@ -357,12 +378,12 @@ function renderRuns(container, detailNode, runs) {
   container.textContent = "";
   if (_subProbeObserver) { _subProbeObserver.disconnect(); _subProbeObserver = null; }
   if (!runs.length) {
-    var empty = el("p", "run-empty", "No runs recorded yet. Start a task in Chat to watch its agent tree here. ");
-    var goChat = el("button", "primary", "Open Chat");
+    const empty = el("p", "run-empty", "No runs recorded yet. Start a task in Chat to watch its agent tree here. ");
+    const goChat = el("button", "primary", "Open Chat");
     goChat.type = "button";
     goChat.addEventListener("click", navToChat);
-    empty.appendChild(goChat);
-    container.appendChild(empty);
+    empty.append(goChat);
+    container.append(empty);
     return;
   }
   var grouped = groupRuns(runs);
@@ -381,17 +402,16 @@ function renderRuns(container, detailNode, runs) {
         var body = g.text ? JSON.parse(g.text) : g;
         renderSimpleGraph(detailNode, body);
       }).catch(function (e) {
-        // Same shape as every other failed load (showLoadError): a dead-end
-        // sentence with the run's own Open button still visible above it
-        // leaves the retry as "click the same button again and hope", with
-        // nothing saying that is the way out.
+        /*
+         * Same shape as every other failed load (showLoadError): a dead-end
+         * sentence with the run's own Open button still visible above it
+         * leaves the retry as "click the same button again and hope", with
+         * nothing saying that is the way out.
+         */
         detailNode.textContent = "";
-        var p = el("p", "run-empty", "Could not load " + id + ": " + e.message + " ");
-        var retry = el("button", "secondary", "Try again");
-        retry.type = "button";
-        retry.addEventListener("click", function () { openRun(id); });
-        p.appendChild(retry);
-        detailNode.appendChild(p);
+        const p = el("p", "run-empty", "Could not load " + id + ": " + e.message + " ");
+        p.append(tryAgainButton(() => { openRun(id); }));
+        detailNode.append(p);
       });
       return;
     }
@@ -404,12 +424,9 @@ function renderRuns(container, detailNode, runs) {
       // The Runs path above says so; leaving this half silent made the same
       // click a working button in one view and a dead one in the other.
       detailNode.textContent = "";
-      var p = el("p", "run-empty", "Could not load " + id + ": " + e.message + " ");
-      var retry = el("button", "secondary", "Try again");
-      retry.type = "button";
-      retry.addEventListener("click", function () { openRun(id); });
-      p.appendChild(retry);
-      detailNode.appendChild(p);
+      const p = el("p", "run-empty", "Could not load " + id + ": " + e.message + " ");
+      p.append(tryAgainButton(() => { openRun(id); }));
+      detailNode.append(p);
     });
   }
 
@@ -495,11 +512,13 @@ function renderRuns(container, detailNode, runs) {
     }
   });
 
-  // Sub-run ids only appear inside a run's node output, so finding them costs
-  // one graph fetch per childless card. Doing that at render time issued one
-  // request per run in the list (up to the 200 the janitor keeps), and each
-  // one loads and compiles a wasm guest server-side. Probe only the cards the
-  // operator actually scrolls to, once each.
+  /*
+   * Sub-run ids only appear inside a run's node output, so finding them costs
+   * one graph fetch per childless card. Doing that at render time issued one
+   * request per run in the list (up to the 200 the janitor keeps), and each
+   * one loads and compiles a wasm guest server-side. Probe only the cards the
+   * operator actually scrolls to, once each.
+   */
   function probeSubRuns(card, runId) {
     if (typeof IntersectionObserver !== "function") { loadSubRuns(runId); return; }
     if (!_subProbeObserver) {
@@ -547,15 +566,14 @@ function renderRuns(container, detailNode, runs) {
         container.appendChild(row2);
       });
     }).catch(function (e) {
-      // This probe is invisible until it scrolls into view, so a failure
-      // here had no retry at all: two stacked error paragraphs with no way
-      // to re-probe, while every other failed load in the app offers one.
-      var p = el("p", "run-empty", "Could not load the sub-runs for " + runId + ": " + e.message + " ");
-      var retry = el("button", "secondary", "Try again");
-      retry.type = "button";
-      retry.addEventListener("click", function () { p.remove(); loadSubRuns(runId); });
-      p.appendChild(retry);
-      container.appendChild(p);
+      /*
+       * This probe is invisible until it scrolls into view, so a failure
+       * here had no retry at all: two stacked error paragraphs with no way
+       * to re-probe, while every other failed load in the app offers one.
+       */
+      const p = el("p", "run-empty", "Could not load the sub-runs for " + runId + ": " + e.message + " ");
+      p.append(tryAgainButton(() => { p.remove(); loadSubRuns(runId); }));
+      container.append(p);
     });
   }
 }
@@ -572,28 +590,23 @@ function renderSimpleGraph(container, g) {
        is looking at a run they opened expecting steps. Name the likely
        cause (a run that stopped before its first step) and send them to
        the Runs list, where the other runs are. */
-    var empty = el("p", "run-empty", "No nodes recorded. This run may have stopped before its first step. ");
-    var goRuns = el("button", "primary", "Open Runs");
+    const empty = el("p", "run-empty", "No nodes recorded. This run may have stopped before its first step. ");
+    const goRuns = el("button", "primary", "Open Runs");
     goRuns.type = "button";
-    goRuns.addEventListener("click", function () {
-      try {
-        if (_navShowView) _navShowView("runs");
-        else if (typeof window.showView === "function") window.showView("runs");
-        else if (window.clankerApp && typeof window.clankerApp.showView === "function") window.clankerApp.showView("runs");
-        else window.location.hash = "#runs";
-      } catch (_) { window.location.hash = "#runs"; }
-    });
-    empty.appendChild(goRuns);
-    container.appendChild(empty);
+    goRuns.addEventListener("click", () => { navToView("runs"); });
+    empty.append(goRuns);
+    container.append(empty);
     return;
   }
   var stages = [];
   var final = null;
   nodes.forEach(function (n) {
     if (n.kind === "llm") stages.push({ llm: n, tools: [] });
-    // Same three step kinds the run graph lists: a verdict and an answered ask
-    // are steps of their iteration, and the `FAIL` marker below is a check
-    // node's whole point.
+    /*
+     * Same three step kinds the run graph lists: a verdict and an answered ask
+     * are steps of their iteration, and the `FAIL` marker below is a check
+     * node's whole point.
+     */
     else if ((n.kind === "tool" || n.kind === "check" || n.kind === "decision") && stages.length) stages[stages.length - 1].tools.push(n);
     else if (n.kind === "final") final = n;
   });
@@ -630,8 +643,6 @@ function renderSimpleGraph(container, g) {
   container.appendChild(close);
 }
 
-var _refreshAll = null;
-
 export function refreshFleet() {
   // Re-entering the view re-arms the mesh poll that stopFleet cleared.
   startMeshTimer();
@@ -651,11 +662,13 @@ function _toolBucket(label){
   return "tool";
 }
 
-// The canvas palette is seeded from the active theme's computed tokens each
-// frame, never a fixed dark ramp, so a light data-theme paints a light floor
-// and the status hues follow --ok/--warn/--accent and stay re-tunable. Frames
-// re-read the tokens on every draw; reduced-motion static frames are re-seeded
-// by the theme observer registered in initFleet.
+/*
+ * The canvas palette is seeded from the active theme's computed tokens each
+ * frame, never a fixed dark ramp, so a light data-theme paints a light floor
+ * and the status hues follow --ok/--warn/--accent and stay re-tunable. Frames
+ * re-read the tokens on every draw; reduced-motion static frames are re-seeded
+ * by the theme observer registered in initFleet.
+ */
 function _floorTheme() {
   return {
     bg: themeToken("--surface-2"),
