@@ -5,11 +5,8 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { applyDoneStats, applyLiveUsage, beginLiveTurn, emptyRunMetrics, estTokens, formatRunMetricsParts, fmtTok, liveElapsedMs, noteFirstToken, noteLiveChars } from "./run-metrics.js";
 
-const here = dirname(fileURLToPath(import.meta.url));
-
-function formatRunMetrics(m, now) {
-  return formatRunMetricsParts(m, now).map(function (p) { return p.text; }).join(" | ");
-}
+const formatRunMetrics = (m, now) => formatRunMetricsParts(m, now).map((p) => p.text).join(" | "),
+  here = dirname(fileURLToPath(import.meta.url));
 
 const app = readFileSync(join(here, "..", "app.js"), "utf8");
 
