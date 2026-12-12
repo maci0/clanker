@@ -119,7 +119,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
     // file had been lost. Asking for that has to be deliberate.
     if (!overwrite and kindOf(alloc, to) != null) {
         var buf: [200]u8 = undefined;
-        const msg = std.fmt.bufPrint(&buf, "{s} already exists; pass overwrite: true to replace it, or pick a destination that does not", .{to}) catch
+        const msg = std.mem.print(&buf, "{s} already exists; pass overwrite: true to replace it, or pick a destination that does not", .{to}) catch
             "the destination already exists; pass overwrite: true to replace it";
         return lib.fail(out, msg);
     }

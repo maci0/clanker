@@ -69,7 +69,7 @@ const Slot = struct {
 };
 
 var table_mu: std.atomic.Mutex = .unlocked;
-var slots: [max_slots]Slot = [_]Slot{.{}} ** max_slots;
+var slots: [max_slots]Slot = @splat(.{});
 
 fn lock() void {
     while (!table_mu.tryLock()) std.Thread.yield() catch {};

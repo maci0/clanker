@@ -324,9 +324,9 @@ fn status(obj: std.json.Value, out: *lib.Out) !void {
     var date_buf: [16]u8 = undefined;
     const date = doc.isoDate(@trunc(lib.nowSeconds()), &date_buf);
     const line = if (note.len > 0)
-        try std.fmt.allocPrint(lib.alloc, "{s} on {s}. {s}", .{ label, date, note })
+        try lib.alloc.print("{s} on {s}. {s}", .{ label, date, note })
     else
-        try std.fmt.allocPrint(lib.alloc, "{s} on {s}.", .{ label, date });
+        try lib.alloc.print("{s} on {s}.", .{ label, date });
 
     var updated: std.Io.Writer.Allocating = .init(lib.alloc);
     defer updated.deinit();
@@ -395,7 +395,7 @@ fn rename(obj: std.json.Value, out: *lib.Out) !void {
         try doc.markMissingToolSlug(lib.alloc, slug_raw)
     else
         slug_raw;
-    const new_path = try std.fmt.allocPrint(lib.alloc, "{s}/{s}.md", .{ dir, slug });
+    const new_path = try lib.alloc.print("{s}/{s}.md", .{ dir, slug });
     if (std.mem.eql(u8, new_path, path)) return lib.fail(out, "the record already has that name");
     if (lib.fsRead(new_path)) |_| {
         return lib.fail(out, "a record already exists at the new name");
@@ -495,8 +495,8 @@ fn labelFor(wanted: []const u8) ?[]const u8 {
 fn setInventoryStatus(kind: []const u8, link: []const u8, label: []const u8) !bool {
     return records_grep.setIndexStatus(
         reports_dir ++ "/README.md",
-        try std.fmt.allocPrint(lib.alloc, "<!-- inventory:{s}:start -->", .{kind}),
-        try std.fmt.allocPrint(lib.alloc, "<!-- inventory:{s}:end -->", .{kind}),
+        try lib.alloc.print("<!-- inventory:{s}:start -->", .{kind}),
+        try lib.alloc.print("<!-- inventory:{s}:end -->", .{kind}),
         link,
         label,
     );
@@ -512,17 +512,17 @@ fn targetFor(kind: []const u8, slug: []const u8) ?Target {
     if (std.mem.eql(u8, kind, "bug")) {
         if (!isDatedSlug(slug)) return null;
         return .{
-            .path = std.fmt.allocPrint(lib.alloc, "{s}/bugs/{s}.md", .{ reports_dir, slug }) catch return null,
+            .path = lib.alloc.print("{s}/bugs/{s}.md", .{ reports_dir, slug }) catch return null,
             .index_path = reports_dir ++ "/README.md",
-            .index_link = std.fmt.allocPrint(lib.alloc, "bugs/{s}.md", .{slug}) catch return null,
+            .index_link = lib.alloc.print("bugs/{s}.md", .{slug}) catch return null,
         };
     }
     if (std.mem.eql(u8, kind, "investigation")) {
         if (!isDatedSlug(slug)) return null;
         return .{
-            .path = std.fmt.allocPrint(lib.alloc, "{s}/investigations/{s}.md", .{ reports_dir, slug }) catch return null,
+            .path = lib.alloc.print("{s}/investigations/{s}.md", .{ reports_dir, slug }) catch return null,
             .index_path = reports_dir ++ "/README.md",
-            .index_link = std.fmt.allocPrint(lib.alloc, "investigations/{s}.md", .{slug}) catch return null,
+            .index_link = lib.alloc.print("investigations/{s}.md", .{slug}) catch return null,
         };
     }
     if (std.mem.eql(u8, kind, "missing-tool")) {
@@ -532,17 +532,17 @@ fn targetFor(kind: []const u8, slug: []const u8) ?Target {
         // findable by name, and that is enforced here, not trusted.
         const marked = doc.markMissingToolSlug(lib.alloc, slug) catch return null;
         return .{
-            .path = std.fmt.allocPrint(lib.alloc, "{s}/investigations/{s}.md", .{ reports_dir, marked }) catch return null,
+            .path = lib.alloc.print("{s}/investigations/{s}.md", .{ reports_dir, marked }) catch return null,
             .index_path = reports_dir ++ "/README.md",
-            .index_link = std.fmt.allocPrint(lib.alloc, "investigations/{s}.md", .{marked}) catch return null,
+            .index_link = lib.alloc.print("investigations/{s}.md", .{marked}) catch return null,
         };
     }
     if (std.mem.eql(u8, kind, "runbook")) {
         if (!isSlug(slug)) return null;
         return .{
-            .path = std.fmt.allocPrint(lib.alloc, "{s}/{s}.md", .{ runbooks_dir, slug }) catch return null,
+            .path = lib.alloc.print("{s}/{s}.md", .{ runbooks_dir, slug }) catch return null,
             .index_path = runbooks_dir ++ "/README.md",
-            .index_link = std.fmt.allocPrint(lib.alloc, "{s}.md", .{slug}) catch return null,
+            .index_link = lib.alloc.print("{s}.md", .{slug}) catch return null,
         };
     }
     return null;
@@ -588,8 +588,8 @@ fn renderScaffold(w: *std.Io.Writer, kind: []const u8, title: []const u8, summar
 
 fn addToInventory(kind: []const u8, target: Target, title: []const u8) !bool {
     const idx = try records_grep.readIndex(target.index_path);
-    const marker = try std.fmt.allocPrint(lib.alloc, "<!-- inventory:{s}:start -->", .{kind});
-    const end_marker = try std.fmt.allocPrint(lib.alloc, "<!-- inventory:{s}:end -->", .{kind});
+    const marker = try lib.alloc.print("<!-- inventory:{s}:start -->", .{kind});
+    const end_marker = try lib.alloc.print("<!-- inventory:{s}:end -->", .{kind});
     const start = std.mem.find(u8, idx.text, marker) orelse return false;
     const content_start = start + marker.len;
     const rel_end = std.mem.find(u8, idx.text[content_start..], end_marker) orelse return false;

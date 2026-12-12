@@ -173,18 +173,18 @@ test "forCaller masks the whole run of a long credential, not a prefix" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const token = "eyJhbGciOiJIUzI1NiJ9" ++ ("A" ** 40) ++ "." ++ ("B" ** 40) ++ "." ++ ("C" ** 40);
-    const msg = try std.fmt.allocPrint(arena, "denied: Bearer {s} end", .{token});
+    const token = "eyJhbGciOiJIUzI1NiJ9" ++ (&@as([40]u8, @splat('A'))) ++ "." ++ (&@as([40]u8, @splat('B'))) ++ "." ++ (&@as([40]u8, @splat('C')));
+    const msg = try arena.print("denied: Bearer {s} end", .{token});
     const out = try forCaller(arena, msg);
-    try std.testing.expect(std.mem.indexOf(u8, out, "B" ** 40) == null);
-    try std.testing.expect(std.mem.indexOf(u8, out, "C" ** 40) == null);
+    try std.testing.expect(std.mem.indexOf(u8, out, &@as([40]u8, @splat('B'))) == null);
+    try std.testing.expect(std.mem.indexOf(u8, out, &@as([40]u8, @splat('C'))) == null);
     try std.testing.expect(std.mem.indexOf(u8, out, "[redacted]") != null);
     try std.testing.expect(std.mem.endsWith(u8, out, " end"));
 
-    const key = "sk-" ++ ("x" ** 200);
-    const msg2 = try std.fmt.allocPrint(arena, "bad key {s} rejected", .{key});
+    const key = "sk-" ++ (&@as([200]u8, @splat('x')));
+    const msg2 = try arena.print("bad key {s} rejected", .{key});
     const out2 = try forCaller(arena, msg2);
-    try std.testing.expect(std.mem.indexOf(u8, out2, "x" ** 50) == null);
+    try std.testing.expect(std.mem.indexOf(u8, out2, &@as([50]u8, @splat('x'))) == null);
 }
 
 test "a short run after a scheme is not masked" {
@@ -221,26 +221,26 @@ test "caps never cut through a multibyte character" {
     // which std.json.Stringify silently degrades to a byte-number array when
     // serializing the token_stats.jsonl record (and stderr gets the raw
     // split bytes); the cap must back up to the previous codepoint boundary.
-    const msg = "x" ** 255 ++ "\u{E9}" ++ "y";
+    const msg = &@as([255]u8, @splat('x')) ++ "\u{E9}" ++ "y";
     try std.testing.expect(msg.len > max_log_detail_len);
     var log_buf: [max_log_detail_len]u8 = undefined;
     const log_out = forLog(&log_buf, msg);
     try std.testing.expect(std.unicode.utf8ValidateSlice(log_out));
     try std.testing.expectEqual(@as(usize, 255), log_out.len);
-    try std.testing.expectEqualStrings("x" ** 255, log_out);
+    try std.testing.expectEqualStrings(&@as([255]u8, @splat('x')), log_out);
 
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     // forCaller's cap is 512: a 2-byte char straddling that cut backs up too.
-    const caller_msg = "x" ** 511 ++ "\u{E9}" ++ "y";
+    const caller_msg = &@as([511]u8, @splat('x')) ++ "\u{E9}" ++ "y";
     const caller_out = try forCaller(arena, caller_msg);
     try std.testing.expect(std.unicode.utf8ValidateSlice(caller_out));
     try std.testing.expectEqual(@as(usize, 511), caller_out.len);
-    try std.testing.expectEqualStrings("x" ** 511, caller_out);
+    try std.testing.expectEqualStrings(&@as([511]u8, @splat('x')), caller_out);
 
     // A 3-byte char straddling the cut backs up over its lead byte too.
-    const wide = "x" ** 255 ++ "\u{4E2D}" ++ "y"; // 中
+    const wide = &@as([255]u8, @splat('x')) ++ "\u{4E2D}" ++ "y"; // 中
     const wide_out = forLog(&log_buf, wide);
     try std.testing.expect(std.unicode.utf8ValidateSlice(wide_out));
     try std.testing.expectEqual(@as(usize, 255), wide_out.len);

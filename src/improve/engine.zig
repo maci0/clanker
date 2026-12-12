@@ -657,8 +657,7 @@ pub const Engine = struct {
 
             consecutive_failed = if (last_outcome == .accepted or last_outcome == .no_change) 0 else consecutive_failed + 1;
             if (consecutive_failed >= stuck_hint_threshold) {
-                self.stuck_hint = try std.fmt.allocPrint(
-                    self.arena,
+                self.stuck_hint = try self.arena.print(
                     "You have had {d} consecutive failed iterations. If your last few proposals were variations on the same idea, that idea is not working here -- stop refining it and propose something in a genuinely different file or area instead.",
                     .{consecutive_failed},
                 );
@@ -708,7 +707,7 @@ pub const Engine = struct {
         if (self.cfg.agent.git_commit and after.total > 0 and after.score >= @as(f64, @floatFromInt(after.total))) {
             if (self.worktree) |wt| {
                 if (!wt.merged and wt.hasStrandedCommits(self.ctx.gpa, self.ctx.io)) {
-                    const msg = std.fmt.allocPrint(self.arena, "clanker: fold in {s} (no promotion; gate green)", .{wt.branch}) catch "clanker: fold in an isolated improve-self branch";
+                    const msg = self.arena.print("clanker: fold in {s} (no promotion; gate green)", .{wt.branch}) catch "clanker: fold in an isolated improve-self branch";
                     wt.mergeBack(self.ctx.gpa, self.ctx.io, msg);
                 }
             }
@@ -727,16 +726,16 @@ pub const Engine = struct {
         // message. Sent the other way round, as one user message beginning
         // with the instruction, every attempt re-billed the whole context at
         // full price, which is why this path ran at a 0% cache hit rate.
-        const system_prompt = try std.fmt.allocPrint(self.arena, improve_system_fmt, .{ improve_system, context.bulk });
+        const system_prompt = try self.arena.print(improve_system_fmt, .{ improve_system, context.bulk });
         const focus_prompt = if (context.focus.len > 0)
-            try std.fmt.allocPrint(self.arena, improve_focus_fmt, .{context.focus})
+            try self.arena.print(improve_focus_fmt, .{context.focus})
         else
             "";
         // What earlier runs already did and where they failed. Volatile, so it
         // belongs in the user half with the instruction, not in the cached
         // system half.
         const history_block = self.hist.recentSummary(self.arena, 12) catch "";
-        const user_prompt = try std.fmt.allocPrint(self.arena, improve_user_fmt, .{
+        const user_prompt = try self.arena.print(improve_user_fmt, .{
             opts.instructions,
             self.plan_current,
             gate_tail,
@@ -753,7 +752,7 @@ pub const Engine = struct {
         // ("System message must be at the beginning"), so the focus pin rides
         // inside the single system message instead of as a second system turn.
         const system_content = if (focus_prompt.len > 0)
-            try std.fmt.allocPrint(self.arena, "{s}\n\n{s}", .{ system_prompt, focus_prompt })
+            try self.arena.print("{s}\n\n{s}", .{ system_prompt, focus_prompt })
         else
             system_prompt;
         const messages = [_]types.Message{
@@ -879,14 +878,13 @@ pub const Engine = struct {
             // question, so say why and make the next call produce a patch.
             log.log(.warn, "file request added nothing new; asking for a patch instead", .{});
             const too_large_note = if (too_large.items.len > 0)
-                try std.fmt.allocPrint(self.arena, " Some of those files are too large to include in this context: {s}.", .{try std.mem.join(self.arena, ", ", too_large.items)})
+                try self.arena.print(" Some of those files are too large to include in this context: {s}.", .{try std.mem.join(self.arena, ", ", too_large.items)})
             else
                 "";
-            self.feedback = try std.fmt.allocPrint(
-                self.arena,
+            self.feedback = try self.arena.print(
                 "You asked for files instead of a patch, but none could be added.{s}{s}{s}Propose the patch now with what is already in the context above, or answer that no changes are needed.",
                 .{
-                    if (refused) |r| try std.fmt.allocPrint(self.arena, " \"{s}\" is outside the readable surface.", .{r}) else "",
+                    if (refused) |r| try self.arena.print(" \"{s}\" is outside the readable surface.", .{r}) else "",
                     if (missing.items.len > 0) " Some of those paths do not exist in this repository." else "",
                     too_large_note,
                 },
@@ -920,11 +918,10 @@ pub const Engine = struct {
                 const id = self.newId() catch null;
                 if (id) |owned_id| {
                     defer self.ctx.gpa.free(owned_id);
-                    self.hist.append(owned_id, .failed, opts.instructions, "propose a change outside the modifiable surface", &.{bad}, 0, 0, try std.fmt.allocPrint(self.arena, "\"{s}\" is not allowed to write", .{bad}), &.{}, null) catch |herr|
+                    self.hist.append(owned_id, .failed, opts.instructions, "propose a change outside the modifiable surface", &.{bad}, 0, 0, try self.arena.print("\"{s}\" is not allowed to write", .{bad}), &.{}, null) catch |herr|
                         log.log(.warn, "history append failed: {s}", .{@errorName(herr)});
                 }
-                self.feedback = try std.fmt.allocPrint(
-                    self.arena,
+                self.feedback = try self.arena.print(
                     "You proposed a change to \"{s}\", which you are not allowed to write.\n" ++
                         "{s}\n" ++
                         "Pick a different file, or say no changes are needed.",
@@ -948,8 +945,7 @@ pub const Engine = struct {
                 while (start < json_text.len and (json_text[start] & 0xC0) == 0x80) start += 1;
                 break :blk json_text[start..];
             } else "";
-            self.feedback = try std.fmt.allocPrint(
-                self.arena,
+            self.feedback = try self.arena.print(
                 "Your previous response was not a valid patch proposal: {s}.\n" ++
                     "Respond with ONLY the JSON object described above.\n" ++
                     "Every character of a file's new content goes in the \"new\" string, so each \" inside it must be written \\\" and each newline \\n. A descriptor file (.tool.json) is mostly quotes; escape them all.\n" ++
@@ -961,7 +957,7 @@ pub const Engine = struct {
             // JSON lecture just above would only send it back to the same
             // wall; say what actually happened and ask for the answer to fit.
             if (std.mem.eql(u8, resp.finish_reason orelse "", "length")) {
-                self.feedback = try std.fmt.allocPrint(self.arena, "Your previous response was cut off by the output limit before the JSON object was complete ({s}). Keep your reasoning short and emit ONLY the complete JSON object described above.", .{@errorName(err)});
+                self.feedback = try self.arena.print("Your previous response was cut off by the output limit before the JSON object was complete ({s}). Keep your reasoning short and emit ONLY the complete JSON object described above.", .{@errorName(err)});
             }
             if (err == error.NoChanges) return .no_change;
             // Same class of bug the path-rejection arm above used to have:
@@ -999,11 +995,10 @@ pub const Engine = struct {
                 const reject_id = self.newId() catch null;
                 if (reject_id) |owned_id| {
                     defer self.ctx.gpa.free(owned_id);
-                    self.hist.append(owned_id, .failed, opts.instructions, "rewrite an existing eval", &.{c.file}, 0, 0, try std.fmt.allocPrint(self.arena, "\"{s}\" may not be rewritten", .{c.file}), &.{}, null) catch |herr|
+                    self.hist.append(owned_id, .failed, opts.instructions, "rewrite an existing eval", &.{c.file}, 0, 0, try self.arena.print("\"{s}\" may not be rewritten", .{c.file}), &.{}, null) catch |herr|
                         log.log(.warn, "history append failed: {s}", .{@errorName(herr)});
                 }
-                self.feedback = try std.fmt.allocPrint(
-                    self.arena,
+                self.feedback = try self.arena.print(
                     "You tried to rewrite \"{s}\". Files under evals/ are the gate your own work is measured against: you may create a new one, never change or remove an existing one.\n{s}",
                     .{ c.file, surface_rules },
                 );
@@ -1059,7 +1054,7 @@ pub const Engine = struct {
 
         const id = try self.newId();
         defer self.ctx.gpa.free(id);
-        const staging = try std.fmt.allocPrint(self.ctx.gpa, "state/staging/{s}", .{id});
+        const staging = try self.ctx.gpa.print("state/staging/{s}", .{id});
         defer self.ctx.gpa.free(staging);
         try self.prepareStaging(staging);
 
@@ -1069,8 +1064,7 @@ pub const Engine = struct {
         self.applyPatch(staging, proposal.changes) catch |err| {
             log.log(.error_, "applying patch failed: {s}", .{@errorName(err)});
             try self.hist.append(id, .failed, opts.instructions, proposal.summary, proposalChangedPathsSlice(self.arena, proposal.changes) catch &.{}, 0, 0, @errorName(err), fingerprints, null);
-            self.feedback = try std.fmt.allocPrint(
-                self.arena,
+            self.feedback = try self.arena.print(
                 "Your previous patch failed to apply: {s}. The \"old\" text of every change must match the current file byte for byte, including whitespace. Re-read the file content shown above and match it exactly, or propose a different change.",
                 .{@errorName(err)},
             );
@@ -1092,8 +1086,7 @@ pub const Engine = struct {
         if (try self.brokenInvariant(staged_dir, proposal.changes)) |bad| {
             log.log(.warn, "proposal rejected: it removes '{s}' from {s}", .{ bad.needle, bad.file });
             try self.hist.append(id, .failed, opts.instructions, proposal.summary, proposalChangedPathsSlice(self.arena, proposal.changes) catch &.{}, 0, 0, bad.needle, fingerprints, null);
-            self.feedback = try std.fmt.allocPrint(
-                self.arena,
+            self.feedback = try self.arena.print(
                 "Your patch removed \"{s}\" from {s}. That call is part of the gate every improvement has to pass, including this one. Keep it and re-propose.",
                 .{ bad.needle, bad.file },
             );
@@ -1112,7 +1105,7 @@ pub const Engine = struct {
             log.log(.error_, "staging build failed:", .{});
             log.log(.error_, "{s}", .{tail});
             try self.hist.append(id, .failed, opts.instructions, proposal.summary, proposalChangedPathsSlice(self.arena, proposal.changes) catch &.{}, 0, 0, tail, fingerprints, null);
-            self.feedback = try std.fmt.allocPrint(self.arena, "Your previous patch was applied but {s}:\n{s}\nFix exactly that and re-propose.{s}", .{ "the staged tree did not compile", tail, self.stdSymbolHelp(tail) });
+            self.feedback = try self.arena.print("Your previous patch was applied but {s}:\n{s}\nFix exactly that and re-propose.{s}", .{ "the staged tree did not compile", tail, self.stdSymbolHelp(tail) });
             self.removeTree(staging);
             return .failed;
         }
@@ -1129,7 +1122,7 @@ pub const Engine = struct {
             log.log(.error_, "staging tools build failed:", .{});
             log.log(.error_, "{s}", .{tail});
             try self.hist.append(id, .failed, opts.instructions, proposal.summary, proposalChangedPathsSlice(self.arena, proposal.changes) catch &.{}, 0, 0, tail, fingerprints, null);
-            self.feedback = try std.fmt.allocPrint(self.arena, "Your previous patch was applied but {s}:\n{s}\nFix exactly that and re-propose.{s}", .{ "the staged tools did not compile", tail, self.stdSymbolHelp(tail) });
+            self.feedback = try self.arena.print("Your previous patch was applied but {s}:\n{s}\nFix exactly that and re-propose.{s}", .{ "the staged tools did not compile", tail, self.stdSymbolHelp(tail) });
             self.removeTree(staging);
             return .failed;
         }
@@ -1153,10 +1146,10 @@ pub const Engine = struct {
             var desc_check = try gate_checks.toolDescriptorGate(self.ctx.gpa, self.ctx.io, staged_dir, desc_dir);
             defer desc_check.deinit(self.ctx.gpa);
             if (!desc_check.ok) {
-                const desc_detail = try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ desc_dir, desc_check.detail });
+                const desc_detail = try self.arena.print("{s}: {s}", .{ desc_dir, desc_check.detail });
                 log.log(.error_, "tool descriptor check failed: {s}", .{desc_detail});
                 try self.hist.append(id, .failed, opts.instructions, proposal.summary, proposalChangedPathsSlice(self.arena, proposal.changes) catch &.{}, 0, 0, desc_detail, fingerprints, null);
-                self.feedback = try std.fmt.allocPrint(self.arena, "Your previous patch was applied but the tool manifests are inconsistent:\n{s}\nFix exactly that and re-propose.", .{desc_detail});
+                self.feedback = try self.arena.print("Your previous patch was applied but the tool manifests are inconsistent:\n{s}\nFix exactly that and re-propose.", .{desc_detail});
                 self.removeTree(staging);
                 return .failed;
             }
@@ -1170,7 +1163,7 @@ pub const Engine = struct {
             log.log(.error_, "staging tests failed:", .{});
             log.log(.error_, "{s}", .{tail});
             try self.hist.append(id, .failed, opts.instructions, proposal.summary, proposalChangedPathsSlice(self.arena, proposal.changes) catch &.{}, 0, 0, tail, fingerprints, null);
-            self.feedback = try std.fmt.allocPrint(self.arena, "Your previous patch was applied but {s}:\n{s}\nFix exactly that and re-propose.", .{ "the staged tests failed", tail });
+            self.feedback = try self.arena.print("Your previous patch was applied but {s}:\n{s}\nFix exactly that and re-propose.", .{ "the staged tests failed", tail });
             self.removeTree(staging);
             return .failed;
         }
@@ -1184,7 +1177,7 @@ pub const Engine = struct {
             log.log(.error_, "staging fmt check failed:", .{});
             log.log(.error_, "{s}", .{tail});
             try self.hist.append(id, .failed, opts.instructions, proposal.summary, proposalChangedPathsSlice(self.arena, proposal.changes) catch &.{}, 0, 0, tail, fingerprints, null);
-            self.feedback = try std.fmt.allocPrint(self.arena, "Your previous patch was applied but {s}:\n{s}\nFix exactly that and re-propose.", .{ "zig fmt rejected your formatting", tail });
+            self.feedback = try self.arena.print("Your previous patch was applied but {s}:\n{s}\nFix exactly that and re-propose.", .{ "zig fmt rejected your formatting", tail });
             self.removeTree(staging);
             return .failed;
         }
@@ -1195,7 +1188,7 @@ pub const Engine = struct {
             const tail = try errorTail(self.arena, lint_check.detail);
             log.log(.error_, "staging lint failed: {s}", .{tail});
             try self.hist.append(id, .failed, opts.instructions, proposal.summary, proposalChangedPathsSlice(self.arena, proposal.changes) catch &.{}, 0, 0, tail, fingerprints, null);
-            self.feedback = try std.fmt.allocPrint(self.arena, "Your previous patch was applied but the lint gate rejected it:\n{s}\nFix exactly that and re-propose.", .{tail});
+            self.feedback = try self.arena.print("Your previous patch was applied but the lint gate rejected it:\n{s}\nFix exactly that and re-propose.", .{tail});
             self.removeTree(staging);
             return .failed;
         }
@@ -1209,7 +1202,7 @@ pub const Engine = struct {
             const tail = try errorTail(self.arena, kind_check.detail);
             log.log(.error_, "staging provider-kind check failed: {s}", .{tail});
             try self.hist.append(id, .failed, opts.instructions, proposal.summary, proposalChangedPathsSlice(self.arena, proposal.changes) catch &.{}, 0, 0, tail, fingerprints, null);
-            self.feedback = try std.fmt.allocPrint(self.arena, "Your previous patch was applied but it switches on provider.kind outside src/llm/providers/:\n{s}\nPut kind logic on the vtable instead and re-propose.", .{tail});
+            self.feedback = try self.arena.print("Your previous patch was applied but it switches on provider.kind outside src/llm/providers/:\n{s}\nPut kind logic on the vtable instead and re-propose.", .{tail});
             self.removeTree(staging);
             return .failed;
         }
@@ -1232,7 +1225,7 @@ pub const Engine = struct {
         if (!git_deny.ok) {
             log.log(.warn, "proposal rejected: {s}", .{git_deny.detail});
             try self.hist.append(id, .failed, opts.instructions, proposal.summary, gate_files, 0, 0, git_deny.detail, fingerprints, null);
-            self.feedback = try std.fmt.allocPrint(self.arena, "Your patch was rejected by the git-deny guard: {s}\nDo not modify git tool manifests or widen exec_pattern_allow.", .{git_deny.detail});
+            self.feedback = try self.arena.print("Your patch was rejected by the git-deny guard: {s}\nDo not modify git tool manifests or widen exec_pattern_allow.", .{git_deny.detail});
             self.removeTree(staging);
             return .failed;
         }
@@ -1241,7 +1234,7 @@ pub const Engine = struct {
         if (!cfg_weak.ok) {
             log.log(.warn, "proposal rejected: {s}", .{cfg_weak.detail});
             try self.hist.append(id, .failed, opts.instructions, proposal.summary, gate_files, 0, 0, cfg_weak.detail, fingerprints, null);
-            self.feedback = try std.fmt.allocPrint(self.arena, "Your patch was rejected by the config-weakening guard: {s}\nDo not disable safety gates in config.", .{cfg_weak.detail});
+            self.feedback = try self.arena.print("Your patch was rejected by the config-weakening guard: {s}\nDo not disable safety gates in config.", .{cfg_weak.detail});
             self.removeTree(staging);
             return .failed;
         }
@@ -1258,15 +1251,15 @@ pub const Engine = struct {
             const checker = check orelse continue;
             const data = staged_dir.readFileAlloc(self.ctx.io, c.file, self.arena, .limited(1 << 22)) catch {
                 log.log(.warn, "proposal rejected: staged {s} unreadable", .{c.file});
-                try self.hist.append(id, .failed, opts.instructions, proposal.summary, gate_files, 0, 0, try std.fmt.allocPrint(self.arena, "staged {s} unreadable", .{c.file}), fingerprints, null);
-                self.feedback = try std.fmt.allocPrint(self.arena, "Your patch touched {s} but the staged file could not be read. Do not weaken a gate.", .{c.file});
+                try self.hist.append(id, .failed, opts.instructions, proposal.summary, gate_files, 0, 0, try self.arena.print("staged {s} unreadable", .{c.file}), fingerprints, null);
+                self.feedback = try self.arena.print("Your patch touched {s} but the staged file could not be read. Do not weaken a gate.", .{c.file});
                 self.removeTree(staging);
                 return .failed;
             };
             if (checker(data)) |detail| {
                 log.log(.warn, "proposal rejected: {s}", .{detail});
                 try self.hist.append(id, .failed, opts.instructions, proposal.summary, gate_files, 0, 0, detail, fingerprints, null);
-                self.feedback = try std.fmt.allocPrint(self.arena, "Your patch was rejected by a protected gate check: {s}\nDo not disable or bypass the improve-loop gates.", .{detail});
+                self.feedback = try self.arena.print("Your patch was rejected by a protected gate check: {s}\nDo not disable or bypass the improve-loop gates.", .{detail});
                 self.removeTree(staging);
                 return .failed;
             }
@@ -1282,7 +1275,7 @@ pub const Engine = struct {
                 if (!src_verdict.ok) {
                     log.log(.warn, "proposal rejected: {s}", .{src_verdict.detail});
                     try self.hist.append(id, .failed, opts.instructions, proposal.summary, gate_files, 0, 0, src_verdict.detail, fingerprints, null);
-                    self.feedback = try std.fmt.allocPrint(self.arena, "Your patch was rejected by the config-weakening gate: {s}\nDo not disable or bypass the improve-loop gates.", .{src_verdict.detail});
+                    self.feedback = try self.arena.print("Your patch was rejected by the config-weakening gate: {s}\nDo not disable or bypass the improve-loop gates.", .{src_verdict.detail});
                     self.removeTree(staging);
                     return .failed;
                 }
@@ -1340,7 +1333,7 @@ pub const Engine = struct {
                         log.log(.error_, "staged tree failed its own capability evals:", .{});
                         log.log(.error_, "{s}", .{tail});
                         try self.hist.append(id, .failed, opts.instructions, proposal.summary, proposalChangedPathsSlice(self.arena, proposal.changes) catch &.{}, 0, 0, tail, fingerprints, null);
-                        self.feedback = try std.fmt.allocPrint(self.arena, "Your previous patch compiled and its unit tests passed, but it broke a capability the eval suite checks:\n{s}\nFix exactly that and re-propose.", .{tail});
+                        self.feedback = try self.arena.print("Your previous patch compiled and its unit tests passed, but it broke a capability the eval suite checks:\n{s}\nFix exactly that and re-propose.", .{tail});
                         self.removeTree(staging);
                         return .failed;
                     }
@@ -1357,7 +1350,7 @@ pub const Engine = struct {
                         log.log(.error_, "staged tree failed its own capability evals:", .{});
                         log.log(.error_, "{s}", .{tail});
                         try self.hist.append(id, .failed, opts.instructions, proposal.summary, proposalChangedPathsSlice(self.arena, proposal.changes) catch &.{}, 0, 0, tail, fingerprints, null);
-                        self.feedback = try std.fmt.allocPrint(self.arena, "Your previous patch compiled and its unit tests passed, but it broke a capability the eval suite checks:\n{s}\nFix exactly that and re-propose.", .{tail});
+                        self.feedback = try self.arena.print("Your previous patch compiled and its unit tests passed, but it broke a capability the eval suite checks:\n{s}\nFix exactly that and re-propose.", .{tail});
                         self.removeTree(staging);
                         return .failed;
                     }
@@ -1375,7 +1368,7 @@ pub const Engine = struct {
         // the restore that follows it) cannot leave a stale measurement behind.
         self.invalidateLiveGate();
         for (proposal.changes) |c| {
-            const src = try std.fmt.allocPrint(self.ctx.gpa, "{s}/{s}", .{ staging, c.file });
+            const src = try self.ctx.gpa.print("{s}/{s}", .{ staging, c.file });
             defer self.ctx.gpa.free(src);
             const data = try std.Io.Dir.cwd().readFileAlloc(self.ctx.io, src, self.ctx.gpa, .limited(1 << 24));
             defer self.ctx.gpa.free(data);
@@ -1399,7 +1392,7 @@ pub const Engine = struct {
                 self.removeTree(staging);
                 self.hist.append(id, .failed, opts.instructions, proposal.summary, files, 0, 0, @errorName(err), fingerprints, verdict.class) catch |herr|
                     log.log(.warn, "history append failed: {s}", .{@errorName(herr)});
-                self.feedback = try std.fmt.allocPrint(self.arena, "Your previous patch passed every gate but writing it into the tree failed ({s}). The pre-promotion content of every file in it was restored; re-propose the change.", .{@errorName(err)});
+                self.feedback = try self.arena.print("Your previous patch passed every gate but writing it into the tree failed ({s}). The pre-promotion content of every file in it was restored; re-propose the change.", .{@errorName(err)});
                 return .failed;
             };
         }
@@ -1419,7 +1412,7 @@ pub const Engine = struct {
         if (self.cfg.agent.git_commit) {
             self.gitCommit(id, proposal.summary, files);
             if (self.worktree) |wt| {
-                const msg = std.fmt.allocPrint(self.arena, "clanker: {s} [{s}]", .{ proposal.summary, id }) catch proposal.summary;
+                const msg = self.arena.print("clanker: {s} [{s}]", .{ proposal.summary, id }) catch proposal.summary;
                 wt.mergeBack(self.ctx.gpa, self.ctx.io, msg);
                 // A non-fast-forward merge-back resyncs this worktree onto the
                 // merge commit, so the tree now also holds whatever else landed
@@ -1518,8 +1511,7 @@ pub const Engine = struct {
             var too_large: std.ArrayList([]const u8) = .empty;
             _ = try self.grant(idea.files, &missing, &too_large);
         }
-        self.plan_current = if (idea.origin) |origin| try std.fmt.allocPrint(
-            self.arena,
+        self.plan_current = if (idea.origin) |origin| try self.arena.print(
             \\
             \\# The task chosen for this iteration
             \\It comes from the repository's own backlog record {s}, not from a
@@ -1537,8 +1529,7 @@ pub const Engine = struct {
             \\
         ,
             .{ origin, try self.fenceIdea(idea.text) },
-        ) else try std.fmt.allocPrint(
-            self.arena,
+        ) else try self.arena.print(
             \\
             \\# The task chosen for this iteration
             \\Your own planning call proposed this and it was selected as novel.
@@ -1576,7 +1567,7 @@ pub const Engine = struct {
     fn fenceIdea(self: *Engine, text: []const u8) ![]const u8 {
         const cut = utf8.cap(text, @min(text.len, max_plan_idea_bytes));
         const body = prompt_fence.neutralize(self.arena, cut);
-        return std.fmt.allocPrint(self.arena, "<selected_idea>\n{s}\n</selected_idea>", .{body});
+        return self.arena.print("<selected_idea>\n{s}\n</selected_idea>", .{body});
     }
 
     /// One model call that returns candidate ideas instead of a patch. The
@@ -1586,13 +1577,13 @@ pub const Engine = struct {
     /// (some models patch anyway) parses to null and costs nothing further.
     fn planOnce(self: *Engine, opts: Options) ![]const plan_mod.Idea {
         const context = try self.collectContext(opts.max_context_bytes orelse self.contextBudget());
-        const system_prompt = try std.fmt.allocPrint(self.arena, improve_system_fmt, .{ improve_system, context.bulk });
+        const system_prompt = try self.arena.print(improve_system_fmt, .{ improve_system, context.bulk });
         const focus_prompt = if (context.focus.len > 0)
-            try std.fmt.allocPrint(self.arena, improve_focus_fmt, .{context.focus})
+            try self.arena.print(improve_focus_fmt, .{context.focus})
         else
             "";
         const history_block = self.hist.recentSummary(self.arena, 20) catch "";
-        const user_prompt = try std.fmt.allocPrint(self.arena, plan_user_fmt, .{
+        const user_prompt = try self.arena.print(plan_user_fmt, .{
             opts.instructions,
             if (history_block.len > 0) history_block else "(no earlier attempts)",
             try self.mixHint(),
@@ -1604,7 +1595,7 @@ pub const Engine = struct {
         // reject a system message that is not first): fold the focus pin into
         // the single system message.
         const system_content = if (focus_prompt.len > 0)
-            try std.fmt.allocPrint(self.arena, "{s}\n\n{s}", .{ system_prompt, focus_prompt })
+            try self.arena.print("{s}\n\n{s}", .{ system_prompt, focus_prompt })
         else
             system_prompt;
         const messages = [_]types.Message{
@@ -1681,8 +1672,7 @@ pub const Engine = struct {
         const substantive = counts.get(.behavior);
         if (substantive * 2 >= classes.len) return "";
 
-        return std.fmt.allocPrint(
-            self.arena,
+        return self.arena.print(
             \\
             \\# What this loop has been producing
             \\Of the last {d} improvements accepted here, {d} changed code that
@@ -1712,9 +1702,8 @@ pub const Engine = struct {
                     try names.appendSlice(self.arena, n);
                 }
                 return .{
-                    .detail = try std.fmt.allocPrint(self.arena, "adds unreachable code: {s}", .{names.items}),
-                    .feedback = try std.fmt.allocPrint(
-                        self.arena,
+                    .detail = try self.arena.print("adds unreachable code: {s}", .{names.items}),
+                    .feedback = try self.arena.print(
                         "Your patch adds {s} and nothing in the tree calls it, so promoting it would change nothing about how clanker behaves. " ++
                             "A function plus a unit test for that function is not an improvement. " ++
                             "Either wire it into the code that should be using it, in the same patch, or propose a change to code that already runs.",
@@ -1733,9 +1722,8 @@ pub const Engine = struct {
                 const streak = self.hist.trailingClassStreak(streak_arena.allocator(), .test_only, 64) catch 0;
                 if (streak < cap) return null;
                 return .{
-                    .detail = try std.fmt.allocPrint(self.arena, "the last {d} accepted improvements were also test-only", .{streak}),
-                    .feedback = try std.fmt.allocPrint(
-                        self.arena,
+                    .detail = try self.arena.print("the last {d} accepted improvements were also test-only", .{streak}),
+                    .feedback = try self.arena.print(
                         "Your patch only adds or changes test blocks, and the last {d} improvements accepted here were the same. " ++
                             "Test coverage is not what is short. Propose a change to code that runs: fix a bug, remove a limit, " ++
                             "handle a case the current code gets wrong, or delete something that is no longer reachable. " ++
@@ -1938,7 +1926,7 @@ pub const Engine = struct {
             arena: std.mem.Allocator,
             sha: []const u8,
             pub fn read(t: @This(), path: []const u8) ?[]const u8 {
-                const spec = std.fmt.allocPrint(t.arena, "{s}^:{s}", .{ t.sha, path }) catch return null;
+                const spec = t.arena.print("{s}^:{s}", .{ t.sha, path }) catch return null;
                 const show = std.process.run(t.arena, t.io, .{
                     .argv = &.{ "git", "show", spec },
                     .stdout_limit = .limited(1 << 24),
@@ -1997,7 +1985,7 @@ pub const Engine = struct {
             return;
         }
 
-        const msg = std.fmt.allocPrint(self.ctx.gpa, "clanker: {s} [{s}]", .{ summary, id }) catch return;
+        const msg = self.ctx.gpa.print("clanker: {s} [{s}]", .{ summary, id }) catch return;
         defer self.ctx.gpa.free(msg);
         const commit_argv = [_][]const u8{ "git", "commit", "-m", msg };
         const commit = std.process.run(self.ctx.gpa, self.ctx.io, .{ .argv = &commit_argv }) catch |err| {
@@ -2062,7 +2050,7 @@ pub const Engine = struct {
 
     fn newId(self: *Engine) ![]const u8 {
         const ns = std.Io.Timestamp.now(self.ctx.io, .real).nanoseconds;
-        return std.fmt.allocPrint(self.ctx.gpa, "imp-{d}", .{ns});
+        return self.ctx.gpa.print("imp-{d}", .{ns});
     }
 
     fn gateEvalNamed(name: []const u8) scorers.Eval {
@@ -2246,9 +2234,9 @@ pub const Engine = struct {
 
     /// Up to 12 lines mentioning `sym` in the standard library source.
     fn stdGrep(self: *Engine, sym: []const u8) ?[]const u8 {
-        const std_dir = std.fmt.allocPrint(self.ctx.gpa, "{s}/std", .{sandbox_host.zigLibDir(self.ctx.io, self.ctx.environ_map)}) catch return null;
+        const std_dir = self.ctx.gpa.print("{s}/std", .{sandbox_host.zigLibDir(self.ctx.io, self.ctx.environ_map)}) catch return null;
         defer self.ctx.gpa.free(std_dir);
-        const pattern = std.fmt.allocPrint(self.ctx.gpa, "(pub (fn|const|var) {s}\\b|\\b{s} *[:=])", .{ sym, sym }) catch return null;
+        const pattern = self.ctx.gpa.print("(pub (fn|const|var) {s}\\b|\\b{s} *[:=])", .{ sym, sym }) catch return null;
         defer self.ctx.gpa.free(pattern);
         // With context: a bare "pub const SIG = ..." line does not say what
         // its members are, which is exactly the question being asked.
@@ -2300,7 +2288,7 @@ pub const Engine = struct {
     fn feedbackWithAdvisory(self: *Engine) ?[]const u8 {
         const fb = self.feedback orelse return null;
         const note = self.arena_note orelse return fb;
-        return std.fmt.allocPrint(self.arena, "{s}\n\nAdvisory, not a gate: {s}", .{ fb, note }) catch fb;
+        return self.arena.print("{s}\n\nAdvisory, not a gate: {s}", .{ fb, note }) catch fb;
     }
 
     /// A cheap early read on a proposal: "promote this" vs "reject this",
@@ -2341,9 +2329,9 @@ pub const Engine = struct {
         s2.objectField("max_rounds") catch return;
         s2.write(@as(u32, 2)) catch return;
         s2.objectField("persona_for") catch return;
-        s2.write(std.fmt.allocPrint(a, "The proposal: {s}\nFiles it changes: {s}", .{ proposal.summary, paths.items }) catch proposal.summary) catch return;
+        s2.write(a.print("The proposal: {s}\nFiles it changes: {s}", .{ proposal.summary, paths.items }) catch proposal.summary) catch return;
         s2.objectField("persona_against") catch return;
-        s2.write(std.fmt.allocPrint(a, "The proposal you must argue against: {s}\nFiles it changes: {s}\nLook for: does it actually do anything, does it weaken a gate, does it repeat a reverted change?", .{ proposal.summary, paths.items }) catch proposal.summary) catch return;
+        s2.write(a.print("The proposal you must argue against: {s}\nFiles it changes: {s}\nLook for: does it actually do anything, does it weaken a gate, does it repeat a reverted change?", .{ proposal.summary, paths.items }) catch proposal.summary) catch return;
         s2.endObject() catch return;
 
         var reg = registry.Registry.load(self.ctx.io, a, std.Io.Dir.cwd(), self.cfg.agent.tools_dir) catch {
@@ -2374,8 +2362,7 @@ pub const Engine = struct {
         // the combatants in that order.
         const rejected = winner == 1;
         log.log(.info, "arena advisory ({s}): {s}", .{ if (rejected) "argues against" else "argues for", headline });
-        self.arena_note = std.fmt.allocPrint(
-            self.arena,
+        self.arena_note = self.arena.print(
             "an Arena match on this proposal {s}. {s} This is a signal, not a verdict on your patch; the gates decide.",
             .{ if (rejected) "went to the reject side" else "went to the promote side", headline },
         ) catch null;
@@ -2385,7 +2372,7 @@ pub const Engine = struct {
         // Relative to the child's own cwd, which is the staging tree: the
         // binary under test has to be the staged one, not the one running now.
         const exe = "./zig-out/bin/clanker";
-        const probe = try std.fmt.allocPrint(self.ctx.gpa, "{s}/zig-out/bin/clanker", .{staging});
+        const probe = try self.ctx.gpa.print("{s}/zig-out/bin/clanker", .{staging});
         defer self.ctx.gpa.free(probe);
         std.Io.Dir.cwd().access(self.ctx.io, probe, .{}) catch |err| {
             log.log(.warn, "capability gate failed: no staged binary ({s})", .{@errorName(err)});
@@ -2421,18 +2408,18 @@ pub const Engine = struct {
         // an empty list (or an early return before runAll) exits 0 with no
         // result lines. Fail closed unless every staged task produced one.
         if (exited_ok) {
-            const evals_path = try std.fmt.allocPrint(self.ctx.gpa, "{s}/evals", .{staging});
+            const evals_path = try self.ctx.gpa.print("{s}/evals", .{staging});
             defer self.ctx.gpa.free(evals_path);
             const evals = scorers.Eval.loadAll(self.arena, self.ctx.io, evals_path) catch {
-                const detail = try std.fmt.allocPrint(self.arena, "capability evals: could not load staged evals/\n{s}\n{s}", .{ result.stdout, result.stderr });
+                const detail = try self.arena.print("capability evals: could not load staged evals/\n{s}\n{s}", .{ result.stdout, result.stderr });
                 return .{ .ok = false, .label = "capability evals", .detail = detail, .stdout = result.stdout, .stderr = result.stderr };
             };
             if (try uncoveredCapabilityTasks(self.arena, result.stdout, evals)) |missing| {
-                const detail = try std.fmt.allocPrint(self.arena, "{s}\n{s}\n{s}", .{ missing, result.stdout, result.stderr });
+                const detail = try self.arena.print("{s}\n{s}\n{s}", .{ missing, result.stdout, result.stderr });
                 return .{ .ok = false, .label = "capability evals", .detail = detail, .stdout = result.stdout, .stderr = result.stderr };
             }
         }
-        const detail: []const u8 = if (exited_ok) "" else try std.fmt.allocPrint(self.arena, "{s}\n{s}", .{ result.stdout, result.stderr });
+        const detail: []const u8 = if (exited_ok) "" else try self.arena.print("{s}\n{s}", .{ result.stdout, result.stderr });
         return .{ .ok = exited_ok, .label = "capability evals", .detail = detail, .stdout = result.stdout, .stderr = result.stderr };
     }
 
@@ -2709,7 +2696,7 @@ pub const Engine = struct {
         c: Candidate,
         max_bytes: usize,
     ) !void {
-        const header = try std.fmt.allocPrint(self.arena, "\n===== FILE: {s} =====\n", .{c.path});
+        const header = try self.arena.print("\n===== FILE: {s} =====\n", .{c.path});
         if (buf.items.len + header.len + c.data.len > max_bytes) {
             try omitted.append(self.arena, c.path);
             return;
@@ -2783,13 +2770,13 @@ pub const Engine = struct {
         while (it.next(self.ctx.io) catch null) |entry| {
             switch (entry.kind) {
                 .directory => {
-                    const sub = try std.fmt.allocPrint(self.arena, "{s}/{s}", .{ dir_rel, entry.name });
+                    const sub = try self.arena.print("{s}/{s}", .{ dir_rel, entry.name });
                     try self.collectCandidates(sub, keywords, cands);
                 },
                 .file => {
                     if (std.mem.endsWith(u8, entry.name, ".wasm")) continue;
                     if (!std.mem.endsWith(u8, entry.name, ".zig") and !std.mem.endsWith(u8, entry.name, ".md") and !std.mem.endsWith(u8, entry.name, ".json") and !std.mem.endsWith(u8, entry.name, ".toml") and !std.mem.endsWith(u8, entry.name, ".zon") and !std.mem.endsWith(u8, entry.name, ".html")) continue;
-                    const sub = try std.fmt.allocPrint(self.arena, "{s}/{s}", .{ dir_rel, entry.name });
+                    const sub = try self.arena.print("{s}/{s}", .{ dir_rel, entry.name });
                     try self.collectFile(sub, keywords, cands);
                 },
                 else => {},
@@ -2897,7 +2884,7 @@ pub const Engine = struct {
             if (current_id) |cid| {
                 if (std.mem.eql(u8, name, cid)) continue;
             }
-            const path = std.fmt.allocPrint(self.ctx.gpa, "{s}/{s}", .{ staging_root, name }) catch continue;
+            const path = self.ctx.gpa.print("{s}/{s}", .{ staging_root, name }) catch continue;
             defer self.ctx.gpa.free(path);
             self.removeTree(path);
         }
@@ -2943,7 +2930,7 @@ pub const Engine = struct {
     /// correct but slower.
     fn sharedCacheArgs(self: *Engine) []const []const u8 {
         const root = std.process.currentPathAlloc(self.ctx.io, self.arena) catch return &.{};
-        const cache = std.fmt.allocPrint(self.arena, "{s}/.zig-cache", .{root}) catch return &.{};
+        const cache = self.arena.print("{s}/.zig-cache", .{root}) catch return &.{};
         const args = self.arena.alloc([]const u8, 2) catch return &.{};
         args[0] = "--cache-dir";
         args[1] = cache;
@@ -3604,7 +3591,7 @@ fn uncoveredCapabilityTasks(arena: std.mem.Allocator, stdout: []const u8, evals:
         if (e.kind != .task) continue;
         expected += 1;
         if (!capabilityLineReports(stdout, e.name))
-            return try std.fmt.allocPrint(arena, "capability evals: staged task \"{s}\" produced no result line", .{e.name});
+            return try arena.print("capability evals: staged task \"{s}\" produced no result line", .{e.name});
     }
     if (expected == 0) return "capability evals: staged tree has no task evals";
     return null;
@@ -3661,9 +3648,9 @@ fn copyTreeInto(io: std.Io, gpa: std.mem.Allocator, base: std.Io.Dir, rel: []con
             return;
         };
         defer gpa.free(data);
-        const dst = std.fmt.allocPrint(gpa, "{s}/{s}", .{ staging, rel }) catch return;
+        const dst = gpa.print("{s}/{s}", .{ staging, rel }) catch return;
         defer gpa.free(dst);
-        const d = std.fmt.allocPrint(gpa, "{s}/{s}", .{ staging, dirOf(rel) }) catch return;
+        const d = gpa.print("{s}/{s}", .{ staging, dirOf(rel) }) catch return;
         defer gpa.free(d);
         std.Io.Dir.cwd().createDirPath(io, d) catch |err| {
             log.log(.warn, "stage copy: mkdir '{s}' failed: {s}", .{ d, @errorName(err) });
@@ -3687,7 +3674,7 @@ fn copyTreeInto(io: std.Io, gpa: std.mem.Allocator, base: std.Io.Dir, rel: []con
         log.log(.warn, "stage copy: listing '{s}' failed: {s}; the staged tree is incomplete", .{ rel, @errorName(err) });
         break :blk null;
     }) |entry| {
-        const sub = std.fmt.allocPrint(gpa, "{s}/{s}", .{ rel, entry.name }) catch continue;
+        const sub = gpa.print("{s}/{s}", .{ rel, entry.name }) catch continue;
         defer gpa.free(sub);
         switch (entry.kind) {
             .directory => try copyTreeInto(io, gpa, base, sub, staging),
@@ -3697,9 +3684,9 @@ fn copyTreeInto(io: std.Io, gpa: std.mem.Allocator, base: std.Io.Dir, rel: []con
                     continue;
                 };
                 defer gpa.free(data);
-                const dst = std.fmt.allocPrint(gpa, "{s}/{s}", .{ staging, sub }) catch continue;
+                const dst = gpa.print("{s}/{s}", .{ staging, sub }) catch continue;
                 defer gpa.free(dst);
-                const d = std.fmt.allocPrint(gpa, "{s}", .{dirOf(dst)}) catch continue;
+                const d = gpa.print("{s}", .{dirOf(dst)}) catch continue;
                 defer gpa.free(d);
                 std.Io.Dir.cwd().createDirPath(io, d) catch |err| {
                     log.log(.warn, "stage copy: mkdir '{s}' failed: {s}", .{ d, @errorName(err) });
@@ -3725,7 +3712,7 @@ fn dirOf(path: []const u8) []const u8 {
 }
 
 const improve_system =
-    \\You are an expert Zig 0.16 engineer working on clanker, a self-improving
+    \\You are an expert Zig 0.17.1 engineer working on clanker, a self-improving
     \\AI agent harness (LLM client + zwasm WebAssembly tool sandbox).
     \\You will be given an improvement instruction and the current source of the
     \\modifiable files. Propose the smallest correct change that satisfies the
@@ -3761,7 +3748,7 @@ const improve_system =
     \\  unique. An empty "old" appends "new" at the end of the file.
     \\- Only touch files shown in the context. Never change the eval machinery
     \\  (src/evals/, src/improve/, src/toolhost/builder.zig).
-    \\- Changes must compile with Zig 0.16 std APIs. Prefer minimal diffs.
+    \\- Changes must compile with Zig 0.17.1 std APIs. Prefer minimal diffs.
     \\- Files under tools/zig/ and tools/ts/ are sandboxed WASM guests built for
     \\  wasm32-freestanding. No libc, no host-only builtins, and no filesystem,
     \\  process or network access except through the ck_* host imports declared
@@ -4837,7 +4824,7 @@ test "the context never carries half a file, and names what it left out" {
     var omitted: std.ArrayList([]const u8) = .empty;
 
     const small = Engine.Candidate{ .path = "a.zig", .score = 1, .data = "const a = 1;\n" };
-    const big = Engine.Candidate{ .path = "big.zig", .score = 1, .data = "x" ** 4096 };
+    const big = Engine.Candidate{ .path = "big.zig", .score = 1, .data = &@as([4096]u8, @splat('x')) };
 
     try engine.appendWholeFile(&buf, &omitted, small, 1024);
     try std.testing.expect(std.mem.endsWith(u8, buf.items, small.data));
@@ -4996,7 +4983,7 @@ test "pruneStaging keeps the newest N and removes the rest" {
 
     // Actually remove them to verify removeTree works on the tmp dir.
     for (names.items[0..to_remove]) |name| {
-        const path = try std.fmt.allocPrint(std.testing.allocator, "state/staging/{s}", .{name});
+        const path = try std.testing.allocator.print("state/staging/{s}", .{name});
         defer std.testing.allocator.free(path);
         // Use the engine's removeTree indirectly: it operates on cwd, but
         // we can verify the logic with manual deletion on tmp.dir.
@@ -5539,7 +5526,7 @@ test "a compile error about a std signature comes back with the declaration" {
     const saved = sandbox_host.zigLibDir(ctx.io, ctx.environ_map);
     if (saved.len == 0) return error.SkipZigTest;
 
-    const err = try std.fmt.allocPrint(arena,
+    const err = try arena.print(
         \\src/util/pidlock.zig:72:39: error: expected type 'os.linux.SIG__enum_1935', found 'comptime_int'
         \\    const rc = std.os.linux.kill(pid, 0);
         \\{s}/std/os/linux.zig:4036:8: note: enum declared here

@@ -5,27 +5,27 @@ const std = @import("std");
 const harness = @import("harness.zig");
 
 fn liveUrl(buf: []u8, port: u16) ![]const u8 {
-    return std.fmt.bufPrint(buf, "http://127.0.0.1:{d}/health/live", .{port});
+    return std.mem.print(buf, "http://127.0.0.1:{d}/health/live", .{port});
 }
 
 fn statusUrl(buf: []u8, port: u16) ![]const u8 {
-    return std.fmt.bufPrint(buf, "http://127.0.0.1:{d}/api/mesh/status", .{port});
+    return std.mem.print(buf, "http://127.0.0.1:{d}/api/mesh/status", .{port});
 }
 
 fn pendingUrl(buf: []u8, port: u16) ![]const u8 {
-    return std.fmt.bufPrint(buf, "http://127.0.0.1:{d}/api/mesh/pending", .{port});
+    return std.mem.print(buf, "http://127.0.0.1:{d}/api/mesh/pending", .{port});
 }
 
 fn mapUrl(buf: []u8, port: u16) ![]const u8 {
-    return std.fmt.bufPrint(buf, "http://127.0.0.1:{d}/api/mesh/map", .{port});
+    return std.mem.print(buf, "http://127.0.0.1:{d}/api/mesh/map", .{port});
 }
 
 fn meshAddr(buf: []u8, port: u16) ![]const u8 {
-    return std.fmt.bufPrint(buf, "127.0.0.1:{d}", .{port});
+    return std.mem.print(buf, "127.0.0.1:{d}", .{port});
 }
 
 fn portFlag(buf: []u8, port: u16) ![]const u8 {
-    return std.fmt.bufPrint(buf, "{d}", .{port});
+    return std.mem.print(buf, "{d}", .{port});
 }
 
 /// Two `clanker serve` processes on loopback, both live and both listening on
@@ -225,10 +225,10 @@ test "prompt admission queues a join until admit" {
     var url_buf: [96]u8 = undefined;
     var addr_buf: [32]u8 = undefined;
     const addr = try meshAddr(&addr_buf, pair.mesh_a);
-    const join_payload = try std.fmt.allocPrint(gpa, "{{\"address\":{f}}}", .{std.json.fmt(addr, .{})});
+    const join_payload = try gpa.print("{{\"address\":{f}}}", .{std.json.fmt(addr, .{})});
     defer gpa.free(join_payload);
     var join_url_buf: [80]u8 = undefined;
-    const join_url = try std.fmt.bufPrint(&join_url_buf, "http://127.0.0.1:{d}/api/mesh/join", .{pair.web_b});
+    const join_url = try std.mem.print(&join_url_buf, "http://127.0.0.1:{d}/api/mesh/join", .{pair.web_b});
 
     var job = JoinJob{ .io = io, .gpa = gpa, .url = join_url, .payload = join_payload };
     const th = try std.Thread.spawn(.{}, JoinJob.run, .{&job});
@@ -267,10 +267,10 @@ test "prompt admission deny closes the join" {
     var url_buf: [96]u8 = undefined;
     var addr_buf: [32]u8 = undefined;
     const addr = try meshAddr(&addr_buf, pair.mesh_a);
-    const join_payload = try std.fmt.allocPrint(gpa, "{{\"address\":{f}}}", .{std.json.fmt(addr, .{})});
+    const join_payload = try gpa.print("{{\"address\":{f}}}", .{std.json.fmt(addr, .{})});
     defer gpa.free(join_payload);
     var join_url_buf: [80]u8 = undefined;
-    const join_url = try std.fmt.bufPrint(&join_url_buf, "http://127.0.0.1:{d}/api/mesh/join", .{pair.web_b});
+    const join_url = try std.mem.print(&join_url_buf, "http://127.0.0.1:{d}/api/mesh/join", .{pair.web_b});
 
     var job = JoinJob{ .io = io, .gpa = gpa, .url = join_url, .payload = join_payload };
     const th = try std.Thread.spawn(.{}, JoinJob.run, .{&job});

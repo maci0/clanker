@@ -76,7 +76,7 @@ pub fn main(minimal: std.process.Init.Minimal) !void {
 
     const version_text = try run(gpa, io, bin, &.{ "-o", "text", "--version" }, &env, quiet);
     try expectExit(version_text, 0);
-    const want = try std.fmt.allocPrint(arena, "clanker {s}\n", .{version});
+    const want = try arena.print("clanker {s}\n", .{version});
     if (!std.mem.eql(u8, version_text.stdout, want)) return error.TextVersion;
     if (startsJson(version_text.stdout)) return error.TextModeWasJson;
 

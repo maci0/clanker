@@ -76,9 +76,9 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
         steps_slice = s;
     } else if (parsed.chain) |name| {
         if (name.len == 0) return lib.fail(out, "chain name must not be empty");
-        const p = try std.fmt.allocPrint(alloc, "{s}/{s}.json", .{ chains_dir, name });
+        const p = try alloc.print("{s}/{s}.json", .{ chains_dir, name });
         const raw = lib.fsRead(p) catch {
-            const alt = try std.fmt.allocPrint(alloc, "{s}/{s}", .{ chains_dir, name });
+            const alt = try alloc.print("{s}/{s}", .{ chains_dir, name });
             const raw2 = lib.fsRead(alt) catch return lib.fail(out, "no chain named with that id");
             const v2 = std.json.parseFromSliceLeaky(std.json.Value, alloc, raw2, .{}) catch return lib.fail(out, "chain file is not valid JSON");
             steps_slice = try parseStepsArray(alloc, v2);
@@ -99,7 +99,7 @@ fn parseStepsArray(alloc: std.mem.Allocator, v: std.json.Value) ![]const Step {
         var w: std.Io.Writer = .fixed(&buf);
         var s = std.json.Stringify{ .writer = &w, .options = .{} };
         try s.write(v);
-        const wrapped = try std.fmt.allocPrint(alloc, "{{\"steps\":{s}}}", .{buf[0..w.end]});
+        const wrapped = try alloc.print("{{\"steps\":{s}}}", .{buf[0..w.end]});
         const p = try std.json.parseFromSliceLeaky(struct { steps: []const Step }, alloc, wrapped, .{ .ignore_unknown_fields = true });
         return p.steps;
     }
@@ -124,7 +124,7 @@ fn executeSteps(out: *lib.Out, alloc: std.mem.Allocator, cfg: Config, steps: []c
     if (steps.len == 0) return lib.fail(out, "chain has no steps");
     if (steps.len > max_steps) {
         var buf: [128]u8 = undefined;
-        const msg = std.fmt.bufPrint(&buf, "chain has {d} steps but max_steps is {d}", .{ steps.len, max_steps }) catch "too many steps";
+        const msg = std.mem.print(&buf, "chain has {d} steps but max_steps is {d}", .{ steps.len, max_steps }) catch "too many steps";
         return lib.fail(out, msg);
     }
     var prev_json: ?std.json.Value = null;
@@ -157,17 +157,16 @@ fn executeSteps(out: *lib.Out, alloc: std.mem.Allocator, cfg: Config, steps: []c
                 try pq.quote(alloc, if (prev_from_model) "PREVIOUS MODEL OUTPUT" else "PREVIOUS TOOL OUTPUT", prev_block)
             else
                 "";
-            const prompt = try std.fmt.allocPrint(
-                alloc,
+            const prompt = try alloc.print(
                 "{s}\n\n{s}",
                 .{ m.instruction, pq.untrusted_note },
             );
             const prompt_full = if (quoted.len > 0)
-                try std.fmt.allocPrint(alloc, "{s}\n{s}", .{ prompt, quoted })
+                try alloc.print("{s}\n{s}", .{ prompt, quoted })
             else
                 prompt;
             const answer = lib.llmWith(prompt_full, null, cfg.max_tokens) catch |err| {
-                const msg = try std.fmt.allocPrint(alloc, "mutate llm failed: {s}", .{switch (err) {
+                const msg = try alloc.print("mutate llm failed: {s}", .{switch (err) {
                     error.SandboxDenied => "refused by sandbox policy",
                     error.NetworkError => "request did not complete",
                     error.TooLarge => "prompt too large",
@@ -179,7 +178,7 @@ fn executeSteps(out: *lib.Out, alloc: std.mem.Allocator, cfg: Config, steps: []c
             const cleaned = model_reply.stripFence(answer);
             if (std.mem.eql(u8, m.mode, "json")) {
                 const vv = std.json.parseFromSliceLeaky(std.json.Value, alloc, cleaned, .{}) catch {
-                    const msg = try std.fmt.allocPrint(alloc, "mutate returned non-JSON: {s}", .{utf8.cap(cleaned, 300)});
+                    const msg = try alloc.print("mutate returned non-JSON: {s}", .{utf8.cap(cleaned, 300)});
                     try trace.append(alloc, .{ .index = idx, .kind = "mutate", .ok = false, .output = msg, .tool = "" });
                     if (st.stop_on_error orelse true) break else continue;
                 };
@@ -209,7 +208,7 @@ fn executeSteps(out: *lib.Out, alloc: std.mem.Allocator, cfg: Config, steps: []c
                 error.NetworkError => "the request did not complete",
                 error.InvalidArg => "the arguments were rejected",
             };
-            const msg = try std.fmt.allocPrint(alloc, "tool {s} failed: {s}", .{ tool_name, why });
+            const msg = try alloc.print("tool {s} failed: {s}", .{ tool_name, why });
             try trace.append(alloc, .{ .index = idx, .kind = "tool", .ok = false, .output = msg, .tool = tool_name });
             if (st.stop_on_error orelse true) break else continue;
         };
@@ -424,10 +423,10 @@ fn showChain(out: *lib.Out, chains_dir: []const u8, name: []const u8) !void {
     if (name.len == 0) return lib.fail(out, "chain name must not be empty");
     if (std.mem.findScalar(u8, name, '/') != null or std.mem.find(u8, name, "..") != null)
         return lib.fail(out, "invalid chain name");
-    const path = try std.fmt.allocPrint(lib.alloc, "{s}/{s}.json", .{ chains_dir, name });
+    const path = try lib.alloc.print("{s}/{s}.json", .{ chains_dir, name });
     const raw = lib.fsRead(path) catch |err| {
         if (err == error.NotFound) {
-            const alt = try std.fmt.allocPrint(lib.alloc, "{s}/{s}", .{ chains_dir, name });
+            const alt = try lib.alloc.print("{s}/{s}", .{ chains_dir, name });
             _ = lib.fsRead(alt) catch return lib.fail(out, "no chain named with that id");
             return lib.fail(out, "no chain named with that id");
         }

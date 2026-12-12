@@ -121,7 +121,7 @@ fn walk(
         const full = if (dir.len == 0 or std.mem.eql(u8, dir, "."))
             try alloc.dupe(u8, name)
         else
-            try std.fmt.allocPrint(alloc, "{s}/{s}", .{ dir, name });
+            try alloc.print("{s}/{s}", .{ dir, name });
 
         // The same directories the host's name search skips: a recursive
         // listing of the project should not be mostly build output and copies
@@ -133,7 +133,7 @@ fn walk(
                 truncated.* = true;
                 return;
             }
-            try entries.append(alloc, try std.fmt.allocPrint(alloc, "{s}/", .{full}));
+            try entries.append(alloc, try alloc.print("{s}/", .{full}));
             if (recursive) try walk(alloc, full, suffix, recursive, max, depth + 1, entries, truncated);
             continue;
         }

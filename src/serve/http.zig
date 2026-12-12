@@ -274,7 +274,7 @@ fn isZeroQuality(value: []const u8) bool {
 /// over at most ~200 KB) to compute fresh per request instead of caching it:
 /// it is orders of magnitude faster than the gzip pass already paid for above.
 pub fn etagFor(buf: []u8, body: []const u8) []const u8 {
-    return std.fmt.bufPrint(buf, "\"{x}\"", .{std.hash.Crc32.hash(body)}) catch unreachable;
+    return std.mem.print(buf, "\"{x}\"", .{std.hash.Crc32.hash(body)}) catch unreachable;
 }
 
 /// True when the request's If-None-Match covers this ETag, meaning the client

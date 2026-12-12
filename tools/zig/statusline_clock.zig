@@ -27,6 +27,6 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
     const m = (day_secs % 3600) / 60;
     const s = day_secs % 60;
     var buf: [16]u8 = undefined;
-    const text = try std.fmt.bufPrint(&buf, "{d:0>2}:{d:0>2}:{d:0>2} UTC", .{ h, m, s });
+    const text = try std.mem.print(&buf, "{d:0>2}:{d:0>2}:{d:0>2} UTC", .{ h, m, s });
     return lib.okText(out, text);
 }

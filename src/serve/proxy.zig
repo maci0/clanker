@@ -202,8 +202,8 @@ fn joinUpstream(gpa: std.mem.Allocator, base_url: []const u8, inbound_v1_path: [
         inbound_v1_path["/v1".len..]
     else
         inbound_v1_path;
-    if (query.len == 0) return std.fmt.allocPrint(gpa, "{s}{s}", .{ base, rest });
-    return std.fmt.allocPrint(gpa, "{s}{s}?{s}", .{ base, rest, query });
+    if (query.len == 0) return gpa.print("{s}{s}", .{ base, rest });
+    return gpa.print("{s}{s}?{s}", .{ base, rest, query });
 }
 
 const Resolved = struct {
@@ -467,7 +467,7 @@ fn pipe(
     var response = req.receiveHead(&redirect_buffer) catch return error.Timeout;
     watch.markByte();
 
-    const status: u16 = @intFromEnum(response.head.status);
+    const status: u16 = @backingInt(response.head.status);
     const ctype = response.head.content_type orelse if (streaming) "text/event-stream" else "application/json";
     const reason = reasonPhrase(status);
 
@@ -684,7 +684,7 @@ fn writeCountTokens(ctx: Ctx) u16 {
     // when the backend is openai_compat and has no /messages/count_tokens.
     const n = @max(ctx.body.len / 4, 1);
     var buf: [64]u8 = undefined;
-    const body = std.fmt.bufPrint(&buf, "{{\"input_tokens\":{d}}}", .{n}) catch "{\"input_tokens\":1}";
+    const body = std.mem.print(&buf, "{{\"input_tokens\":{d}}}", .{n}) catch "{\"input_tokens\":1}";
     writeFixed(ctx, 200, "OK", "application/json", body);
     return 200;
 }
@@ -705,7 +705,7 @@ fn upstreamUrl(
         const base = try impl.endpointUrl(gpa, provider, streaming);
         if (query.len == 0) return base;
         defer gpa.free(base);
-        return std.fmt.allocPrint(gpa, "{s}?{s}", .{ base, query });
+        return gpa.print("{s}?{s}", .{ base, query });
     }
     return joinUpstream(gpa, provider.base_url, path, query);
 }
@@ -898,7 +898,7 @@ pub fn recordSaturated() void {
 /// Same bucket boundaries and field names as the main server's `/api/metrics`
 /// `http` block, so one dashboard or scrape parses both binaries.
 pub fn snapshotRequestMetrics(buf: []u8, in_flight: u32, connection_limit: u32) ?[]const u8 {
-    return std.fmt.bufPrint(buf, "{{\"ok\":true,\"requests_total\":{d},\"errors_total\":{d},\"client_errors_total\":{d},\"read_errors_total\":{d},\"accept_errors_total\":{d},\"saturated_total\":{d},\"in_flight\":{d},\"connection_limit\":{d},\"latency_ms_sum\":{d},\"latency_buckets\":{{\"le_10\":{d},\"le_100\":{d},\"le_1000\":{d},\"le_10000\":{d}}}}}", .{
+    return std.mem.print(buf, "{{\"ok\":true,\"requests_total\":{d},\"errors_total\":{d},\"client_errors_total\":{d},\"read_errors_total\":{d},\"accept_errors_total\":{d},\"saturated_total\":{d},\"in_flight\":{d},\"connection_limit\":{d},\"latency_ms_sum\":{d},\"latency_buckets\":{{\"le_10\":{d},\"le_100\":{d},\"le_1000\":{d},\"le_10000\":{d}}}}}", .{
         standalone_metrics.requests.load(.monotonic),
         standalone_metrics.errors.load(.monotonic),
         standalone_metrics.client_errors.load(.monotonic),
@@ -1211,7 +1211,7 @@ fn modelNotFoundMessage(arena: std.mem.Allocator, requested: ?[]const u8, cfg: *
     const name = requested orelse "";
     const shown = clampUtf8(name, requested_model_cap);
     const ellipsis: []const u8 = if (shown.len < name.len) "…" else "";
-    return std.fmt.allocPrint(arena, "Unknown model \"{s}{s}\" for this route; known aliases: {s}", .{ shown, ellipsis, aliasList(arena, cfg) }) catch "Unknown model for this route";
+    return arena.print("Unknown model \"{s}{s}\" for this route; known aliases: {s}", .{ shown, ellipsis, aliasList(arena, cfg) }) catch "Unknown model for this route";
 }
 
 fn claudeSizeKey(name: []const u8) ?[]const u8 {
@@ -1316,7 +1316,7 @@ fn advertisedAlloc(arena: std.mem.Allocator, cfg: *const config.Config, family: 
         if (kv.value_ptr.models.get(wire_id) != null) hits += 1;
     }
     if (hits == 1) return wire_id;
-    return std.fmt.allocPrint(arena, "{s}/{s}", .{ provider_name, wire_id });
+    return arena.print("{s}/{s}", .{ provider_name, wire_id });
 }
 
 fn findAdvertised(cfg: *const config.Config, family: Family, arena: std.mem.Allocator, want: []const u8) ?Listed {
@@ -1435,7 +1435,7 @@ fn writeAllow(ctx: Ctx, status: u16, allow: []const u8) u16 {
     var hbuf: [512]u8 = undefined;
     const request_id = if (log.headerSafe(log.getContext())) log.getContext() else "";
     const body = methodNotAllowedBody(familyOf(ctx.path, ctx.headers_raw));
-    const hdr = std.fmt.bufPrint(&hbuf, "HTTP/1.1 {d} Method Not Allowed\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nAllow: {s}\r\nX-Content-Type-Options: nosniff\r\nX-Request-ID: {s}\r\nConnection: close\r\n\r\n", .{
+    const hdr = std.mem.print(&hbuf, "HTTP/1.1 {d} Method Not Allowed\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nAllow: {s}\r\nX-Content-Type-Options: nosniff\r\nX-Request-ID: {s}\r\nConnection: close\r\n\r\n", .{
         status,
         body.len,
         allow,
@@ -1463,7 +1463,7 @@ fn isHeadMethod(method: []const u8) bool {
 fn writeFixed(ctx: Ctx, status: u16, reason: []const u8, content_type: []const u8, body: []const u8) void {
     var hbuf: [768]u8 = undefined;
     const request_id = if (log.headerSafe(log.getContext())) log.getContext() else "";
-    const hdr = std.fmt.bufPrint(&hbuf, "HTTP/1.1 {d} {s}\r\nContent-Type: {s}\r\nContent-Length: {d}\r\nX-Content-Type-Options: nosniff\r\nX-Request-ID: {s}\r\nConnection: close\r\n\r\n", .{
+    const hdr = std.mem.print(&hbuf, "HTTP/1.1 {d} {s}\r\nContent-Type: {s}\r\nContent-Length: {d}\r\nX-Content-Type-Options: nosniff\r\nX-Request-ID: {s}\r\nConnection: close\r\n\r\n", .{
         status,
         reason,
         content_type,
@@ -1479,7 +1479,7 @@ fn writeFixed(ctx: Ctx, status: u16, reason: []const u8, content_type: []const u
 fn writeStreamHead(stream: std.Io.net.Stream, status: u16, reason: []const u8, content_type: []const u8) void {
     var hbuf: [512]u8 = undefined;
     const request_id = if (log.headerSafe(log.getContext())) log.getContext() else "";
-    const hdr = std.fmt.bufPrint(&hbuf, "HTTP/1.1 {d} {s}\r\nContent-Type: {s}\r\nX-Content-Type-Options: nosniff\r\nX-Request-ID: {s}\r\nConnection: close\r\n\r\n", .{
+    const hdr = std.mem.print(&hbuf, "HTTP/1.1 {d} {s}\r\nContent-Type: {s}\r\nX-Content-Type-Options: nosniff\r\nX-Request-ID: {s}\r\nConnection: close\r\n\r\n", .{
         status,
         reason,
         content_type,
@@ -2047,7 +2047,7 @@ test "the alias list is bounded before the append, not after" {
     var name_buf: [64]u8 = undefined;
     var i: usize = 0;
     while (i < 40) : (i += 1) {
-        const key = try arena.dupe(u8, try std.fmt.bufPrint(&name_buf, "alias-number-{d}-with-a-long-name", .{i}));
+        const key = try arena.dupe(u8, try std.mem.print(&name_buf, "alias-number-{d}-with-a-long-name", .{i}));
         try cfg.serve.proxy_aliases.map.put(arena, key, "kimi-k3");
     }
     const list = aliasList(arena, &cfg);

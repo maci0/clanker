@@ -154,7 +154,7 @@ test "notification cap keeps the newest whole lines, never mid-line" {
     defer existing.deinit(alloc);
     var i: usize = 0;
     while (i < 20) : (i += 1) {
-        const line = try std.fmt.allocPrint(arena, "{{\"n\":{d}}}\n", .{i});
+        const line = try arena.print("{{\"n\":{d}}}\n", .{i});
         try existing.appendSlice(alloc, line);
     }
     const res = try append(alloc, existing.items, .{

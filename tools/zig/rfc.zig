@@ -220,8 +220,7 @@ fn create(obj: std.json.Value, out: *lib.Out) !void {
         null;
 
     const references = if (research_path.len > 0)
-        try std.fmt.allocPrint(
-            lib.alloc,
+        try lib.alloc.print(
             "- Research: [{s}](../research/{s}) — read {s}. Its claims are unverified here until each is checked against the source it cites (the URL, repository, or file — the note itself is not the source).\n",
             .{
                 if (research_title.len > 0) research_title else research_path,
@@ -263,8 +262,7 @@ fn create(obj: std.json.Value, out: *lib.Out) !void {
         else => return lib.failErr(out, err, "creating the RFC"),
     };
 
-    const entry = try std.fmt.allocPrint(
-        lib.alloc,
+    const entry = try lib.alloc.print(
         "- [RFC {s} — {s}]({s}-{s}.md) — Draft",
         .{ next.number_text, title, next.number_text, slug },
     );
@@ -401,7 +399,7 @@ fn researchNotes() ![]const []const u8 {
     for (listing.array.items) |item| {
         if (item != .string) continue;
         if (!doc.isDocFile(item.string)) continue;
-        try paths.append(lib.alloc, try std.fmt.allocPrint(lib.alloc, "{s}/{s}", .{ research_dir, item.string }));
+        try paths.append(lib.alloc, try lib.alloc.print("{s}/{s}", .{ research_dir, item.string }));
     }
     return paths.items;
 }
@@ -600,9 +598,9 @@ fn status(obj: std.json.Value, out: *lib.Out) !void {
     var date_buf: [16]u8 = undefined;
     const date = doc.isoDate(@trunc(lib.nowSeconds()), &date_buf);
     const line = if (note.len > 0)
-        try std.fmt.allocPrint(lib.alloc, "{s} — {s}. {s}", .{ label, date, note })
+        try lib.alloc.print("{s} — {s}. {s}", .{ label, date, note })
     else
-        try std.fmt.allocPrint(lib.alloc, "{s} — {s}.", .{ label, date });
+        try lib.alloc.print("{s} — {s}.", .{ label, date });
 
     var updated: std.Io.Writer.Allocating = .init(lib.alloc);
     defer updated.deinit();

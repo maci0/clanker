@@ -120,7 +120,7 @@ fn handleSessionNew(conn: *Connection, alloc: std.mem.Allocator, arena: std.mem.
         return responseError(alloc, id, -32603, "session limit reached");
     }
     conn.session_counter += 1;
-    const sid = try std.fmt.allocPrint(arena, "acp-{d}", .{conn.session_counter});
+    const sid = try arena.print("acp-{d}", .{conn.session_counter});
     const owned = try alloc.dupe(u8, sid);
     const owned_cwd = try alloc.dupe(u8, cwd);
     {
@@ -272,7 +272,7 @@ fn responseObject(alloc: std.mem.Allocator, id: json.Value, comptime object: []c
     var id_buf: [256]u8 = undefined;
     var id_w: std.Io.Writer = .fixed(&id_buf);
     try json.Stringify.value(id, .{}, &id_w);
-    return std.fmt.allocPrint(alloc, "{{\"jsonrpc\":\"2.0\",\"id\":{s},\"result\":{s}}}", .{ id_buf[0..id_w.end], object });
+    return alloc.print("{{\"jsonrpc\":\"2.0\",\"id\":{s},\"result\":{s}}}", .{ id_buf[0..id_w.end], object });
 }
 
 fn responseError(alloc: std.mem.Allocator, id: json.Value, code: i64, message: []const u8) ![]u8 {
@@ -384,13 +384,13 @@ test "ACP session/new validates cwd and mints a sessionId" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     const abs = "/tmp";
-    const params = try std.fmt.allocPrint(std.testing.allocator, "{{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"session/new\",\"params\":{{\"cwd\":{f}}}}}", .{std.json.fmt(abs, .{})});
+    const params = try std.testing.allocator.print("{{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"session/new\",\"params\":{{\"cwd\":{f}}}}}", .{std.json.fmt(abs, .{})});
     defer std.testing.allocator.free(params);
     const ok = try conn.handleLine(std.testing.allocator, params);
     defer std.testing.allocator.free(ok);
     try std.testing.expect(std.mem.find(u8, ok, "\"sessionId\":\"acp-1\"") != null);
 
-    const prompt = try std.fmt.allocPrint(std.testing.allocator, "{{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"session/prompt\",\"params\":{{\"sessionId\":\"acp-1\",\"prompt\":\"hello\"}}}}", .{});
+    const prompt = try std.testing.allocator.print("{{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"session/prompt\",\"params\":{{\"sessionId\":\"acp-1\",\"prompt\":\"hello\"}}}}", .{});
     defer std.testing.allocator.free(prompt);
     const pres = try conn.handleLine(std.testing.allocator, prompt);
     defer std.testing.allocator.free(pres);
@@ -414,7 +414,7 @@ test "ACP session/new is refused past the session cap" {
     // Fill the table to the cap; each session must be minted successfully.
     var i: u32 = 0;
     while (i < max_sessions) : (i += 1) {
-        const params = try std.fmt.allocPrint(std.testing.allocator, "{{\"jsonrpc\":\"2.0\",\"id\":{d},\"method\":\"session/new\",\"params\":{{\"cwd\":\"/tmp\"}}}}", .{i + 2});
+        const params = try std.testing.allocator.print("{{\"jsonrpc\":\"2.0\",\"id\":{d},\"method\":\"session/new\",\"params\":{{\"cwd\":\"/tmp\"}}}}", .{i + 2});
         defer std.testing.allocator.free(params);
         const out = try conn.handleLine(std.testing.allocator, params);
         defer std.testing.allocator.free(out);

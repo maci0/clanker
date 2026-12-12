@@ -186,10 +186,10 @@ pub const MockServer = struct {
             // stream never began", which is the distinction under test.
             const reps = (2 * client_read_buffer_bytes) / frame.len + 1;
             var hbuf: [4096]u8 = undefined;
-            const hdr = std.fmt.bufPrint(&hbuf, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n", .{}) catch return;
+            const hdr = std.mem.print(&hbuf, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n", .{}) catch return;
             raw_http.writeAllFd(stream.socket.handle, hdr);
             var cbuf: [32]u8 = undefined;
-            const chunk_size = std.fmt.bufPrint(&cbuf, "{x}\r\n", .{frame.len * reps}) catch return;
+            const chunk_size = std.mem.print(&cbuf, "{x}\r\n", .{frame.len * reps}) catch return;
             raw_http.writeAllFd(stream.socket.handle, chunk_size);
             for (0..reps) |_| raw_http.writeAllFd(stream.socket.handle, frame);
             raw_http.writeAllFd(stream.socket.handle, "\r\n");
@@ -206,7 +206,7 @@ pub const MockServer = struct {
                 \\{"error":{"message":"rate limited","type":"rate_limit_error"}}
             ;
             var lbuf: [4096]u8 = undefined;
-            const lhdr = std.fmt.bufPrint(&lbuf, "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nRetry-After: 0\r\nConnection: close\r\n\r\n", .{limited.len}) catch return;
+            const lhdr = std.mem.print(&lbuf, "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nRetry-After: 0\r\nConnection: close\r\n\r\n", .{limited.len}) catch return;
             raw_http.writeAllFd(stream.socket.handle, lhdr);
             raw_http.writeAllFd(stream.socket.handle, limited);
             return;
@@ -216,7 +216,7 @@ pub const MockServer = struct {
                 \\{"error":{"message":"rate limited","type":"rate_limit_error"}}
             ;
             var lbuf: [4096]u8 = undefined;
-            const lhdr = std.fmt.bufPrint(&lbuf, "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nRetry-After: 0\r\nConnection: close\r\n\r\n", .{limited.len}) catch return;
+            const lhdr = std.mem.print(&lbuf, "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nRetry-After: 0\r\nConnection: close\r\n\r\n", .{limited.len}) catch return;
             raw_http.writeAllFd(stream.socket.handle, lhdr);
             raw_http.writeAllFd(stream.socket.handle, limited);
             return;
@@ -281,7 +281,7 @@ pub const MockServer = struct {
         const reason = pair[2];
         const content_type = pair[3];
         var hbuf: [4096]u8 = undefined;
-        const hdr = std.fmt.bufPrint(&hbuf, "HTTP/1.1 {d} {s}\r\nContent-Type: {s}\r\nContent-Length: {d}\r\nConnection: close\r\n\r\n", .{ status, reason, content_type, body.len }) catch return;
+        const hdr = std.mem.print(&hbuf, "HTTP/1.1 {d} {s}\r\nContent-Type: {s}\r\nContent-Length: {d}\r\nConnection: close\r\n\r\n", .{ status, reason, content_type, body.len }) catch return;
         raw_http.writeAllFd(stream.socket.handle, hdr);
         raw_http.writeAllFd(stream.socket.handle, body);
     }

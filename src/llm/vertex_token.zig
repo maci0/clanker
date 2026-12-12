@@ -84,8 +84,7 @@ pub fn resolveCredentialsPath(
     }
     if (environ.get("CLOUDSDK_CONFIG")) |dir| {
         if (dir.len > 0) {
-            return std.fmt.allocPrint(
-                arena,
+            return arena.print(
                 "{s}/application_default_credentials.json",
                 .{std.mem.trimEnd(u8, dir, "/")},
             ) catch return null;
@@ -93,8 +92,7 @@ pub fn resolveCredentialsPath(
     }
     const home = environ.get("HOME") orelse return null;
     if (home.len == 0) return null;
-    return std.fmt.allocPrint(
-        arena,
+    return arena.print(
         "{s}/.config/gcloud/application_default_credentials.json",
         .{std.mem.trimEnd(u8, home, "/")},
     ) catch null;
@@ -206,7 +204,7 @@ fn mintServiceAccount(
         log.log(.error_, "vertex: cannot sign the assertion: {s}", .{@errorName(err)});
         return error.VertexTokenFailed;
     };
-    const body = try std.fmt.allocPrint(arena, "grant_type={s}&assertion={s}", .{ grant_type, jwt });
+    const body = try arena.print("grant_type={s}&assertion={s}", .{ grant_type, jwt });
     return postToken(io, gpa, arena, sa.token_uri, body);
 }
 
@@ -289,7 +287,7 @@ fn postTokenTask(args: PostArgs, abort: *http_abort.Abort, done: *std.Io.Event) 
         .response_writer = &w,
     }) catch |err| return .{ .transport = @errorName(err) };
 
-    const status = @intFromEnum(res.status);
+    const status = @backingInt(res.status);
     if (status >= 400) return .{ .status = .{ .status = status, .len = w.end } };
     return .{ .ok = w.end };
 }
@@ -388,7 +386,7 @@ fn appendFormValue(list: *std.ArrayList(u8), alloc: std.mem.Allocator, value: []
             try list.append(alloc, '+');
         } else {
             var hex: [3]u8 = undefined;
-            const written = std.fmt.bufPrint(&hex, "%{X:0>2}", .{c}) catch unreachable;
+            const written = std.mem.print(&hex, "%{X:0>2}", .{c}) catch unreachable;
             try list.appendSlice(alloc, written);
         }
     }
@@ -532,7 +530,7 @@ test "postWithTimeout gives up on a token endpoint that accepts and never answer
     const port = server.socket.address.getPort();
 
     var url_buf: [64]u8 = undefined;
-    const url = try std.fmt.bufPrint(&url_buf, "http://127.0.0.1:{d}/token", .{port});
+    const url = try std.mem.print(&url_buf, "http://127.0.0.1:{d}/token", .{port});
 
     var out: [1024]u8 = undefined;
     const started = std.Io.Timestamp.now(io, .awake);

@@ -57,21 +57,21 @@ pub fn sameRelease(running: []const u8, tag: []const u8) bool {
 /// `none`; appending it asks for an asset the release does not publish.
 pub fn targetTriple(buf: []u8, arch: []const u8, os_name: []const u8, abi: []const u8) []const u8 {
     if (std.mem.eql(u8, abi, "none")) {
-        return std.fmt.bufPrint(buf, "{s}-{s}", .{ arch, os_name }) catch buf[0..0];
+        return std.mem.print(buf, "{s}-{s}", .{ arch, os_name }) catch buf[0..0];
     }
-    return std.fmt.bufPrint(buf, "{s}-{s}-{s}", .{ arch, os_name, abi }) catch buf[0..0];
+    return std.mem.print(buf, "{s}-{s}-{s}", .{ arch, os_name, abi }) catch buf[0..0];
 }
 
 pub fn thisTarget(buf: []u8) []const u8 {
-    return targetTriple(buf, @tagName(builtin.cpu.arch), @tagName(builtin.os.tag), @tagName(builtin.abi));
+    return targetTriple(buf, @tagName(builtin.target.cpu.arch), @tagName(builtin.target.os.tag), @tagName(builtin.target.abi));
 }
 
 pub fn writeAssetName(buf: []u8, tag: []const u8, target: []const u8) error{NameTooLong}![]const u8 {
-    return std.fmt.bufPrint(buf, "clanker-{s}-{s}", .{ tag, target }) catch return error.NameTooLong;
+    return std.mem.print(buf, "clanker-{s}-{s}", .{ tag, target }) catch return error.NameTooLong;
 }
 
 pub fn writeSidecarName(buf: []u8, asset_name: []const u8) error{NameTooLong}![]const u8 {
-    return std.fmt.bufPrint(buf, "{s}.sha256", .{asset_name}) catch return error.NameTooLong;
+    return std.mem.print(buf, "{s}.sha256", .{asset_name}) catch return error.NameTooLong;
 }
 
 fn repoPartOk(part: []const u8) bool {
@@ -97,7 +97,7 @@ pub fn validRepo(text: []const u8) bool {
 /// any bytes are requested.
 pub fn releaseApiUrl(buf: []u8, repo: []const u8) error{ BadRepo, NameTooLong }![]const u8 {
     if (!validRepo(repo)) return error.BadRepo;
-    return std.fmt.bufPrint(buf, "https://api.github.com/repos/{s}/releases/latest", .{repo}) catch
+    return std.mem.print(buf, "https://api.github.com/repos/{s}/releases/latest", .{repo}) catch
         return error.NameTooLong;
 }
 
@@ -177,7 +177,7 @@ pub fn decide(in: Inputs) Verdict {
     return .replaced;
 }
 
-const exec_mode: std.Io.File.Permissions = @enumFromInt(@as(std.posix.mode_t, 0o755));
+const exec_mode: std.Io.File.Permissions = @fromBackingInt(@intCast(@as(std.posix.mode_t, 0o755)));
 
 /// Writes `asset` over `dest_name` only when the verdict is `replaced`.
 /// Every other verdict returns `error.Refused` and leaves the file untouched.
@@ -193,15 +193,15 @@ pub fn replaceVerified(
 }
 
 pub fn formatCurrent(buf: []u8, tool: []const u8, running: []const u8, tag: []const u8) ![]const u8 {
-    return std.fmt.bufPrint(buf, "{s} {s} is current (latest release: {s})", .{ tool, running, tag });
+    return std.mem.print(buf, "{s} {s} is current (latest release: {s})", .{ tool, running, tag });
 }
 
 pub fn formatNewRelease(buf: []u8, tag: []const u8, running: []const u8) ![]const u8 {
-    return std.fmt.bufPrint(buf, "New release: {s} (running {s})", .{ tag, running });
+    return std.mem.print(buf, "New release: {s} (running {s})", .{ tag, running });
 }
 
 pub fn formatInstalled(buf: []u8, tag: []const u8, path: []const u8) ![]const u8 {
-    return std.fmt.bufPrint(buf, "Installed {s} to {s}", .{ tag, path });
+    return std.mem.print(buf, "Installed {s} to {s}", .{ tag, path });
 }
 
 pub fn parseRelease(arena: std.mem.Allocator, body: []const u8) !Release {
@@ -262,7 +262,7 @@ fn writeOut(io: std.Io, bytes: []const u8) !void {
 
 fn fail(io: std.Io, comptime fmt: []const u8, args: anytype) noreturn {
     var buf: [512]u8 = undefined;
-    const line = std.fmt.bufPrint(&buf, "error: " ++ fmt ++ "\n", args) catch "error: update failed\n";
+    const line = std.mem.print(&buf, "error: " ++ fmt ++ "\n", args) catch "error: update failed\n";
     writeErr(io, line);
     std.process.exit(1);
 }
@@ -270,7 +270,7 @@ fn fail(io: std.Io, comptime fmt: []const u8, args: anytype) noreturn {
 fn githubBearer(arena: std.mem.Allocator, env: *std.process.Environ.Map) ?[]const u8 {
     const tok = env.get("GITHUB_TOKEN") orelse return null;
     if (tok.len == 0) return null;
-    return std.fmt.allocPrint(arena, "Bearer {s}", .{tok}) catch null;
+    return arena.print("Bearer {s}", .{tok}) catch null;
 }
 
 fn fetchBody(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, url: []const u8, bearer: ?[]const u8, timeout_ms: i64) ![]const u8 {
@@ -303,7 +303,7 @@ pub fn cmdUpdate(init: std.process.Init, check_only: bool, repo_arg: ?[]const u8
     const api = releaseApiUrl(&api_buf, repo) catch {
         const shown = repo[0..@min(repo.len, 80)];
         var msg: [160]u8 = undefined;
-        const line = std.fmt.bufPrint(&msg, "error: want owner/repo, not a URL (got '{s}')\n", .{shown}) catch
+        const line = std.mem.print(&msg, "error: want owner/repo, not a URL (got '{s}')\n", .{shown}) catch
             "error: want owner/repo, not a URL\n";
         writeErr(io, line);
         std.process.exit(2);
@@ -429,7 +429,7 @@ test "update: this target is the name the release matrix publishes" {
     }
     var live_buf: [64]u8 = undefined;
     var via_buf: [64]u8 = undefined;
-    const want = targetTriple(&via_buf, @tagName(builtin.cpu.arch), @tagName(builtin.os.tag), @tagName(builtin.abi));
+    const want = targetTriple(&via_buf, @tagName(builtin.target.cpu.arch), @tagName(builtin.target.os.tag), @tagName(builtin.target.abi));
     const got = thisTarget(&live_buf);
     try std.testing.expectEqualStrings(want, got);
     try std.testing.expect(!std.mem.endsWith(u8, got, "-none"));

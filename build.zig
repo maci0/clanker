@@ -1,4 +1,5 @@
 const std = @import("std");
+const Translator = @import("translate_c").Translator;
 const build_zon = @import("build.zig.zon");
 
 // Pure-logic modules under tools/zig/ that don't export the tool ABI (run/scratch/host_arena).
@@ -19,7 +20,7 @@ const linked_helpers = [_][]const u8{ "skills_logic", "schedule_cron", "schedule
 fn linkedHelperImports(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     base: []const std.Build.Module.Import,
     char_len_mod: *std.Build.Module,
 ) []const std.Build.Module.Import {
@@ -57,16 +58,10 @@ fn lessThanUtf8(_: void, a: []const u8, b: []const u8) bool {
 
 /// Refuse to configure against pristine upstream dependencies.
 ///
-/// patches/*.patch are load-bearing local fixes to the pinned vaxis and
-/// zwasm sources (patches/README.md): without `vaxis-winch-self-pipe` the
-/// REPL aborts on terminal resize, and the others are behavior the tests
-/// and TUI silently lose. They live outside git (applied to the extracted
-/// dependency cache by scripts/apply-patches.sh), so nothing else notices
-/// when they are missing: every target would still build green, just with
-/// the fixes compiled out. This check runs at configure time — before any
-/// compilation — and names the fix, so the patch-then-build ordering trap
-/// (`apply-patches.sh` cannot patch trees that were never extracted)
-/// surfaces as a visible failure instead of an unpatched build.
+/// patches/*.patch keep terminal input and rendering behavior intact and
+/// let zwasm check the correct stack on musl worker threads. They live
+/// in the extracted dependency cache. Check the markers before compiling
+/// and name the missing patch so bootstrap failures are easy to diagnose.
 fn requireDependencyPatches(
     b: *std.Build,
     zwasm_dep: *std.Build.Dependency,
@@ -80,13 +75,13 @@ fn requireDependencyPatches(
         /// drift because both packages are hash-pinned in build.zig.zon;
         /// re-derive these alongside the patch when a pin moves.
         marker: []const u8,
-        patch_file: []const u8,
+        patch_file: ?[]const u8 = null,
     };
     const checks = [_]PatchCheck{
         .{
             .dep_name = "vaxis",
             .sub_path = "src/tty.zig",
-            .marker = "var winch_pipe: [2]posix.fd_t",
+            .marker = "var winch_pending: std.atomic.Value(bool)",
             .patch_file = "vaxis-winch-self-pipe",
         },
         .{
@@ -105,18 +100,27 @@ fn requireDependencyPatches(
             .dep_name = "zwasm",
             .sub_path = "src/interp/mvp.zig",
             .marker = "if (dbg.on(\"mem.cksum\"))",
-            .patch_file = "zwasm-lazy-mem-cksum",
+        },
+        .{
+            .dep_name = "zwasm",
+            .sub_path = "src/wasi/jit_dispatch.zig",
+            .marker = "if (dbg.on(\"mem.cksum\")) dbg.print(\"mem.cksum\", \"jit fd_write",
+        },
+        .{
+            .dep_name = "zwasm",
+            .sub_path = "src/platform/stack_limit.zig",
+            .marker = "const bounds = pthreadStackBounds() orelse return disabled;",
+            .patch_file = "zwasm-musl-worker-stack",
         },
     };
 
-    var threaded = std.Io.Threaded.init(b.allocator, .{});
-    defer threaded.deinit();
-    const io = threaded.io();
+    const io = b.graph.io;
 
     var failed = false;
     for (checks) |c| {
         const dep = if (std.mem.eql(u8, c.dep_name, "vaxis")) vaxis_dep else zwasm_dep;
-        const file_path = dep.path(c.sub_path).getPath(b);
+        b.dependOnFileContents(dep.path(c.sub_path));
+        const file_path = dep.builder.root.joinString(b.allocator, c.sub_path) catch @panic("OOM");
         const contents = std.Io.Dir.cwd().readFileAlloc(io, file_path, b.allocator, .limited(4 << 20)) catch |err| {
             std.debug.print(
                 "clanker: cannot read {s} from dependency '{s}' ({s}); the extraction looks broken, clear the zig cache and retry\n",
@@ -125,6 +129,11 @@ fn requireDependencyPatches(
             std.process.exit(1);
         };
         if (std.mem.find(u8, contents, c.marker) == null) {
+            const patch_file = c.patch_file orelse {
+                std.debug.print("clanker: dependency '{s}' lacks its upstream checksum guard in {s}\n", .{ c.dep_name, c.sub_path });
+                failed = true;
+                continue;
+            };
             std.debug.print(
                 \\clanker: dependency '{s}' is missing local patch '{s}'
                 \\  (no `{s}` in {s})
@@ -138,7 +147,7 @@ fn requireDependencyPatches(
                 \\Then:  zig build
                 \\
             ,
-                .{ c.dep_name, c.patch_file, c.marker, c.sub_path },
+                .{ c.dep_name, patch_file, c.marker, c.sub_path },
             );
             failed = true;
         }
@@ -155,30 +164,10 @@ pub fn build(b: *std.Build) void {
     _ = std.SemanticVersion.parse(build_zon.version) catch
         @panic("build.zig.zon .version must be valid SemVer");
 
-    // Zig 0.16 only: `minimum_zig_version` in build.zig.zon is a floor, so a
-    // 0.15 or 0.17 toolchain would otherwise reach the compile and fail with a
-    // wall of std-API errors. Name the requirement before the build starts.
-    //
-    // The patch release is part of the pin, not a floor under it. Matching
-    // major.minor only accepted every 0.16.x, so a build config resolved with
-    // 0.16.1 compiled against a compiler `minimum_zig_version` does not name,
-    // and one stdlib patch is enough to change codegen on an unchanged tree.
-    // Every other reader of that field refuses a mismatch
-    // (.githooks/pre-commit exits nonzero, scripts/setup.sh exits nonzero, CI
-    // installs exactly this release), so the configure step was the one place a
-    // wrong patch level reached the compiler silently. Taking a newer patch
-    // release is a deliberate bump of `minimum_zig_version`, which those readers
-    // pick up from the same field.
-    const zig_version = @import("builtin").zig_version;
-    const zig_pin = std.SemanticVersion.parse(build_zon.minimum_zig_version) catch
-        @panic("build.zig.zon minimum_zig_version must be valid SemVer");
-    if (zig_version.major != zig_pin.major or zig_version.minor != zig_pin.minor or
-        zig_version.patch != zig_pin.patch)
-    {
-        std.debug.print(
-            "clanker requires zig {s} exactly (found {d}.{d}.{d}); build.zig.zon's minimum_zig_version names the release CI installs\n",
-            .{ build_zon.minimum_zig_version, zig_version.major, zig_version.minor, zig_version.patch },
-        );
+    // CI, setup and the hook all require the complete compiler version.
+    const zig_version = @import("builtin").zig_version_string;
+    if (!std.mem.eql(u8, zig_version, build_zon.minimum_zig_version)) {
+        std.debug.print("clanker requires zig {s} exactly (found {s})\n", .{ build_zon.minimum_zig_version, zig_version });
         std.process.exit(1);
     }
 
@@ -194,8 +183,11 @@ pub fn build(b: *std.Build) void {
     // this build is both the right version and an absolute path. Release
     // builds omit it: the path is host-specific, useless on any other machine,
     // and would make otherwise identical release artifacts byte-different.
-    const zig_exe_for_options: []const u8 = if (optimize == .Debug) b.graph.zig_exe else "";
-    build_options.addOption([]const u8, "zig_exe", zig_exe_for_options);
+    if (optimize == .debug) {
+        build_options.addOptionPathUntracked("zig_exe", .zig_exe);
+    } else {
+        build_options.addOption([]const u8, "zig_exe", "");
+    }
 
     // The host, with one adjustment: zwasm links libc, and on a glibc host the
     // crt1.o carries SFrame relocations this lld cannot resolve, so linux
@@ -259,20 +251,16 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
 
-    // Translated sqlite3.h for src/agent/sqlite.zig. 0.16 deprecates @cImport;
-    // C translation lives in the build system, so the header is translated
-    // once per target and imported as a module ("sqlite3_h"). One per target:
-    // the harness builds against `exe_target` while `zig build test` compiles
-    // for `test_target`, and C type sizes must follow whichever binary is
-    // being compiled. The amalgamation itself (sqlite3.c) is still compiled
-    // into each consuming module below.
-    const sqlite_h_exe = b.addTranslateC(.{
-        .root_source_file = b.path("vendor/sqlite/sqlite3.h"),
+    // Translate SQLite's header for the application and native test targets.
+    // Each consuming module still compiles the vendored C amalgamation.
+    const translate_c = b.dependency("translate_c", .{});
+    const sqlite_h_exe: Translator = .init(translate_c, .{
+        .c_source_file = b.path("vendor/sqlite/sqlite3.h"),
         .target = exe_target,
         .optimize = optimize,
     });
-    const sqlite_h_test = b.addTranslateC(.{
-        .root_source_file = b.path("vendor/sqlite/sqlite3.h"),
+    const sqlite_h_test: Translator = .init(translate_c, .{
+        .c_source_file = b.path("vendor/sqlite/sqlite3.h"),
         .target = b.resolveTargetQuery(native_query),
         .optimize = optimize,
     });
@@ -292,7 +280,7 @@ pub fn build(b: *std.Build) void {
             // build_options.zig_exe for local gate runs; release builds strip
             // symbols and omit zig_exe so shipped artifacts do not encode the
             // build host.
-            .strip = optimize != .Debug,
+            .strip = optimize != .debug,
             // Stack canaries. Zig's default leaves them off, the linux
             // release targets link musl (whose _FORTIFY_SOURCE is a no-op),
             // and no other flag in this build adds one, so a buffer overrun
@@ -329,11 +317,11 @@ pub fn build(b: *std.Build) void {
     exe.root_module.addIncludePath(b.path("vendor/sqlite"));
     // The translated header module, beside the C source it declares (the
     // import list above is built before `test_target`/`sqlite_h_exe` exist).
-    exe.root_module.addImport("sqlite3_h", sqlite_h_exe.createModule());
+    exe.root_module.addImport("sqlite3_h", sqlite_h_exe.mod);
 
     const run_cmd = b.addRunArtifact(exe);
     run_cmd.step.dependOn(b.getInstallStep());
-    if (b.args) |args| run_cmd.addArgs(args);
+    run_cmd.addPassthruArgs();
     const run_step = b.step("run", "Run clanker");
     run_step.dependOn(&run_cmd.step);
 
@@ -348,7 +336,7 @@ pub fn build(b: *std.Build) void {
             .root_source_file = b.path("src/proxy_main.zig"),
             .target = exe_target,
             .optimize = optimize,
-            .strip = optimize != .Debug,
+            .strip = optimize != .debug,
             .stack_protector = true,
             .pic = true,
             .link_libc = true,
@@ -401,7 +389,7 @@ pub fn build(b: *std.Build) void {
             .{ .name = "vaxis", .module = vaxis_test_dep.module("vaxis") },
             .{ .name = "toml", .module = toml_test_mod },
             .{ .name = "vendor", .module = ui_vendor_test_mod },
-            .{ .name = "sqlite3_h", .module = sqlite_h_test.createModule() },
+            .{ .name = "sqlite3_h", .module = sqlite_h_test.mod },
         }, helper_char_len_mod),
     });
     // The committed config.toml, for the config.zig test that checks it still
@@ -438,227 +426,227 @@ pub fn build(b: *std.Build) void {
         }),
     });
     const run_clispec = b.addRunArtifact(clispec_check);
-    run_clispec.addArtifactArg(exe);
+    run_clispec.addArtifactArg2(exe, .{});
     if (test_filter.len == 0) test_step.dependOn(&run_clispec.step);
     // Chat scroll math lives in the shipped ESM helper; bun test drives
     // that file, not a Zig reimplementation.
     const scroll_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    scroll_js_test.addFileArg(b.path("ui/app/core/scroll.test.mjs"));
+    scroll_js_test.addFileArg2(b.path("ui/app/core/scroll.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&scroll_js_test.step);
     // The critical-path preloads and the lazy-view failure path are contracts
     // of the served HTML/JS; pin them against the embedded files.
     const webui_load_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    webui_load_js_test.addFileArg(b.path("ui/app/webui-load.test.mjs"));
+    webui_load_js_test.addFileArg2(b.path("ui/app/webui-load.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&webui_load_js_test.step);
     // Radii and type steps are tokens, not literals: a stray `border-radius:
     // 12px` reads as no bug at all, so nothing catches the sheet drifting back
     // toward the rounded-card default one declaration at a time.
     const design_tokens_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    design_tokens_js_test.addFileArg(b.path("ui/app/design-tokens.test.mjs"));
+    design_tokens_js_test.addFileArg2(b.path("ui/app/design-tokens.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&design_tokens_js_test.step);
     // The Tailwind sheet is a committed build product, so a utility written
     // into markup and never regenerated would silently style nothing.
     const tailwind_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    tailwind_js_test.addFileArg(b.path("ui/app/tailwind.test.mjs"));
+    tailwind_js_test.addFileArg2(b.path("ui/app/tailwind.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&tailwind_js_test.step);
     // The component kit's variant table is a table of class strings: a typo in
     // it renders a view with no styling and nothing else would notice.
     const kit_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    kit_js_test.addFileArg(b.path("ui/app/core/kit.test.mjs"));
+    kit_js_test.addFileArg2(b.path("ui/app/core/kit.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&kit_js_test.step);
     // What a visitor actually downloads, and what it is allowed to grow to.
     // These numbers are the regression record for the critical path.
     const weight_budget_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    weight_budget_js_test.addFileArg(b.path("ui/app/weight-budget.test.mjs"));
+    weight_budget_js_test.addFileArg2(b.path("ui/app/weight-budget.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&weight_budget_js_test.step);
     // Operator vs Chat column widths live in the shipped stylesheet.
     const layout_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    layout_js_test.addFileArg(b.path("ui/app/core/layout.test.mjs"));
+    layout_js_test.addFileArg2(b.path("ui/app/core/layout.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&layout_js_test.step);
     // Which call sites may write the screen-reader-only live region by hand:
     // an action that writes only it announces to a screen reader and stays
     // invisible to everyone else.
     const session_notice_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    session_notice_js_test.addFileArg(b.path("ui/app/session-notice.test.mjs"));
+    session_notice_js_test.addFileArg2(b.path("ui/app/session-notice.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&session_notice_js_test.step);
     // The page shell and the class lists views build it from: each case is a
     // defect the browser recovered from silently.
     const shell_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    shell_js_test.addFileArg(b.path("ui/app/shell.test.ts"));
+    shell_js_test.addFileArg2(b.path("ui/app/shell.test.ts"), .{});
     if (test_filter.len == 0) test_step.dependOn(&shell_js_test.step);
     // WCAG AA contrast for the cabinet palettes and every named theme.
     const contrast_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    contrast_js_test.addFileArg(b.path("ui/app/contrast.test.ts"));
+    contrast_js_test.addFileArg2(b.path("ui/app/contrast.test.ts"), .{});
     if (test_filter.len == 0) test_step.dependOn(&contrast_js_test.step);
     const markdown_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    markdown_js_test.addFileArg(b.path("ui/app/lib/markdown.test.mjs"));
+    markdown_js_test.addFileArg2(b.path("ui/app/lib/markdown.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&markdown_js_test.step);
     // The graph node's duration bar is a share of the slowest step, which is
     // a division that once had a node object on the denominator.
     const graph_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    graph_js_test.addFileArg(b.path("ui/app/lib/graph.test.mjs"));
+    graph_js_test.addFileArg2(b.path("ui/app/lib/graph.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&graph_js_test.step);
     // The Runs list derives a date and a state from a summary that carries
     // neither directly; its clock has to agree with graph_listing.runOrderKey.
     const runs_list_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    runs_list_js_test.addFileArg(b.path("ui/app/lib/runs-list.test.mjs"));
+    runs_list_js_test.addFileArg2(b.path("ui/app/lib/runs-list.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&runs_list_js_test.step);
     // The Activity timeline merges two feeds that are each incomplete alone.
     const board_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    board_js_test.addFileArg(b.path("ui/app/lib/board.test.mjs"));
+    board_js_test.addFileArg2(b.path("ui/app/lib/board.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&board_js_test.step);
     const labels_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    labels_js_test.addFileArg(b.path("ui/app/core/labels.test.mjs"));
+    labels_js_test.addFileArg2(b.path("ui/app/core/labels.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&labels_js_test.step);
     // The provider-availability contract: rows marked usable:false stay
     // listed as inventory but never reach the chat picker's set.
     const utils_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    utils_js_test.addFileArg(b.path("ui/app/core/utils.test.mjs"));
+    utils_js_test.addFileArg2(b.path("ui/app/core/utils.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&utils_js_test.step);
     // Every Refresh button in the page reaches a handler that gives busy
     // feedback: three shipped with no listener at all.
     const refresh_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    refresh_js_test.addFileArg(b.path("ui/app/core/refresh.test.mjs"));
+    refresh_js_test.addFileArg2(b.path("ui/app/core/refresh.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&refresh_js_test.step);
     // The plugin host's three contracts with the page: `refresh` is reachable
     // on re-entry, each plugin announces into its own live region, and the rail
     // is navigated in rail order rather than registration order.
     const plugin_host_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    plugin_host_js_test.addFileArg(b.path("ui/app/core/plugins.test.mjs"));
+    plugin_host_js_test.addFileArg2(b.path("ui/app/core/plugins.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&plugin_host_js_test.step);
     const activity_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    activity_js_test.addFileArg(b.path("ui/plugins/activity/activity.test.mjs"));
+    activity_js_test.addFileArg2(b.path("ui/plugins/activity/activity.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&activity_js_test.step);
     const files_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    files_js_test.addFileArg(b.path("ui/plugins/files/files.test.mjs"));
+    files_js_test.addFileArg2(b.path("ui/plugins/files/files.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&files_js_test.step);
     // Registered here because build.zig names each JS suite by hand: a suite
     // nobody lists is never run, and a test that is never run is not a gate.
     const files_icons_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    files_icons_js_test.addFileArg(b.path("ui/plugins/files/icons.test.mjs"));
+    files_icons_js_test.addFileArg2(b.path("ui/plugins/files/icons.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&files_icons_js_test.step);
     const music_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    music_js_test.addFileArg(b.path("ui/plugins/music/music.test.mjs"));
+    music_js_test.addFileArg2(b.path("ui/plugins/music/music.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&music_js_test.step);
     const music_dock_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    music_dock_js_test.addFileArg(b.path("ui/plugins/music/dock.test.ts"));
+    music_dock_js_test.addFileArg2(b.path("ui/plugins/music/dock.test.ts"), .{});
     if (test_filter.len == 0) test_step.dependOn(&music_dock_js_test.step);
     const office_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    office_js_test.addFileArg(b.path("ui/plugins/office/office.test.mjs"));
+    office_js_test.addFileArg2(b.path("ui/plugins/office/office.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&office_js_test.step);
     const arena3d_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    arena3d_js_test.addFileArg(b.path("ui/plugins/arena3d/arena3d.test.mjs"));
+    arena3d_js_test.addFileArg2(b.path("ui/plugins/arena3d/arena3d.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&arena3d_js_test.step);
     const composer_suggest_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    composer_suggest_js_test.addFileArg(b.path("ui/app/composer-suggest.test.mjs"));
+    composer_suggest_js_test.addFileArg2(b.path("ui/app/composer-suggest.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&composer_suggest_js_test.step);
     const board_card_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    board_card_js_test.addFileArg(b.path("ui/app/features/board-card.test.mjs"));
+    board_card_js_test.addFileArg2(b.path("ui/app/features/board-card.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&board_card_js_test.step);
     // Card detail saves that must not look saved before the server keeps
     // them, plus the run diff's superseded-request guard.
     const board_save_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    board_save_js_test.addFileArg(b.path("ui/app/features/board-save.test.mjs"));
+    board_save_js_test.addFileArg2(b.path("ui/app/features/board-save.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&board_save_js_test.step);
     // The board and goals views hand each other over at bind time instead of
     // importing each other; this suite walks ui/'s import graph and fails on
     // any cycle, so a mutual import cannot come back unnoticed.
     const board_goals_cycle_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    board_goals_cycle_js_test.addFileArg(b.path("ui/app/features/board-goals-cycle.test.mjs"));
+    board_goals_cycle_js_test.addFileArg2(b.path("ui/app/features/board-goals-cycle.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&board_goals_cycle_js_test.step);
     const harden_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    harden_js_test.addFileArg(b.path("ui/app/core/harden.test.mjs"));
+    harden_js_test.addFileArg2(b.path("ui/app/core/harden.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&harden_js_test.step);
     const theme_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    theme_js_test.addFileArg(b.path("ui/app/core/theme.test.mjs"));
+    theme_js_test.addFileArg2(b.path("ui/app/core/theme.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&theme_js_test.step);
     const slash_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    slash_js_test.addFileArg(b.path("ui/app/core/slash.test.mjs"));
+    slash_js_test.addFileArg2(b.path("ui/app/core/slash.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&slash_js_test.step);
     const distill_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    distill_js_test.addFileArg(b.path("ui/app/core/distill.test.mjs"));
+    distill_js_test.addFileArg2(b.path("ui/app/core/distill.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&distill_js_test.step);
     const run_metrics_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    run_metrics_js_test.addFileArg(b.path("ui/app/core/run-metrics.test.mjs"));
+    run_metrics_js_test.addFileArg2(b.path("ui/app/core/run-metrics.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&run_metrics_js_test.step);
     const models_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    models_js_test.addFileArg(b.path("ui/app/features/models.test.mjs"));
+    models_js_test.addFileArg2(b.path("ui/app/features/models.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&models_js_test.step);
     // Settings fields are typed by the descriptor's declared config_types,
     // not by typeof on whatever value happens to be saved.
     const tools_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    tools_js_test.addFileArg(b.path("ui/app/core/tools.test.mjs"));
+    tools_js_test.addFileArg2(b.path("ui/app/core/tools.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&tools_js_test.step);
     const compare_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    compare_js_test.addFileArg(b.path("ui/plugins/compare/compare.test.mjs"));
+    compare_js_test.addFileArg2(b.path("ui/plugins/compare/compare.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&compare_js_test.step);
     const search_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    search_js_test.addFileArg(b.path("ui/plugins/search/search.test.mjs"));
+    search_js_test.addFileArg2(b.path("ui/plugins/search/search.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&search_js_test.step);
     const mesh_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    mesh_js_test.addFileArg(b.path("ui/plugins/mesh/mesh.test.mjs"));
+    mesh_js_test.addFileArg2(b.path("ui/plugins/mesh/mesh.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&mesh_js_test.step);
     // A plugin.json capability declaration must name what that addon's app.js
     // actually calls, and every pluginApi member needs a declarable name.
     const plugin_caps_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    plugin_caps_js_test.addFileArg(b.path("ui/plugins/capabilities.test.mjs"));
+    plugin_caps_js_test.addFileArg2(b.path("ui/plugins/capabilities.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&plugin_caps_js_test.step);
     const arena_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    arena_js_test.addFileArg(b.path("ui/app/features/arena.test.mjs"));
+    arena_js_test.addFileArg2(b.path("ui/app/features/arena.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&arena_js_test.step);
     // The run graph's shell: the minimap's pointer gestures have a keyboard
     // spelling, and both share one jump implementation.
     const runs_graph_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    runs_graph_js_test.addFileArg(b.path("ui/app/features/runs-graph.test.mjs"));
+    runs_graph_js_test.addFileArg2(b.path("ui/app/features/runs-graph.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&runs_graph_js_test.step);
     // The Skills panel renders its cards into the container; the shipped
     // loadSkills is driven over the DOM stub.
     const skills_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    skills_js_test.addFileArg(b.path("ui/app/core/skills.test.mjs"));
+    skills_js_test.addFileArg2(b.path("ui/app/core/skills.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&skills_js_test.step);
     // The chat composer's steering ledger: what was sent mid-run, in what
     // order, and what the run never consumed.
     const steer_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    steer_js_test.addFileArg(b.path("ui/app/core/steer.test.mjs"));
+    steer_js_test.addFileArg2(b.path("ui/app/core/steer.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&steer_js_test.step);
     // Which model and reasoning effort a conversation runs on: the per-chat
     // pin, its bound, and the browser default it falls back to.
     const chatprefs_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    chatprefs_js_test.addFileArg(b.path("ui/app/core/chatprefs.test.mjs"));
+    chatprefs_js_test.addFileArg2(b.path("ui/app/core/chatprefs.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&chatprefs_js_test.step);
     const modelpicker_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    modelpicker_js_test.addFileArg(b.path("ui/app/core/modelpicker.test.mjs"));
+    modelpicker_js_test.addFileArg2(b.path("ui/app/core/modelpicker.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&modelpicker_js_test.step);
     // The Chat search box's answer ordering: a debounced query whose older
     // request lands last must not repaint the panel.
     const chat_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    chat_js_test.addFileArg(b.path("ui/app/core/chat.test.mjs"));
+    chat_js_test.addFileArg2(b.path("ui/app/core/chat.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&chat_js_test.step);
     // The shared copy path's fallback, which every copy button takes on a
     // plain-http origin, the clipboard API being withheld there.
     const vendor_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    vendor_js_test.addFileArg(b.path("ui/app/core/vendor.test.mjs"));
+    vendor_js_test.addFileArg2(b.path("ui/app/core/vendor.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&vendor_js_test.step);
     // Reduced motion as a setting: which rules in the only first-party sheet
     // move something, and whether the one unlayered guard names every one.
     const motion_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    motion_js_test.addFileArg(b.path("ui/app/motion.test.mjs"));
+    motion_js_test.addFileArg2(b.path("ui/app/motion.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&motion_js_test.step);
     // The overlay focus trap: what it counts as a tab stop, so a disclosure fold
     // inside a dialog cannot walk Tab off the end of the dialog.
     const overlay_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    overlay_js_test.addFileArg(b.path("ui/app/core/overlay.test.mjs"));
+    overlay_js_test.addFileArg2(b.path("ui/app/core/overlay.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&overlay_js_test.step);
     // The Jump palette has to answer on the first Ctrl+K, before any lazy view
     // module has loaded, so the shipped stand-in refs are part of its contract.
     const palette_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    palette_js_test.addFileArg(b.path("ui/app/core/palette.test.mjs"));
+    palette_js_test.addFileArg2(b.path("ui/app/core/palette.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&palette_js_test.step);
     // The two list states a panel reports: "loaded, and there is nothing" and
     // "could not load, here is why, try again". A call site hand-rolling
     // either one is how they drifted apart, so both are tested where they live.
     const ui_js_test = b.addSystemCommand(&.{ "bun", "test" });
-    ui_js_test.addFileArg(b.path("ui/app/core/ui.test.mjs"));
+    ui_js_test.addFileArg2(b.path("ui/app/core/ui.test.mjs"), .{});
     if (test_filter.len == 0) test_step.dependOn(&ui_js_test.step);
 
     // Logic that lives in a tool rather than in src/ still needs its tests run.
@@ -740,23 +728,12 @@ pub fn build(b: *std.Build) void {
     // declared with tools_step below, where the step it names exists.
 
     // -------------------------------------------------------------- fmt gate
-    // `zig build fmt`: format-check the checkout without the agent loop or an
-    // API key. Uses the interpreter running this build (b.graph.zig_exe), so
-    // no PATH lookup and no version drift. Zig 0.16's `zig fmt` errors
-    // without explicit path arguments, and a root walk would reach the
-    // gitignored zig-pkg/ dependency extractions, so the source trees are
-    // listed: every location holding committed .zig files, nothing else.
-    const fmt_paths = [_][]const u8{ "src", "tests", "tools", "ui", "vendor", "build.zig" };
-    const fmt_argv = [_][]const u8{ b.graph.zig_exe, "fmt", "--check" } ++ fmt_paths;
-    const fmt_cmd = b.addSystemCommand(&fmt_argv);
+    // List the source trees so formatting never touches extracted packages.
+    const fmt_paths = b.pathList(&.{ "src", "tests", "tools", "ui", "vendor", "build.zig", "build.zig.zon" });
+    const fmt_cmd = b.addFmt(.{ .paths = fmt_paths, .check = true });
     const fmt_step = b.step("fmt", "Format-check all Zig source");
     fmt_step.dependOn(&fmt_cmd.step);
-
-    // `zig build fmt-fix`: auto-format the checkout (the mutating sibling of
-    // the check above). Runs zig fmt without --check, rewriting any file that
-    // deviates from canonical formatting.
-    const fmt_fix_argv = [_][]const u8{ b.graph.zig_exe, "fmt" } ++ fmt_paths;
-    const fmt_fix_cmd = b.addSystemCommand(&fmt_fix_argv);
+    const fmt_fix_cmd = b.addFmt(.{ .paths = fmt_paths });
     const fmt_fix_step = b.step("fmt-fix", "Auto-format all Zig source");
     fmt_fix_step.dependOn(&fmt_fix_cmd.step);
 
@@ -786,42 +763,42 @@ pub fn build(b: *std.Build) void {
     const tool_utf8_mod = b.createModule(.{
         .root_source_file = b.path("src/util/utf8.zig"),
         .target = tool_target,
-        .optimize = .ReleaseSmall,
+        .optimize = .small,
     });
     // The logs, autolearn, and autoresearch guests tail output through the
     // host's one line-boundary helper rather than copies of it.
     const tool_tail_mod = b.createModule(.{
         .root_source_file = b.path("src/util/tail.zig"),
         .target = tool_target,
-        .optimize = .ReleaseSmall,
+        .optimize = .small,
     });
     // The gh and git guests mirror the host's exec_pattern_allow decision, so
     // they match with the host's own glob rather than a second copy of it.
     const tool_glob_mod = b.createModule(.{
         .root_source_file = b.path("src/util/glob.zig"),
         .target = tool_target,
-        .optimize = .ReleaseSmall,
+        .optimize = .small,
     });
     // The list_files guest walks the same tree ck_fs_find does, so it skips the
     // same cache and vendor directories from the host's table, not a copy.
     const tool_fs_skip_mod = b.createModule(.{
         .root_source_file = b.path("src/util/fs_skip.zig"),
         .target = tool_target,
-        .optimize = .ReleaseSmall,
+        .optimize = .small,
     });
     // The spill, rewind, and janitor guests validate session ids against the
     // same alphabet the host session store enforces, from this one file.
     const tool_session_id_mod = b.createModule(.{
         .root_source_file = b.path("src/util/session_id.zig"),
         .target = tool_target,
-        .optimize = .ReleaseSmall,
+        .optimize = .small,
     });
     // The alarm guest owns state/alarms.json and the system prompt reads it;
     // both parse rows from this one record declaration, not a copy each.
     const tool_alarm_store_mod = b.createModule(.{
         .root_source_file = b.path("src/util/alarm_store.zig"),
         .target = tool_target,
-        .optimize = .ReleaseSmall,
+        .optimize = .small,
     });
     // Checked narrowing from a model-supplied JSON number to a fixed-width
     // integer, shared by every guest that reads one. `@trunc` out of range is
@@ -830,7 +807,7 @@ pub fn build(b: *std.Build) void {
     const tool_num_mod = b.createModule(.{
         .root_source_file = b.path("tools/zig/num.zig"),
         .target = tool_target,
-        .optimize = .ReleaseSmall,
+        .optimize = .small,
     });
     // The character count behind every "at least N characters" floor a guest
     // states, so `sessions` and `note_forget` cannot disagree about whether a
@@ -838,14 +815,14 @@ pub fn build(b: *std.Build) void {
     const tool_char_len_mod = b.createModule(.{
         .root_source_file = b.path("tools/zig/char_len.zig"),
         .target = tool_target,
-        .optimize = .ReleaseSmall,
+        .optimize = .small,
     });
     // The Smith encoding a fuzz corpus seed needs, the same file the host test
     // modules get, so a helper's corpus means the same thing in both.
     const tool_fuzz_corpus_mod = b.createModule(.{
         .root_source_file = b.path("src/util/fuzz_corpus.zig"),
         .target = tool_target,
-        .optimize = .ReleaseSmall,
+        .optimize = .small,
     });
     // The schedule guest's cron arithmetic and its validation both come from
     // tools/zig, and the host links the same two files, so `schedule_logic`
@@ -853,15 +830,14 @@ pub fn build(b: *std.Build) void {
     const tool_schedule_cron_mod = b.createModule(.{
         .root_source_file = b.path("tools/zig/schedule_cron.zig"),
         .target = tool_target,
-        .optimize = .ReleaseSmall,
+        .optimize = .small,
     });
 
-    var threaded = std.Io.Threaded.init(b.allocator, .{});
-    defer threaded.deinit();
-    const io = threaded.io();
+    const io = b.graph.io;
 
-    const tools_src_path = b.pathFromRoot("tools/zig");
-    var dir = std.Io.Dir.openDirAbsolute(io, tools_src_path, .{ .iterate = true }) catch |err| {
+    const tools_src_path = "tools/zig";
+    b.dependOnDirectoryContents(b.path(tools_src_path));
+    var dir = b.root.openDir(io, tools_src_path, .{ .iterate = true }) catch |err| {
         std.debug.panic("cannot open {s}: {s}", .{ tools_src_path, @errorName(err) });
     };
     defer dir.close(io);
@@ -893,7 +869,7 @@ pub fn build(b: *std.Build) void {
             .root_module = b.createModule(.{
                 .root_source_file = b.path(b.fmt("tools/zig/{s}.zig", .{stem})),
                 .target = tool_target,
-                .optimize = .ReleaseSmall,
+                .optimize = .small,
                 .imports = &.{
                     .{ .name = "utf8", .module = tool_utf8_mod },
                     .{ .name = "tail", .module = tool_tail_mod },
@@ -926,12 +902,12 @@ pub fn build(b: *std.Build) void {
         const lib_mod = b.createModule(.{
             .root_source_file = b.path("tools/zig/lib.zig"),
             .target = tool_target,
-            .optimize = .ReleaseSmall,
+            .optimize = .small,
         });
         const webui_mod = b.createModule(.{
             .root_source_file = b.path("ui/webui.zig"),
             .target = tool_target,
-            .optimize = .ReleaseSmall,
+            .optimize = .small,
             .imports = &.{
                 .{ .name = "lib.zig", .module = lib_mod },
             },
@@ -960,8 +936,9 @@ pub fn build(b: *std.Build) void {
         .{ .dir = "tools/cpp", .ext = ".cpp", .flags = &.{ "-std=c++17", "-fno-exceptions", "-fno-rtti" } },
     };
     for (c_langs) |lang| {
-        const lang_src_path = b.pathFromRoot(lang.dir);
-        var lang_dir = std.Io.Dir.openDirAbsolute(io, lang_src_path, .{ .iterate = true }) catch |err| {
+        const lang_src_path = lang.dir;
+        b.dependOnDirectoryContents(b.path(lang_src_path));
+        var lang_dir = b.root.openDir(io, lang_src_path, .{ .iterate = true }) catch |err| {
             std.debug.panic("cannot open {s}: {s}", .{ lang_src_path, @errorName(err) });
         };
         defer lang_dir.close(io);
@@ -980,7 +957,7 @@ pub fn build(b: *std.Build) void {
                 .name = stem,
                 .root_module = b.createModule(.{
                     .target = tool_target,
-                    .optimize = .ReleaseSmall,
+                    .optimize = .small,
                 }),
             });
             tool.root_module.addCSourceFile(.{
@@ -1012,33 +989,19 @@ pub fn build(b: *std.Build) void {
     // actually installed first (unlike any unit test) and spawns real
     // subprocesses, so it belongs behind its own, slower step.
     const e2e_options = b.addOptions();
-    // The binary under test is where this build installed it: a
-    // `zig build -Doptimize=ReleaseSafe --prefix out/x` cross build used to
-    // run `zig build e2e` against a stale `zig-out/bin/clanker` from an
-    // earlier Debug build, because the path was hardcoded to the default
-    // prefix while the install honoured `--prefix`. `b.exe_dir` is the
-    // resolved bin directory (default `<root>/zig-out/bin`, else
-    // `<prefix>/bin`), so derive both paths from it.
-    e2e_options.addOption([]const u8, "clanker_bin", if (std.fs.path.isAbsolute(b.exe_dir))
-        b.pathJoin(&.{ b.exe_dir, "clanker" })
-    else
-        b.pathFromRoot(b.pathJoin(&.{ b.exe_dir, "clanker" })));
-    // The spawned clanker's cwd is an isolated temp dir (so a test's file
-    // effects never touch the real checkout), but tool descriptors ("wasm":
-    // "zig-out/tools/x.wasm") and Config.load's tools_dir are both resolved
-    // relative to cwd with no override flag — so the harness symlinks the
-    // real zig-out into the temp dir and points tools_dir at the real
-    // manifests directory absolutely, rather than duplicating either.
-    e2e_options.addOption([]const u8, "zig_out_dir", if (std.fs.path.isAbsolute(b.install_path))
-        b.install_path
-    else
-        b.pathFromRoot(b.install_path));
-    e2e_options.addOption([]const u8, "tools_manifests_dir", b.pathFromRoot("tools/manifests"));
-    // A record store scaffolds new records from its own README.md inventory
-    // and TEMPLATE.md, so an /api/<store> journey needs those files in the
-    // temp cwd. The harness copies them out of the real docs/ tree rather
-    // than hand-rolling a second set that would drift from the guests.
-    e2e_options.addOption([]const u8, "docs_dir", b.pathFromRoot("docs"));
+    // The maker emits install paths relative to the build cwd by default.
+    // E2E changes the child's cwd before exec, so it also needs this base.
+    const root_path = b.root.joinString(b.allocator, ".") catch @panic("OOM");
+    const build_root = std.Io.Dir.cwd().realPathFileAlloc(b.graph.io, root_path, b.allocator) catch |err|
+        std.debug.panic("cannot resolve build root: {s}", .{@errorName(err)});
+    e2e_options.addOption([]const u8, "build_root", build_root);
+    // Resolve install paths during step execution so E2E follows --prefix.
+    // run_e2e already depends on install and tools, so generating the options
+    // does not need to wait for the binary or inspect the installed tree.
+    e2e_options.addOptionPathUntracked("clanker_bin", b.graph.path(.install_bin, "clanker"));
+    e2e_options.addOptionPathUntracked("zig_out_dir", b.graph.path(.install_prefix, ""));
+    e2e_options.addOptionPathUntracked("tools_manifests_dir", b.path("tools/manifests"));
+    e2e_options.addOptionPathUntracked("docs_dir", b.path("docs"));
     const raw_http_mod = b.createModule(.{
         .root_source_file = b.path("src/util/raw_http.zig"),
         .target = test_target,
@@ -1061,6 +1024,8 @@ pub fn build(b: *std.Build) void {
     // investigating a single failing journey impractical.
     const e2e_tests = b.addTest(.{ .root_module = e2e_mod, .filters = test_filters });
     const run_e2e = b.addRunArtifact(e2e_tests);
+    // The journeys read installed binaries and WASM tools outside argv.
+    run_e2e.has_side_effects = true;
     run_e2e.step.dependOn(b.getInstallStep());
     run_e2e.step.dependOn(tools_step);
     const e2e_step = b.step("e2e", "Run black-box e2e tests against the built clanker binary + a mock LLM server");

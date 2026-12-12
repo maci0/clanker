@@ -40,7 +40,7 @@ fn fetchTask(
         .headers = headers,
         .response_writer = &body.writer,
     });
-    return @intFromEnum(res.status);
+    return @backingInt(res.status);
 }
 
 pub const FetchResult = struct {

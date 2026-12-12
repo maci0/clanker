@@ -62,7 +62,7 @@ pub fn run(
                 // slices point into that buffer.
                 if (decoded.reason.len > 0) decoded.reason = try arena.dupe(u8, decoded.reason);
                 if (decoded.context.len > 0) decoded.context = try arena.dupe(u8, decoded.context);
-                if (@intFromEnum(decoded.decision) > @intFromEnum(result.decision)) {
+                if (@backingInt(decoded.decision) > @backingInt(result.decision)) {
                     result.decision = decoded.decision;
                     result.reason = decoded.reason;
                 } else if (decoded.decision == result.decision and result.reason.len == 0) {
@@ -104,7 +104,7 @@ fn decode(arena: std.mem.Allocator, stdout: []const u8) Result {
                     // one payload that carries both the flat and the nested
                     // Claude shapes must do the same, not let a nested
                     // "allow" soften a top-level "deny" (or vice versa).
-                    if (@intFromEnum(nested) > @intFromEnum(result.decision)) {
+                    if (@backingInt(nested) > @backingInt(result.decision)) {
                         result.decision = nested;
                         // The stricter verdict replaces the less strict
                         // one's reason; otherwise the reply can pair a deny

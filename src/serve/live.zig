@@ -61,7 +61,7 @@ var mutex: Spin = .{};
 var slots: [max_subs]Slot = @splat(.{});
 
 fn topicBit(t: Topic) u8 {
-    return @as(u8, 1) << @intFromEnum(t);
+    return @as(u8, 1) << @backingInt(t);
 }
 
 fn allTopics() u8 {
@@ -278,7 +278,7 @@ pub fn noteChat(room: []const u8, id: []const u8, from: []const u8, text: []cons
 
 pub fn noteRun(working: bool) void {
     var buf: [64]u8 = undefined;
-    const json = std.fmt.bufPrint(&buf, "{{\"t\":\"run\",\"working\":{}}}", .{working}) catch return;
+    const json = std.mem.print(&buf, "{{\"t\":\"run\",\"working\":{}}}", .{working}) catch return;
     publish(.run, json);
 }
 
@@ -329,7 +329,7 @@ pub fn notePlugin(from: []const u8, data_json: []const u8) void {
 /// the loop falls back to noticing the hangup on its next write.
 const poll_hangup: i16 = if (@hasDecl(std.posix.POLL, "RDHUP"))
     std.posix.POLL.RDHUP
-else if (builtin.os.tag == .linux)
+else if (builtin.target.os.tag == .linux)
     0x2000
 else
     0;
@@ -519,7 +519,7 @@ test "drain frames a whole burst in one buffer, in order, and empties the queue"
     var i: usize = 0;
     while (i < 8) : (i += 1) {
         var tmp: [32]u8 = undefined;
-        const line = try std.fmt.bufPrint(&tmp, "{{\"n\":{d}}}", .{i});
+        const line = try std.mem.print(&tmp, "{{\"n\":{d}}}", .{i});
         publish(.chat, line);
     }
     var out: [1024]u8 = undefined;
@@ -533,7 +533,7 @@ test "drain frames a whole burst in one buffer, in order, and empties the queue"
     i = 0;
     while (i < 8) : (i += 1) {
         var tmp: [32]u8 = undefined;
-        const line = try std.fmt.bufPrint(&tmp, "{{\"n\":{d}}}", .{i});
+        const line = try std.mem.print(&tmp, "{{\"n\":{d}}}", .{i});
         const one = writeSse(want[want_len..], line) orelse return error.NoRoom;
         want_len += one.len;
     }
@@ -583,7 +583,7 @@ test "subscribe publish take, overflow drops oldest" {
     var i: usize = 0;
     while (i < queue_cap + 3) : (i += 1) {
         var tmp: [32]u8 = undefined;
-        const line = std.fmt.bufPrint(&tmp, "{{\"n\":{d}}}", .{i}) catch unreachable;
+        const line = std.mem.print(&tmp, "{{\"n\":{d}}}", .{i}) catch unreachable;
         publish(.chat, line);
     }
     const got = take(a, &buf) orelse return error.MissingAfterDrop;
@@ -628,7 +628,7 @@ test "plugin payload bound is half an event so the envelope fits" {
     const prefix = "{\"t\":\"plugin\",\"from\":\"schedule\",\"data\":";
     try std.testing.expect(std.mem.startsWith(u8, got, prefix));
     try std.testing.expectEqual(@as(u8, '}'), got[got.len - 1]);
-    try std.testing.expectEqualStrings("a" ** payload_cap, got[prefix.len .. got.len - 1]);
+    try std.testing.expectEqualStrings(&@as([payload_cap]u8, @splat('a')), got[prefix.len .. got.len - 1]);
 
     // Past the event's own room the fixed writer refuses rather than
     // truncating: a half-written frame would hand a subscriber broken JSON.
@@ -734,7 +734,7 @@ test "concurrent publishers and one subscriber lose and duplicate nothing" {
                 // A per-publisher tag and a per-event index, so a duplicated
                 // or half-copied payload is identifiable rather than merely
                 // counted wrong.
-                publish(.chat, std.fmt.bufPrint(&tmp, "{{\"p\":{d},\"i\":{d}}}", .{ self.id, i }) catch unreachable);
+                publish(.chat, std.mem.print(&tmp, "{{\"p\":{d},\"i\":{d}}}", .{ self.id, i }) catch unreachable);
             }
         }
     };

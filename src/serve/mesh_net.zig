@@ -705,7 +705,7 @@ fn acceptLoop(rt: *Runtime) void {
 pub fn start(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config, on_chat: ?OnChat) !void {
     if (!cfg.modules.mesh) return;
     if (cfg.instance.id.len == 0) return error.MissingInstanceId;
-    const listen_s = try std.fmt.allocPrint(gpa, "{s}:{d}", .{ cfg.mesh.listen_host, cfg.mesh.listen_port });
+    const listen_s = try gpa.print("{s}:{d}", .{ cfg.mesh.listen_host, cfg.mesh.listen_port });
     const seeds = try gpa.alloc(mesh.PeerSeed, cfg.peers.len);
     for (cfg.peers, 0..) |p, i| seeds[i] = .{ .name = p.name, .id = p.id };
     const addr = parseAddr(cfg.mesh.listen_host, cfg.mesh.listen_port) catch {
@@ -1072,7 +1072,7 @@ test "a departed peer releases its member slot" {
     // `accepted` for a peer the mesh could not address.
     for (0..mesh.max_members) |i| {
         var buf: [32]u8 = undefined;
-        const id = try std.fmt.bufPrint(&buf, "peer-{d}", .{i});
+        const id = try std.mem.print(&buf, "peer-{d}", .{i});
         remember(&rt, id, id, @intCast(i + 10));
     }
     try std.testing.expectEqual(@as(usize, mesh.max_members), blk: {

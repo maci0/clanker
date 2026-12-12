@@ -55,7 +55,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
     const glob = if (has_glob)
         pattern
     else
-        std.fmt.bufPrint(&glob_buf, "*{s}*", .{pattern}) catch pattern;
+        std.mem.print(&glob_buf, "*{s}*", .{pattern}) catch pattern;
 
     const raw = lib.fsFind(dir, glob) catch |err| return lib.failErr(out, err, if (dir.len == 0) "the sandbox root" else dir);
     const found = std.json.parseFromSliceLeaky(std.json.Value, alloc, raw, .{}) catch

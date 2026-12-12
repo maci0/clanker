@@ -87,7 +87,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
         }
 
         const goal = store.Goal{
-            .id = try std.fmt.allocPrint(lib.alloc, "{d}", .{now_ns}),
+            .id = try lib.alloc.print("{d}", .{now_ns}),
             .objective = objective,
             .completion_criterion = completion,
             .proof = proof,

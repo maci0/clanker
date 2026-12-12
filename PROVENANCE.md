@@ -503,3 +503,68 @@ clock-pinned from here, and none was started.
   work) produced the identical file.
 - Verified: checker reports 0 stale; `scripts/test_check_threat_model.py`
   passes; `ui/app/verify-css.sh` passes.
+
+## 2026-12-12: Zig 0.17.1 migration
+
+- Pinned the compiler in `build.zig.zon` and retained clanker's `0.16.0`
+  release version. CI uses `-Doptimize=safe` and keeps both Linux musl and
+  both macOS targets. Zig 0.17 defaults to macOS 15 as its minimum.
+- Reviewed the [official release index](https://ziglang.org/download/index.json),
+  [0.15-series notes](https://ziglang.org/download/0.15.1/release-notes.html),
+  the [0.15.0 to 0.15.1](https://github.com/ziglang/zig/compare/0.15.0...0.15.1.patch)
+  and [0.15.1 to 0.15.2](https://github.com/ziglang/zig/compare/0.15.1...0.15.2.patch)
+  patch logs, the [0.16.0 notes](https://ziglang.org/download/0.16.0/release-notes.html),
+  the [0.17.0 notes](https://ziglang.org/download/0.17.0/release-notes.html),
+  and the [0.17.1 announcement](https://ziglang.org/news/0.17.1-released/) and
+  [patch log](https://codeberg.org/ziglang/zig/compare/0.17.0...0.17.1.patch).
+  Used the [0.17.1 language reference](https://ziglang.org/documentation/0.17.1/),
+  [stdlib reference](https://ziglang.org/documentation/0.17.1/std/) and the
+  [build guide](https://ziglang.org/learn/build-system/) with the installed
+  0.17.1 `std.Build` source.
+- Ported reflection, array repetition, enum backing integers, formatting,
+  allocation, and sentinel-terminated paths. The ledger iteration test
+  reproduces an out-of-range float conversion and checks the exact `u32`
+  comparison that replaces it.
+- Pinned translate-c for SQLite. Pinned Zig 0.17-compatible libvaxis and
+  zwasm, rebased the local vaxis patches, and confirmed all six checksum
+  guards are present in upstream zwasm. The build tracks patch markers and
+  the discovered tool directories as configuration inputs.
+- Before the migration, `zig build test -j3 --summary all` passed with
+  2,665 tests and six skips on Zig 0.16.0. On Zig 0.17.1, the warmed build
+  configuration rejected a removed patch marker and discovered an added
+  tool after a directory change. Zig 0.17.0 was rejected by the exact pin.
+- The 0.17.1 suite exposed zwasm's use of the main stack mapping on musl
+  workers. The new patch uses pthread bounds on workers and preserves
+  the main thread's grow-limit calculation. Existing sandbox worker tests
+  pass and a separate musl probe checked both stack ranges.
+- Zig's allocator detected a duplicate release in the DAP concurrency
+  test. The session map now retains its own reference through removal, so
+  the map and caller releases cannot both free the session.
+- On Zig 0.17.1, `zig build test fmt -j2 --summary all` passed all 407
+  steps. The main suite ran 2,026 tests with six skips, matching the main
+  suite on Zig 0.16.0. The 59 helper test steps reused passing results.
+  Patched libvaxis passed 249 tests with three skips, including its C API
+  conformance checks. All 27 SBOM tests and the clanker release contract
+  check passed.
+- `zig build e2e -j2 --summary all` passed all 46 journeys on the patched
+  dependencies. A separate E2E run used a custom `--prefix` and passed
+  the release-contract journey. The E2E step now runs on each invocation
+  because its subprocesses read installed artifacts outside the test argv.
+- Refreshed the threat-model citations and their asserted-text keys after
+  the source moves. All 584 references resolved. The 43 Python verification
+  tests, six release checksum tests, and `ty` check for the citation
+  checker passed.
+- Release builds passed for `x86_64-linux-musl`, `aarch64-linux-musl`,
+  `aarch64-macos`, and `x86_64-macos` with `zig build -Doptimize=safe
+  -Dtarget=<target> --prefix <target-output> -j2 --summary all`. The local
+  x86_64 musl binary passed `scripts/release-check.sh v0.16.0 <binary>`.
+  Only Linux x86_64 executables were run on this host.
+- The final `clanker gate` passed after its normal build cache cleanup.
+
+## 2026-12-12: Prepare clanker v0.17.0
+
+- The canonical repository is `maci0/clanker`. Its latest published release
+  was `v0.16.0`, and the remote had no `v0.17` tag before preparation.
+- Set the program and both package manifests to `0.17.0`. The dated
+  changelog records the compiler and macOS minimum changes, with migration
+  instructions. The release contract's manifest check passed for `v0.17.0`.

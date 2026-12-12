@@ -240,7 +240,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
                 };
                 if (!keep) continue;
             }
-            const path = std.fmt.allocPrint(lib.alloc, "state/knowledge/{s}", .{name}) catch continue;
+            const path = lib.alloc.print("state/knowledge/{s}", .{name}) catch continue;
             const raw = lib.fsRead(path) catch continue;
             const arr = std.json.parseFromSliceLeaky(std.json.Value, lib.alloc, raw, .{}) catch continue;
             if (arr != .array) continue;

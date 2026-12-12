@@ -48,8 +48,8 @@ pub const History = struct {
             .io = io,
             .base = base,
             .state_dir = state_dir,
-            .log_path = std.fmt.allocPrint(gpa, "{s}/improvements.jsonl", .{state_dir}) catch "",
-            .history_dir = std.fmt.allocPrint(gpa, "{s}/history", .{state_dir}) catch "",
+            .log_path = gpa.print("{s}/improvements.jsonl", .{state_dir}) catch "",
+            .history_dir = gpa.print("{s}/history", .{state_dir}) catch "",
         };
     }
 
@@ -253,7 +253,7 @@ pub const History = struct {
         const at = std.mem.find(u8, line, needle) orelse return null;
         for (reverts) |r| {
             var id_buf: [128]u8 = undefined;
-            const id_field = std.fmt.bufPrint(&id_buf, "\"id\":\"{s}\"", .{r.id}) catch continue;
+            const id_field = std.mem.print(&id_buf, "\"id\":\"{s}\"", .{r.id}) catch continue;
             if (std.mem.find(u8, line, id_field) != null) {
                 return .{
                     .parts = .{ .before = line[0..at], .after = line[at + needle.len ..] },
@@ -380,7 +380,7 @@ pub const History = struct {
         // above i64 max would not survive the round trip.
         for (changes) |c| {
             var fp_buf: [16]u8 = undefined;
-            try s.write(std.fmt.bufPrint(&fp_buf, "{x:0>16}", .{c}) catch continue);
+            try s.write(std.mem.print(&fp_buf, "{x:0>16}", .{c}) catch continue);
         }
         try s.endArray();
         if (class) |k| {
@@ -487,7 +487,7 @@ pub const History = struct {
     /// Snapshots the given live files (relative paths) into state/history/<id>/.
     pub fn snapshot(self: *History, id: []const u8, files: []const []const u8) !void {
         for (files) |f| {
-            const dst = try std.fmt.allocPrint(self.gpa, "{s}/{s}/{s}", .{ self.history_dir, id, f });
+            const dst = try self.gpa.print("{s}/{s}/{s}", .{ self.history_dir, id, f });
             defer self.gpa.free(dst);
             ensure_dir.ensureDir(self.base, self.io, std.fs.path.dirname(dst) orelse ".") catch |err| {
                 // Named, unlike the copy below: a snapshot dir that cannot be
@@ -516,7 +516,7 @@ pub const History = struct {
     /// bad copy does not stop the rest of the set from being undone.
     pub fn restoreFiles(self: *History, id: []const u8, files: []const []const u8) void {
         for (files) |f| {
-            const src = std.fmt.allocPrint(self.gpa, "{s}/{s}/{s}", .{ self.history_dir, id, f }) catch {
+            const src = self.gpa.print("{s}/{s}/{s}", .{ self.history_dir, id, f }) catch {
                 log.log(.error_, "restore of '{s}' failed: out of memory", .{f});
                 continue;
             };
@@ -537,7 +537,7 @@ pub const History = struct {
         for (entries) |e| {
             if (std.mem.eql(u8, e.id, id)) {
                 for (e.files) |f| {
-                    const src = try std.fmt.allocPrint(self.gpa, "{s}/{s}/{s}", .{ self.history_dir, id, f });
+                    const src = try self.gpa.print("{s}/{s}/{s}", .{ self.history_dir, id, f });
                     defer self.gpa.free(src);
                     copyFile(self.io, self.gpa, self.base, src, f) catch |err| {
                         log.log(.error_, "revert of '{s}' failed: {s}", .{ f, @errorName(err) });
@@ -931,7 +931,7 @@ fn copyFile(io: std.Io, gpa: std.mem.Allocator, base: std.Io.Dir, src: []const u
 // ------------------------------------------------------------------- tests --
 
 test "history append + revert round trip" {
-    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    var gpa_state = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     defer _ = gpa_state.deinit();
     const gpa = gpa_state.allocator();
 
@@ -954,7 +954,7 @@ test "history append + revert round trip" {
 }
 
 test "an edit already accepted is recognised, a different one is not" {
-    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    var gpa_state = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     defer _ = gpa_state.deinit();
     const gpa = gpa_state.allocator();
 
@@ -996,7 +996,7 @@ test "an edit already accepted is recognised, a different one is not" {
 }
 
 test "snapshot silently skips a file that does not exist yet" {
-    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    var gpa_state = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     defer _ = gpa_state.deinit();
     const gpa = gpa_state.allocator();
 
@@ -1030,7 +1030,7 @@ test "snapshot silently skips a file that does not exist yet" {
 }
 
 test "append keeps every prior improvement" {
-    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    var gpa_state = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     defer _ = gpa_state.deinit();
     const gpa = gpa_state.allocator();
 
@@ -1093,7 +1093,7 @@ test "records from overlapping runs are all kept" {
             var i: usize = 0;
             while (i < per_writer) : (i += 1) {
                 var buf: [64]u8 = undefined;
-                const id = std.fmt.bufPrint(&buf, "imp-{d}-{d}", .{ self.id, i }) catch return;
+                const id = std.mem.print(&buf, "imp-{d}-{d}", .{ self.id, i }) catch return;
                 h.append(id, .accepted, "instruction", "summary", &.{}, 0, 0, "", &.{}, null) catch return;
             }
         }
@@ -1120,7 +1120,7 @@ test "records from overlapping runs are all kept" {
 }
 
 test "recentlyTouched deduplicates files from the recent window and recentSummary renders status lines" {
-    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    var gpa_state = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     defer _ = gpa_state.deinit();
     const gpa = gpa_state.allocator();
 
@@ -1174,7 +1174,7 @@ test "recentlyTouched deduplicates files from the recent window and recentSummar
 }
 
 test "recentSummary fences model-written history as data and neutralizes a forged close" {
-    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    var gpa_state = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     defer _ = gpa_state.deinit();
     const gpa = gpa_state.allocator();
 
@@ -1212,7 +1212,7 @@ test "recentSummary fences model-written history as data and neutralizes a forge
 }
 
 test "recentAcceptedClasses grows its tail window past a long rejected run" {
-    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    var gpa_state = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     defer _ = gpa_state.deinit();
     const gpa = gpa_state.allocator();
     var threaded = std.Io.Threaded.init(gpa, .{});
@@ -1226,12 +1226,12 @@ test "recentAcceptedClasses grows its tail window past a long rejected run" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     try hist.append("old", .accepted, "i", "old work", &.{"src/a.zig"}, 0, 1, "", &.{}, .behavior);
-    const pad = [_]u8{'x'} ** 2048;
+    const pad: [2048]u8 = @splat('x');
     var i: usize = 0;
     while (i < 60) : (i += 1) {
-        const summary = try std.fmt.allocPrint(gpa, "rejected {d} {s}", .{ i, &pad });
+        const summary = try gpa.print("rejected {d} {s}", .{ i, &pad });
         defer gpa.free(summary);
-        const id = try std.fmt.allocPrint(gpa, "r{d}", .{i});
+        const id = try gpa.print("r{d}", .{i});
         defer gpa.free(id);
         try hist.append(id, .rejected, "i", summary, &.{"src/a.zig"}, 0, 0, "no", &.{}, .inert);
     }
@@ -1256,7 +1256,7 @@ test "tailLines keeps the last N records and never loses one to a missing traili
 }
 
 test "the class of an accepted change is recorded, rendered, and counted as a streak" {
-    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    var gpa_state = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     defer _ = gpa_state.deinit();
     const gpa = gpa_state.allocator();
 
@@ -1302,7 +1302,7 @@ test "the class of an accepted change is recorded, rendered, and counted as a st
 }
 
 test "an over-1 MiB detail is logged whole, not dropped by a fixed buffer" {
-    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    var gpa_state = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     defer _ = gpa_state.deinit();
     const gpa = gpa_state.allocator();
 
@@ -1334,7 +1334,7 @@ test "an over-1 MiB detail is logged whole, not dropped by a fixed buffer" {
 }
 
 test "markReverted flips accepted to reverted surgically and idempotently" {
-    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    var gpa_state = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     defer _ = gpa_state.deinit();
     const gpa = gpa_state.allocator();
 
@@ -1427,7 +1427,7 @@ test "a revert with no reason still flips the status" {
     // The status flip is what the dedup guards read, so it must never be
     // lost to a missing or unparseable reason. Belt and braces: the content
     // pass always supplies one, but markReverted is public.
-    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    var gpa_state = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     defer _ = gpa_state.deinit();
     const gpa = gpa_state.allocator();
 
@@ -1465,7 +1465,7 @@ test "an unreadable log is an error from markReverted, not zero flips" {
     // error, or the revert sync records nothing and the loop re-proposes
     // work a human already reverted. A missing log is the only "nothing to
     // flip" case.
-    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    var gpa_state = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     defer _ = gpa_state.deinit();
     const gpa = gpa_state.allocator();
 
@@ -1505,7 +1505,7 @@ test "an unreadable log is an error from the fingerprint gates, not a clean answ
     // dedup gates off without a word: the loop re-promotes work already
     // merged and re-proposes work a human reverted. A MISSING log is the one
     // legitimate empty case, and must stay silent.
-    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    var gpa_state = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     defer _ = gpa_state.deinit();
     const gpa = gpa_state.allocator();
 
@@ -1554,7 +1554,7 @@ test "append bounds the log so it can never grow past what a reader accepts" {
     // module, so it grew for the life of the checkout until it crossed the
     // read cap and every reader failed. The bound is what keeps the failure
     // above from being reachable by ordinary use.
-    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    var gpa_state = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     defer _ = gpa_state.deinit();
     const gpa = gpa_state.allocator();
 
@@ -1581,7 +1581,7 @@ test "append bounds the log so it can never grow past what a reader accepts" {
     var pad: std.ArrayList(u8) = .empty;
     defer pad.deinit(gpa);
     for (0..pad_lines) |i| {
-        const head = try std.fmt.allocPrint(gpa, "{{\"id\":\"pad-{d:0>6}\",\"status\":\"failed\",\"files\":[],\"detail\":\"", .{i});
+        const head = try gpa.print("{{\"id\":\"pad-{d:0>6}\",\"status\":\"failed\",\"files\":[],\"detail\":\"", .{i});
         defer gpa.free(head);
         try pad.appendSlice(gpa, head);
         try pad.appendNTimes(gpa, 'x', line_len - head.len - 3);
@@ -1622,7 +1622,7 @@ test "firstLine trims, takes the first line, and clips to max" {
 }
 
 test "the ledger is owner-only, so the operator's instruction is not world-readable" {
-    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    var gpa_state = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     defer _ = gpa_state.deinit();
     const gpa = gpa_state.allocator();
 
@@ -1640,7 +1640,7 @@ test "the ledger is owner-only, so the operator's instruction is not world-reada
     const st = try tmp.dir.statFile(io, "state/improvements.jsonl", .{});
     try std.testing.expectEqual(
         @as(std.posix.mode_t, 0o600),
-        @as(std.posix.mode_t, @intFromEnum(st.permissions)) & 0o777,
+        @as(std.posix.mode_t, @backingInt(st.permissions)) & 0o777,
     );
 }
 

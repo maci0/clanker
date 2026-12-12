@@ -47,7 +47,7 @@ fn newId() []const u8 {
     // collection and document got the same id — and delete_doc, matching by
     // id, then removed all of them at once.
     const r = lib.random() ^ lib.nowNanos();
-    return std.fmt.allocPrint(lib.alloc, "kb-{x}", .{r & 0xffffffffffff}) catch "kb-0";
+    return lib.alloc.print("kb-{x}", .{r & 0xffffffffffff}) catch "kb-0";
 }
 
 fn nowSec() i64 {
@@ -61,11 +61,11 @@ fn isSlug(s: []const u8) bool {
 }
 
 fn colPath(id: []const u8) []const u8 {
-    return std.fmt.allocPrint(lib.alloc, "{s}/{s}.json", .{ store_dir, id }) catch "";
+    return lib.alloc.print("{s}/{s}.json", .{ store_dir, id }) catch "";
 }
 
 fn chunksPath(id: []const u8) []const u8 {
-    return std.fmt.allocPrint(lib.alloc, "{s}/{s}.chunks.json", .{ store_dir, id }) catch "";
+    return lib.alloc.print("{s}/{s}.chunks.json", .{ store_dir, id }) catch "";
 }
 
 /// The document record, defined beside the name rule that keys it
@@ -155,11 +155,11 @@ const StoredListing = struct {
 
 fn closeJsonBeforeField(raw: []const u8, field: []const u8) ?[]const u8 {
     var needle_buf: [32]u8 = undefined;
-    const needle = std.fmt.bufPrint(&needle_buf, ",\"{s}\":", .{field}) catch return null;
+    const needle = std.mem.print(&needle_buf, ",\"{s}\":", .{field}) catch return null;
     const at = std.mem.find(u8, raw, needle) orelse return null;
     const prefix = std.mem.trimEnd(u8, raw[0..at], " \t\r\n");
     if (prefix.len == 0 or prefix[0] != '{') return null;
-    return std.fmt.allocPrint(lib.alloc, "{s}}}", .{prefix}) catch null;
+    return lib.alloc.print("{s}}}", .{prefix}) catch null;
 }
 
 fn listingFromCollection(col: StoredCollection) CollectionListing {
@@ -238,7 +238,7 @@ fn actionList(out: *lib.Out) !void {
             }
         }.lt);
         for (names.items) |name| {
-            const path = std.fmt.allocPrint(lib.alloc, "{s}/{s}", .{ store_dir, name }) catch continue;
+            const path = lib.alloc.print("{s}/{s}", .{ store_dir, name }) catch continue;
             const col = loadListing(path) orelse continue;
             try s.beginObject();
             try s.objectField("id");
@@ -577,7 +577,7 @@ fn deriveChunks(col_id: []const u8, doc: StoredDoc) !void {
     const chunks = chunkMarkdown(doc.id, doc.content, 800, 120);
     for (chunks) |ch| {
         var obj: std.json.ObjectMap = .empty;
-        const cid = std.fmt.allocPrint(lib.alloc, "{s}:{d}:{s}", .{ ch.doc_id, ch.idx, ch.hash_hex[0..8] }) catch continue;
+        const cid = lib.alloc.print("{s}:{d}:{s}", .{ ch.doc_id, ch.idx, ch.hash_hex[0..8] }) catch continue;
         obj.put(lib.alloc, "chunk_id", .{ .string = cid }) catch continue;
         obj.put(lib.alloc, "doc_id", .{ .string = ch.doc_id }) catch continue;
         obj.put(lib.alloc, "idx", .{ .integer = @intCast(ch.idx) }) catch continue;

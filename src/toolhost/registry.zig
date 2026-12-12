@@ -237,7 +237,7 @@ pub const Registry = struct {
         reg.applyConfigOverrides(io, arena, base);
         var vals = reg.tools.iterator();
         while (vals.next()) |entry| {
-            entry.value_ptr.config_json = try std.fmt.allocPrint(arena, "{f}", .{json.fmt(entry.value_ptr.config, .{})});
+            entry.value_ptr.config_json = try arena.print("{f}", .{json.fmt(entry.value_ptr.config, .{})});
         }
         return reg;
     }
@@ -385,7 +385,7 @@ pub const Registry = struct {
         if (wasm.len == 0) return wasm;
         if (std.mem.findScalar(u8, wasm, '/') != null) return wasm;
         if (tools_dir.len == 0) return wasm;
-        return std.fmt.allocPrint(arena, "{s}/{s}", .{ std.mem.trimEnd(u8, tools_dir, "/"), wasm });
+        return arena.print("{s}/{s}", .{ std.mem.trimEnd(u8, tools_dir, "/"), wasm });
     }
 
     /// Pins every relative `wasm` path to `root`, for a run that is about to
@@ -409,7 +409,7 @@ pub const Registry = struct {
         while (it.next()) |entry| {
             const tool = entry.value_ptr;
             if (tool.wasm.len == 0 or tool.wasm[0] == '/') continue;
-            tool.wasm = try std.fmt.allocPrint(arena, "{s}/{s}", .{ std.mem.trimEnd(u8, root, "/"), tool.wasm });
+            tool.wasm = try arena.print("{s}/{s}", .{ std.mem.trimEnd(u8, root, "/"), tool.wasm });
         }
     }
 
@@ -629,7 +629,7 @@ pub const Registry = struct {
     test firstLine {
         try std.testing.expectEqualStrings("one", firstLine("one\ntwo"));
         try std.testing.expectEqualStrings("short", firstLine("short"));
-        try std.testing.expectEqual(max_catalog_line_bytes, firstLine("x" ** 400).len);
+        try std.testing.expectEqual(max_catalog_line_bytes, firstLine(&@as([400]u8, @splat('x'))).len);
     }
 
     /// The tool definitions to send with a request: the always-available core,
@@ -1326,7 +1326,7 @@ test "fs_read_only narrows the fs channel and defaults to off" {
     for ([_][]const u8{ "read_file", "list_files", "find_files", "image", "lsp", "repo_search" }) |name| {
         const raw = try std.Io.Dir.cwd().readFileAlloc(
             threaded.io(),
-            try std.fmt.allocPrint(arena, "tools/manifests/{s}.tool.json", .{name}),
+            try arena.print("tools/manifests/{s}.tool.json", .{name}),
             arena,
             .limited(1 << 20),
         );
@@ -1430,7 +1430,7 @@ test "a tool that calls the model says so in its descriptor" {
         if (!manifest.sourceCallsModel(body)) continue;
 
         const stem = entry.name[0 .. entry.name.len - ".zig".len];
-        const manifest_name = try std.fmt.allocPrint(arena, "{s}.tool.json", .{stem});
+        const manifest_name = try arena.print("{s}.tool.json", .{stem});
         const raw = man_dir.readFileAlloc(io, manifest_name, arena, .limited(1 << 20)) catch |err| {
             std.debug.print("cannot read {s}: {s}\n", .{ manifest_name, @errorName(err) });
             return err;
@@ -1532,7 +1532,7 @@ test "a guest that writes files does not opt out of confirmation" {
 
         const stem = entry.name[0 .. entry.name.len - ".zig".len];
         for (manifests.items) |m| {
-            const suffix = std.fmt.allocPrint(arena, "{s}.wasm", .{stem}) catch return error.OutOfMemory;
+            const suffix = arena.print("{s}.wasm", .{stem}) catch return error.OutOfMemory;
             if (!std.mem.endsWith(u8, m.wasm, suffix)) continue;
             if (m.tool.confirm) |c| {
                 if (!c and writes) {

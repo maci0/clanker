@@ -181,7 +181,7 @@ pub fn renderQuery(template: []const u8, topic: []const u8, year: i64, buf: []u8
     var n: usize = 0;
     var i: usize = 0;
     var year_buf: [8]u8 = undefined;
-    const year_text = std.fmt.bufPrint(&year_buf, "{d}", .{year}) catch "";
+    const year_text = std.mem.print(&year_buf, "{d}", .{year}) catch "";
     while (i < template.len) {
         if (template[i] == '{') {
             if (std.mem.startsWith(u8, template[i..], "{topic}")) {
@@ -245,8 +245,8 @@ pub const Tag = struct { body: []const u8, end: usize };
 pub fn findTag(document: []const u8, name: []const u8, from: usize) ?Tag {
     var open_buf: [64]u8 = undefined;
     var close_buf: [64]u8 = undefined;
-    const open = std.fmt.bufPrint(&open_buf, "<{s}>", .{name}) catch return null;
-    const close = std.fmt.bufPrint(&close_buf, "</{s}>", .{name}) catch return null;
+    const open = std.mem.print(&open_buf, "<{s}>", .{name}) catch return null;
+    const close = std.mem.print(&close_buf, "</{s}>", .{name}) catch return null;
     const s = std.mem.findPos(u8, document, from, open) orelse return null;
     const body_start = s + open.len;
     const e = std.mem.findPos(u8, document, body_start, close) orelse return null;

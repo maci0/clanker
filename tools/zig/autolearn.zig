@@ -148,23 +148,23 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
                 if (names.items.len > 0) try names.append(alloc, ',');
                 try names.appendSlice(alloc, t.name);
             }
-            try items.append(alloc, try std.fmt.allocPrint(alloc, "Optimize the most-used tools: {s} (usage tracked in state/autolearn.jsonl).", .{names.items}));
+            try items.append(alloc, try alloc.print("Optimize the most-used tools: {s} (usage tracked in state/autolearn.jsonl).", .{names.items}));
         }
     }
 
     // Missing tools the model asked for.
     for ((try logic.sortedCounts(alloc, unknown)).items) |kv| {
-        try items.append(alloc, try std.fmt.allocPrint(alloc, "Add missing tool '{s}' (the model requested it {d} time(s)): {s}", .{ kv.name, kv.n, kv.detail }));
+        try items.append(alloc, try alloc.print("Add missing tool '{s}' (the model requested it {d} time(s)): {s}", .{ kv.name, kv.n, kv.detail }));
     }
 
     // Tool errors.
     for ((try logic.sortedCounts(alloc, errors)).items) |kv| {
-        try items.append(alloc, try std.fmt.allocPrint(alloc, "Fix '{s}' tool errors ({d} failure(s), last: {s})", .{ kv.name, kv.n, kv.detail }));
+        try items.append(alloc, try alloc.print("Fix '{s}' tool errors ({d} failure(s), last: {s})", .{ kv.name, kv.n, kv.detail }));
     }
 
     // Repeated identical calls: one aggregate item, aimed at the model side.
     if (repeat_guard >= 3) {
-        try items.append(alloc, try std.fmt.allocPrint(alloc, "Reduce repeated identical tool calls ({d} refused by the duplicate-call guard): the model re-issues calls it already has answers for; tighten prompts or tool descriptions.", .{repeat_guard}));
+        try items.append(alloc, try alloc.print("Reduce repeated identical tool calls ({d} refused by the duplicate-call guard): the model re-issues calls it already has answers for; tighten prompts or tool descriptions.", .{repeat_guard}));
     }
 
     // Cache efficiency.
@@ -172,14 +172,14 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
     if (cache_total > 0) {
         const rate: f64 = @as(f64, @floatFromInt(cache_hit)) / @as(f64, @floatFromInt(cache_total)) * 100.0;
         if (rate < 70) {
-            try items.append(alloc, try std.fmt.allocPrint(alloc, "Improve prompt-cache hit rate ({d:.0}% across {d} run(s)): keep the system prompt and skill context byte-stable so providers cache more of the prefix.", .{ rate, run_count }));
+            try items.append(alloc, try alloc.print("Improve prompt-cache hit rate ({d:.0}% across {d} run(s)): keep the system prompt and skill context byte-stable so providers cache more of the prefix.", .{ rate, run_count }));
         }
     }
 
     // Model usage.
     if (model_uses.count() > 1) {
         for ((try logic.sortedUses(alloc, model_uses)).items) |kv| {
-            try items.append(alloc, try std.fmt.allocPrint(alloc, "Re-evaluate default model: '{s}' used in {d} run(s) — tune its config (temperature, max_tokens, cost) or make it the default.", .{ kv.name, kv.n }));
+            try items.append(alloc, try alloc.print("Re-evaluate default model: '{s}' used in {d} run(s) — tune its config (temperature, max_tokens, cost) or make it the default.", .{ kv.name, kv.n }));
         }
     }
 

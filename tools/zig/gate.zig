@@ -211,7 +211,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
             try s.objectField("ok");
             try s.write(false);
             try s.objectField("error");
-            try s.write(std.fmt.allocPrint(alloc, "{s} failed", .{gate}) catch gate);
+            try s.write(alloc.print("{s} failed", .{gate}) catch gate);
             try s.objectField("text");
             try s.write(text);
             try s.endObject();

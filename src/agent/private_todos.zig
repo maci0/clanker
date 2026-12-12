@@ -71,7 +71,7 @@ pub const List = struct {
 };
 
 fn fail(arena: std.mem.Allocator, msg: []const u8) ![]const u8 {
-    return std.fmt.allocPrint(arena, "{{\"ok\":false,\"error\":\"{s}\"}}", .{msg});
+    return arena.print("{{\"ok\":false,\"error\":\"{s}\"}}", .{msg});
 }
 
 /// Applies one todo_* op to the private list and returns the response JSON,

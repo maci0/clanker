@@ -352,7 +352,7 @@ fn sweepWeb(st: *Sweep, queries: []const Query, per_query: usize) !void {
         var url_buf: [2400]u8 = undefined;
 
         var count: usize = 0;
-        const ddg = std.fmt.bufPrint(&url_buf, "https://lite.duckduckgo.com/lite/?q={s}", .{enc}) catch continue;
+        const ddg = std.mem.print(&url_buf, "https://lite.duckduckgo.com/lite/?q={s}", .{enc}) catch continue;
         if (fetch(st, ddg, null)) |body| {
             // DuckDuckGo serves its anti-bot page with a 200 status, which
             // parses as zero results; the Bing fallback below is what makes
@@ -363,7 +363,7 @@ fn sweepWeb(st: *Sweep, queries: []const Query, per_query: usize) !void {
         }
 
         if (count == 0 and st.budgetLeft()) {
-            const bing = std.fmt.bufPrint(&url_buf, "https://www.bing.com/search?q={s}&format=rss&mkt=en-US&setlang=en", .{enc}) catch continue;
+            const bing = std.mem.print(&url_buf, "https://www.bing.com/search?q={s}&format=rss&mkt=en-US&setlang=en", .{enc}) catch continue;
             if (fetch(st, bing, null)) |body| {
                 // Bing's RSS endpoint has served whole pages of results that
                 // match at most one word of the query (thesaurus entries,
@@ -390,7 +390,7 @@ fn sweepWeb(st: *Sweep, queries: []const Query, per_query: usize) !void {
         // rather than per query.
         if (count == 0 and st.budgetLeft()) {
             if (googleCredentials()) |cred| {
-                const google = std.fmt.bufPrint(
+                const google = std.mem.print(
                     &url_buf,
                     "https://customsearch.googleapis.com/customsearch/v1?key={s}&cx={s}&num={d}&q={s}",
                     .{ cred.key, cred.cx, @min(per_query, 10), enc },
@@ -417,15 +417,14 @@ fn sweepWeb(st: *Sweep, queries: []const Query, per_query: usize) !void {
         if (count == 0 and st.budgetLeft()) {
             if (lib.getenv("BRAVE_SEARCH_KEY")) |key| {
                 if (key.len > 0) {
-                    const brave = std.fmt.bufPrint(
+                    const brave = std.mem.print(
                         &url_buf,
                         "https://api.search.brave.com/res/v1/web/search?q={s}&count={d}",
                         .{ enc, @min(per_query, 20) },
                     ) catch continue;
                     // The key travels in a header, not the query string, so it
                     // stays out of any log that records the URL.
-                    const headers = std.fmt.allocPrint(
-                        lib.alloc,
+                    const headers = lib.alloc.print(
                         "{{\"Accept\":\"application/json\",\"X-Subscription-Token\":\"{s}\"}}",
                         .{key},
                     ) catch continue;
@@ -443,7 +442,7 @@ fn sweepWeb(st: *Sweep, queries: []const Query, per_query: usize) !void {
         // non-commercial pages: it surfaces what the mainstream engines rank
         // away rather than returning their first page again.
         if (count == 0 and st.budgetLeft()) {
-            const marginalia = std.fmt.bufPrint(
+            const marginalia = std.mem.print(
                 &url_buf,
                 "https://api.marginalia.nu/public/search/{s}",
                 .{enc},
@@ -551,7 +550,7 @@ fn sweepGithub(st: *Sweep, subject: []const u8, per_query: usize) !void {
     var enc_buf: [1024]u8 = undefined;
     const enc = parse.percentEncode(utf8.cap(subject, 200), &enc_buf);
     var url_buf: [1280]u8 = undefined;
-    const url = std.fmt.bufPrint(
+    const url = std.mem.print(
         &url_buf,
         "https://api.github.com/search/repositories?q={s}&sort=stars&order=desc&per_page={d}",
         .{ enc, per_query },
@@ -563,8 +562,7 @@ fn sweepGithub(st: *Sweep, subject: []const u8, per_query: usize) !void {
     const headers = blk: {
         const token = lib.getenv("GITHUB_TOKEN") orelse
             break :blk "{\"Accept\":\"application/vnd.github+json\",\"User-Agent\":\"clanker\"}";
-        break :blk try std.fmt.allocPrint(
-            lib.alloc,
+        break :blk try lib.alloc.print(
             "{{\"Accept\":\"application/vnd.github+json\",\"User-Agent\":\"clanker\",\"Authorization\":\"Bearer {s}\"}}",
             .{token},
         );
@@ -577,7 +575,7 @@ fn sweepGithub(st: *Sweep, subject: []const u8, per_query: usize) !void {
     };
     const items = switch (v.object.get("items") orelse {
         if (objStr(v, "message")) |msg| {
-            st.note(try std.fmt.allocPrint(lib.alloc, "GitHub declined the search: {s}", .{utf8.cap(msg, 160)}));
+            st.note(try lib.alloc.print("GitHub declined the search: {s}", .{utf8.cap(msg, 160)}));
         }
         return;
     }) {
@@ -613,7 +611,7 @@ fn sweepDiscussion(st: *Sweep, subject: []const u8, per_query: usize) !void {
     var enc_buf: [1024]u8 = undefined;
     const enc = parse.percentEncode(utf8.cap(subject, 200), &enc_buf);
     var url_buf: [1280]u8 = undefined;
-    const url = std.fmt.bufPrint(
+    const url = std.mem.print(
         &url_buf,
         "https://hn.algolia.com/api/v1/search?query={s}&tags=story&hitsPerPage={d}",
         .{ enc, per_query },
@@ -630,7 +628,7 @@ fn sweepDiscussion(st: *Sweep, subject: []const u8, per_query: usize) !void {
     };
     for (hits.items) |hit| {
         const id = objStr(hit, "objectID") orelse continue;
-        const discussion = try std.fmt.allocPrint(lib.alloc, "https://news.ycombinator.com/item?id={s}", .{id});
+        const discussion = try lib.alloc.print("https://news.ycombinator.com/item?id={s}", .{id});
         const link = if (objStr(hit, "url")) |u| try lib.alloc.dupe(u8, u) else discussion;
         if (!st.firstSeen(link)) continue;
         try st.stories.append(lib.alloc, .{
@@ -648,7 +646,7 @@ fn sweepPapers(st: *Sweep, subject: []const u8, per_query: usize) !void {
     var enc_buf: [1024]u8 = undefined;
     const enc = parse.percentEncode(utf8.cap(subject, 200), &enc_buf);
     var url_buf: [1280]u8 = undefined;
-    const url = std.fmt.bufPrint(
+    const url = std.mem.print(
         &url_buf,
         "https://export.arxiv.org/api/query?search_query=all:{s}&start=0&max_results={d}&sortBy=relevance",
         .{ enc, per_query },
@@ -857,7 +855,7 @@ fn create(obj: std.json.Value, out: *lib.Out) !void {
     const slug = if (lib.optStr(obj, "slug")) |given| given else doc.slugify(title, &slug_buf, 72);
     if (!doc.isSlug(slug))
         return lib.fail(out, "slug must be lowercase letters, digits and hyphens (no leading or trailing hyphen)");
-    const path = try std.fmt.allocPrint(lib.alloc, "{s}/{s}.md", .{ dir, slug });
+    const path = try lib.alloc.print("{s}/{s}.md", .{ dir, slug });
 
     const raw_template = lib.fsRead(template_path) catch |err| switch (err) {
         error.NotFound => return lib.fail(out, "docs/research/TEMPLATE.md is missing; restore it before creating a note"),
@@ -895,7 +893,7 @@ fn create(obj: std.json.Value, out: *lib.Out) !void {
         else => return lib.failErr(out, err, "creating the research note"),
     };
 
-    const entry = try std.fmt.allocPrint(lib.alloc, "- [{s}]({s}.md) — Draft", .{ title, slug });
+    const entry = try lib.alloc.print("- [{s}]({s}.md) — Draft", .{ title, slug });
     const indexed = addToInventory(entry) catch false;
 
     var w = lib.writer(out);
@@ -956,7 +954,7 @@ fn list(out: *lib.Out) !void {
         for (names.array.items) |item| {
             if (item != .string) continue;
             if (!doc.isDocFile(item.string)) continue;
-            try s.write(try std.fmt.allocPrint(lib.alloc, "{s}/{s}", .{ dir, item.string }));
+            try s.write(try lib.alloc.print("{s}/{s}", .{ dir, item.string }));
         }
     }
     try s.endArray();
@@ -1059,9 +1057,9 @@ fn status(obj: std.json.Value, out: *lib.Out) !void {
     var date_buf: [16]u8 = undefined;
     const date = doc.isoDate(@trunc(lib.nowSeconds()), &date_buf);
     const line = if (note.len > 0)
-        try std.fmt.allocPrint(lib.alloc, "{s} — searched {s}. {s}", .{ label, date, note })
+        try lib.alloc.print("{s} — searched {s}. {s}", .{ label, date, note })
     else
-        try std.fmt.allocPrint(lib.alloc, "{s} — searched {s}.", .{ label, date });
+        try lib.alloc.print("{s} — searched {s}.", .{ label, date });
 
     var updated: std.Io.Writer.Allocating = .init(lib.alloc);
     defer updated.deinit();

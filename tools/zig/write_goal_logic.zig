@@ -222,7 +222,7 @@ pub fn assemble(alloc: std.mem.Allocator, intent: []const u8, answers: *const [f
     var n_open: usize = 0;
 
     inline for (fields) |f| {
-        const idx = @intFromEnum(f);
+        const idx = @backingInt(f);
         if (answers[idx]) |a| {
             vals[idx] = a;
         } else if (extractFor(alloc, f, intent_trim, segs, vals[0..idx])) |part| {
@@ -246,11 +246,11 @@ pub fn assemble(alloc: std.mem.Allocator, intent: []const u8, answers: *const [f
 
     return .{
         .intent = intent,
-        .objective = vals[@intFromEnum(Field.objective)],
-        .completion_criterion = vals[@intFromEnum(Field.completion_criterion)],
-        .proof = vals[@intFromEnum(Field.proof)],
-        .boundaries = vals[@intFromEnum(Field.boundaries)],
-        .stop_rule = vals[@intFromEnum(Field.stop_rule)],
+        .objective = vals[@backingInt(Field.objective)],
+        .completion_criterion = vals[@backingInt(Field.completion_criterion)],
+        .proof = vals[@backingInt(Field.proof)],
+        .boundaries = vals[@backingInt(Field.boundaries)],
+        .stop_rule = vals[@backingInt(Field.stop_rule)],
         .assumptions = assumptions,
         .unresolved = unresolved,
     };
@@ -319,11 +319,11 @@ fn usable(candidate: []const u8, intent_trim: []const u8, taken: []const []const
 fn emptyDraft(intent: []const u8, vals: [field_count][]const u8) Draft {
     return .{
         .intent = intent,
-        .objective = vals[@intFromEnum(Field.objective)],
-        .completion_criterion = vals[@intFromEnum(Field.completion_criterion)],
-        .proof = vals[@intFromEnum(Field.proof)],
-        .boundaries = vals[@intFromEnum(Field.boundaries)],
-        .stop_rule = vals[@intFromEnum(Field.stop_rule)],
+        .objective = vals[@backingInt(Field.objective)],
+        .completion_criterion = vals[@backingInt(Field.completion_criterion)],
+        .proof = vals[@backingInt(Field.proof)],
+        .boundaries = vals[@backingInt(Field.boundaries)],
+        .stop_rule = vals[@backingInt(Field.stop_rule)],
         .assumptions = &.{},
         .unresolved = &.{},
     };
@@ -341,15 +341,15 @@ pub fn renderMarkdown(alloc: std.mem.Allocator, d: *const Draft) ![]const u8 {
         .{ .name = "stop_rule", .val = d.stop_rule },
     };
     for (pairs) |p| {
-        try out.appendSlice(alloc, try std.fmt.allocPrint(alloc, "- **{s}:** {s}\n", .{ p.name, p.val }));
+        try out.appendSlice(alloc, try alloc.print("- **{s}:** {s}\n", .{ p.name, p.val }));
     }
     if (d.assumptions.len > 0) {
         try out.appendSlice(alloc, "\n**Assumed** (no human answer):\n");
-        for (d.assumptions) |a| try out.appendSlice(alloc, try std.fmt.allocPrint(alloc, "- {s}\n", .{a}));
+        for (d.assumptions) |a| try out.appendSlice(alloc, try alloc.print("- {s}\n", .{a}));
     }
     if (d.unresolved.len > 0) {
         try out.appendSlice(alloc, "\n**Still open:**\n");
-        for (d.unresolved) |u| try out.appendSlice(alloc, try std.fmt.allocPrint(alloc, "- {s}\n", .{u}));
+        for (d.unresolved) |u| try out.appendSlice(alloc, try alloc.print("- {s}\n", .{u}));
     }
     return out.toOwnedSlice(alloc);
 }
@@ -410,7 +410,7 @@ test "multi-fork intent assembles five distinct fields, none the raw blob" {
         "Keep the search modal untouched and do not change the fold logic. " ++
         "Stop after two failed attempts and revert the branch.";
 
-    const answers: [field_count]?[]const u8 = .{null} ** field_count;
+    const answers: [field_count]?[]const u8 = @splat(null);
     const d = assemble(arena, intent, &answers);
 
     try std.testing.expectEqualStrings("The repl picker filter must match on every model field", d.objective);
@@ -437,7 +437,7 @@ test "one-sentence intent yields clause subsets and defaults the rest" {
     const arena = arena_state.allocator();
 
     const intent = "Make runs survive a restart without changing the prompt format, verified by the e2e restart test";
-    const answers: [field_count]?[]const u8 = .{null} ** field_count;
+    const answers: [field_count]?[]const u8 = @splat(null);
     const d = assemble(arena, intent, &answers);
 
     try std.testing.expectEqualStrings("Make runs survive a restart without changing the prompt format", d.objective);
@@ -463,7 +463,7 @@ test "vague intent assembles all defaults and lists every fork open" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const answers: [field_count]?[]const u8 = .{null} ** field_count;
+    const answers: [field_count]?[]const u8 = @splat(null);
     const d = assemble(arena, "improve the repl", &answers);
     try std.testing.expectEqualStrings(defaultFor(.objective), d.objective);
     try std.testing.expectEqualStrings(defaultFor(.completion_criterion), d.completion_criterion);
@@ -478,8 +478,8 @@ test "an ask_user answer beats extraction" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    var answers: [field_count]?[]const u8 = .{null} ** field_count;
-    answers[@intFromEnum(Field.completion_criterion)] = "the pty e2e passes";
+    var answers: [field_count]?[]const u8 = @splat(null);
+    answers[@backingInt(Field.completion_criterion)] = "the pty e2e passes";
     const d = assemble(arena, "improve the repl", &answers);
     try std.testing.expectEqualStrings("the pty e2e passes", d.completion_criterion);
     try std.testing.expectEqual(@as(usize, field_count - 1), d.unresolved.len);
@@ -525,7 +525,7 @@ test "fuzz: any intent assembles a draft whose fields are honest and distinct" {
             const intent = buf[0..len];
             const intent_trim = std.mem.trim(u8, intent, " \t\r\n");
 
-            var answers: [field_count]?[]const u8 = .{null} ** field_count;
+            var answers: [field_count]?[]const u8 = @splat(null);
             const d = assemble(arena, intent, &answers);
             const vals = [_][]const u8{ d.objective, d.completion_criterion, d.proof, d.boundaries, d.stop_rule };
 

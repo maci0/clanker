@@ -203,7 +203,7 @@ pub fn resolveGlobalInstructionsPath(
 ) !?[]const u8 {
     if (config_override.len > 0) return config_override;
     if (home.len == 0) return null;
-    return try std.fmt.allocPrint(arena, "{s}/.agents/AGENTS.md", .{home});
+    return try arena.print("{s}/.agents/AGENTS.md", .{home});
 }
 
 /// Tracks paths already expanded as `@` imports so layered sections are not
@@ -269,12 +269,12 @@ fn resolveImportPath(
     if (import_path.len == 0) return import_path;
     if (std.mem.startsWith(u8, import_path, "~/")) {
         if (home.len == 0) return import_path;
-        return try std.fmt.allocPrint(arena, "{s}/{s}", .{ home, import_path[2..] });
+        return try arena.print("{s}/{s}", .{ home, import_path[2..] });
     }
     if (std.fs.path.isAbsolute(import_path)) return import_path;
     const dir = parentDir(parent_file);
     if (std.mem.eql(u8, dir, ".")) return try arena.dupe(u8, import_path);
-    return try std.fmt.allocPrint(arena, "{s}/{s}", .{ dir, import_path });
+    return try arena.print("{s}/{s}", .{ dir, import_path });
 }
 
 /// Explicit set so mutual recursion between loadExpanded / expandImports does
@@ -588,9 +588,9 @@ pub fn build(
             const id_s = prompt_fence.neutralize(arena, a.id);
             const msg_s = prompt_fence.neutralize(arena, a.message);
             if (a.every > 0) {
-                try buf.appendSlice(arena, try std.fmt.allocPrint(arena, "- [{s}] {s} (due {d} min ago; recurs every {d} min)\n", .{ id_s, msg_s, @max(@divTrunc(now - a.ts, 60), 0), a.every }));
+                try buf.appendSlice(arena, try arena.print("- [{s}] {s} (due {d} min ago; recurs every {d} min)\n", .{ id_s, msg_s, @max(@divTrunc(now - a.ts, 60), 0), a.every }));
             } else {
-                try buf.appendSlice(arena, try std.fmt.allocPrint(arena, "- [{s}] {s} (due {d} min ago)\n", .{ id_s, msg_s, @max(@divTrunc(now - a.ts, 60), 0) }));
+                try buf.appendSlice(arena, try arena.print("- [{s}] {s} (due {d} min ago)\n", .{ id_s, msg_s, @max(@divTrunc(now - a.ts, 60), 0) }));
             }
         }
         if (due_header) try buf.appendSlice(arena, "\n");
@@ -605,9 +605,9 @@ pub fn build(
             const id_s = prompt_fence.neutralize(arena, a.id);
             const msg_s = prompt_fence.neutralize(arena, a.message);
             if (a.every > 0) {
-                try buf.appendSlice(arena, try std.fmt.allocPrint(arena, "- [{s}] {s} (in {d} min, then every {d} min)\n", .{ id_s, msg_s, @divTrunc(a.ts - now, 60), a.every }));
+                try buf.appendSlice(arena, try arena.print("- [{s}] {s} (in {d} min, then every {d} min)\n", .{ id_s, msg_s, @divTrunc(a.ts - now, 60), a.every }));
             } else {
-                try buf.appendSlice(arena, try std.fmt.allocPrint(arena, "- [{s}] {s} (in {d} min)\n", .{ id_s, msg_s, @divTrunc(a.ts - now, 60) }));
+                try buf.appendSlice(arena, try arena.print("- [{s}] {s} (in {d} min)\n", .{ id_s, msg_s, @divTrunc(a.ts - now, 60) }));
             }
             shown += 1;
         }
@@ -778,7 +778,7 @@ test "harness prompt keeps research and RFCs independent and evidence untrusted"
 
 /// Path under cwd into a testing.tmpDir (matches sandbox runtime tests).
 fn tmpRel(allocator: std.mem.Allocator, tmp: *const std.testing.TmpDir, name: []const u8) ![]u8 {
-    return std.fmt.allocPrint(allocator, ".zig-cache/tmp/{s}/{s}", .{ tmp.sub_path, name });
+    return allocator.print(".zig-cache/tmp/{s}/{s}", .{ tmp.sub_path, name });
 }
 
 test "file-based base prompt still carries the untrusted-data boundary" {
@@ -1305,7 +1305,7 @@ test "the learnings section keeps the newest notes, not the oldest" {
     // Under the cap the text is returned untouched, and a single note longer
     // than the cap still yields its tail rather than nothing.
     try std.testing.expectEqualStrings("- a\n", learningsTail("- a\n", 4096));
-    const one_long = "- " ++ ("y" ** 100);
+    const one_long = "- " ++ (&@as([100]u8, @splat('y')));
     try std.testing.expectEqual(@as(usize, 10), learningsTail(one_long, 10).len);
 }
 
@@ -1313,20 +1313,21 @@ test "the learnings window never starts mid-codepoint" {
     // One enormous note, no newline anywhere, made entirely of 2-byte
     // characters: the byte cut lands on an odd index, which is the
     // continuation byte of an "é" the window then begins inside.
-    const text = "\u{E9}" ** 3000;
+    const text = std.mem.asBytes(&@as([3000]["\u{E9}".len]u8, @splat("\u{E9}".*)));
     const kept = learningsTail(text, 1001);
     try std.testing.expect(kept.len <= 1001);
     try std.testing.expect(std.unicode.utf8ValidateSlice(kept));
     try std.testing.expect(std.mem.startsWith(u8, kept, "\u{E9}"));
 
     // A 3-byte character, where the cut can land on either continuation byte.
-    const cjk = "\u{4E2D}" ** 2000;
+    const cjk = std.mem.asBytes(&@as([2000]["\u{4E2D}".len]u8, @splat("\u{4E2D}".*)));
     const kept_cjk = learningsTail(cjk, 1002);
     try std.testing.expect(std.unicode.utf8ValidateSlice(kept_cjk));
     try std.testing.expect(std.mem.startsWith(u8, kept_cjk, "\u{4E2D}"));
 
     // The newline branch is unaffected: the suffix is still whole lines.
-    const lines = ("- " ++ ("\u{E9}" ** 100) ++ "\n- newest\n") ** 100;
+    const line = "- " ++ std.mem.asBytes(&@as([100]["\u{E9}".len]u8, @splat("\u{E9}".*))) ++ "\n- newest\n";
+    const lines = std.mem.asBytes(&@as([100][line.len]u8, @splat(line.*)));
     const kept_lines = learningsTail(lines, 200);
     try std.testing.expect(std.unicode.utf8ValidateSlice(kept_lines));
     try std.testing.expect(std.mem.startsWith(u8, kept_lines, "- "));

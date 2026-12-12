@@ -84,7 +84,7 @@ pub const Worktree = struct {
     /// Fails safe: an unreadable repository answers "yes, stranded", because
     /// keeping a worktree costs disk and deleting one can cost work.
     pub fn hasStrandedCommits(self: *const Worktree, gpa: std.mem.Allocator, io: std.Io) bool {
-        const range = std.fmt.allocPrint(gpa, "{s}..{s}", .{ self.base_branch, self.branch }) catch return true;
+        const range = gpa.print("{s}..{s}", .{ self.base_branch, self.branch }) catch return true;
         defer gpa.free(range);
         // `-C self.path` rather than the caller's cwd: cleanup runs after the
         // chdir back out of the worktree, and a later caller's cwd is not
@@ -420,7 +420,7 @@ pub fn createOn(gpa: std.mem.Allocator, io: std.Io, id: []const u8, branch_prefi
     const base_branch = currentBranch(gpa, io) catch try gpa.dupe(u8, "main");
     errdefer gpa.free(base_branch);
 
-    const branch = try std.fmt.allocPrint(gpa, "{s}{s}", .{ branch_prefix, id });
+    const branch = try gpa.print("{s}{s}", .{ branch_prefix, id });
     errdefer gpa.free(branch);
 
     // The ref the worktree is cut from. An improve-self run must be cut from
@@ -436,7 +436,7 @@ pub fn createOn(gpa: std.mem.Allocator, io: std.Io, id: []const u8, branch_prefi
     var origin_ref: ?[]u8 = null;
     defer if (origin_ref) |r| gpa.free(r);
     const base_ref: []const u8 = if (sharing == .improve) blk: {
-        const r = try std.fmt.allocPrint(gpa, "origin/{s}", .{base_branch});
+        const r = try gpa.print("origin/{s}", .{base_branch});
         if (refExists(gpa, io, ".", r)) {
             origin_ref = r;
             break :blk r;
@@ -459,7 +459,7 @@ pub fn createOn(gpa: std.mem.Allocator, io: std.Io, id: []const u8, branch_prefi
     // resync.
     const cwd_path = try currentPath(gpa, io);
     defer gpa.free(cwd_path);
-    const path = try std.fmt.allocPrint(gpa, "{s}/.clanker-worktrees/{s}", .{ cwd_path, id });
+    const path = try gpa.print("{s}/.clanker-worktrees/{s}", .{ cwd_path, id });
     errdefer gpa.free(path);
 
     ensure_dir.ensureDir(std.Io.Dir.cwd(), io, ".clanker-worktrees") catch |err| {
@@ -545,9 +545,9 @@ fn linkCheckoutStateAt(
         // Optional files (.env and config.local.*) are not created merely to
         // make a worktree. Link them only when the checkout already has one.
         checkout.access(io, name, .{}) catch continue;
-        const target = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ root, name });
+        const target = try gpa.print("{s}/{s}", .{ root, name });
         defer gpa.free(target);
-        const link_path = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ worktree_path, name });
+        const link_path = try gpa.print("{s}/{s}", .{ worktree_path, name });
         defer gpa.free(link_path);
         const is_dir = sharedDirectory(name) or isDir(checkout, io, name);
         checkout.symLink(io, target, link_path, .{ .is_directory = is_dir }) catch |err| switch (err) {
@@ -657,7 +657,7 @@ test "mergeBack's resync reaches the invoking checkout only when it is clean" {
     const old_sha = try run1(gpa, io, &.{ "git", "-C", root, "rev-parse", "HEAD" });
     defer gpa.free(old_sha);
 
-    const wt_path = try std.fmt.allocPrint(gpa, "{s}/improve-wt", .{root});
+    const wt_path = try gpa.print("{s}/improve-wt", .{root});
     defer gpa.free(wt_path);
     try gitOk(gpa, io, root, &.{ "worktree", "add", "-q", "-b", "improve", wt_path });
     var wt_dir = try std.Io.Dir.cwd().openDir(io, wt_path, .{});
@@ -722,7 +722,7 @@ test "a failed branch resync leaves the pinned merge base where it was" {
     const old_sha = try run1(gpa, io, &.{ "git", "-C", root, "rev-parse", "HEAD" });
     defer gpa.free(old_sha);
 
-    const wt_path = try std.fmt.allocPrint(gpa, "{s}/improve-wt", .{root});
+    const wt_path = try gpa.print("{s}/improve-wt", .{root});
     defer gpa.free(wt_path);
     try gitOk(gpa, io, root, &.{ "worktree", "add", "-q", "-b", "improve", wt_path });
     var wt_dir = try std.Io.Dir.cwd().openDir(io, wt_path, .{});
@@ -737,7 +737,7 @@ test "a failed branch resync leaves the pinned merge base where it was" {
     // be a path that does not exist rather than a plain directory -- a
     // directory INSIDE the repository still resets it, since git discovers
     // the repo from the parent.
-    const nowhere = try std.fmt.allocPrint(gpa, "{s}/absent-worktree", .{root});
+    const nowhere = try gpa.print("{s}/absent-worktree", .{root});
     defer gpa.free(nowhere);
 
     {
@@ -868,7 +868,7 @@ test "shared worktree provisioning links a symlinked state directory" {
 
     var root_buf: [std.fs.max_path_bytes]u8 = undefined;
     const root_len = try tmp.dir.realPath(io, &root_buf);
-    const worktree_path = try std.fmt.allocPrint(std.testing.allocator, "{s}/worktree", .{root_buf[0..root_len]});
+    const worktree_path = try std.testing.allocator.print("{s}/worktree", .{root_buf[0..root_len]});
     defer std.testing.allocator.free(worktree_path);
 
     try linkCheckoutStateAt(
@@ -880,7 +880,7 @@ test "shared worktree provisioning links a symlinked state directory" {
     );
 
     for ([_][]const u8{ "state", ".local", ".agents", ".claude" }) |name| {
-        const path = try std.fmt.allocPrint(std.testing.allocator, "worktree/{s}", .{name});
+        const path = try std.testing.allocator.print("worktree/{s}", .{name});
         defer std.testing.allocator.free(path);
         const st = try tmp.dir.statFile(io, path, .{});
         try std.testing.expectEqual(std.Io.File.Kind.directory, st.kind);
@@ -947,15 +947,15 @@ fn linkSharedState(gpa: std.mem.Allocator, io: std.Io, worktree_path: []const u8
     // bought nothing there anyway.
     for (local_config_names) |name| {
         std.Io.Dir.cwd().access(io, name, .{}) catch continue; // nothing to link
-        const target = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ root, name });
+        const target = try gpa.print("{s}/{s}", .{ root, name });
         defer gpa.free(target);
-        const link_path = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ worktree_path, name });
+        const link_path = try gpa.print("{s}/{s}", .{ worktree_path, name });
         defer gpa.free(link_path);
         std.Io.Dir.cwd().symLink(io, target, link_path, .{}) catch |err|
             log.log(.warn, "improve-self: could not link {s} into the worktree: {s}", .{ name, @errorName(err) });
     }
 
-    const state_dir = try std.fmt.allocPrint(gpa, "{s}/state", .{worktree_path});
+    const state_dir = try gpa.print("{s}/state", .{worktree_path});
     defer gpa.free(state_dir);
     try std.Io.Dir.cwd().createDirPath(io, state_dir);
 
@@ -966,7 +966,7 @@ fn linkSharedState(gpa: std.mem.Allocator, io: std.Io, worktree_path: []const u8
     // FileNotFound", once per isolated run). Empty is the intended starting
     // state; missing is just a write error.
     for ([_][]const u8{ "runs", "sessions" }) |leaf| {
-        const dir = try std.fmt.allocPrint(gpa, "{s}/state/{s}", .{ worktree_path, leaf });
+        const dir = try gpa.print("{s}/state/{s}", .{ worktree_path, leaf });
         defer gpa.free(dir);
         std.Io.Dir.cwd().createDirPath(io, dir) catch |err|
             log.log(.warn, "isolated run: could not create state/{s} in the worktree: {s}", .{ leaf, @errorName(err) });
@@ -1003,9 +1003,9 @@ fn linkSharedState(gpa: std.mem.Allocator, io: std.Io, worktree_path: []const u8
         log.log(.warn, "improve-self: could not create state/history for worktree links: {s}", .{@errorName(err)});
     for (shared_state_link_names) |name| {
         std.Io.Dir.cwd().access(io, name, .{}) catch continue; // nothing to link
-        const target = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ root, name });
+        const target = try gpa.print("{s}/{s}", .{ root, name });
         defer gpa.free(target);
-        const link_path = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ worktree_path, name });
+        const link_path = try gpa.print("{s}/{s}", .{ worktree_path, name });
         defer gpa.free(link_path);
         std.Io.Dir.cwd().symLink(io, target, link_path, .{}) catch |err|
             log.log(.warn, "improve-self: could not link {s} into the worktree: {s}", .{ name, @errorName(err) });
@@ -1024,9 +1024,9 @@ fn linkSharedState(gpa: std.mem.Allocator, io: std.Io, worktree_path: []const u8
     // safe and avoids duplicating potentially large directories.
     for ([_][]const u8{ "chains", "workflows" }) |name| {
         std.Io.Dir.cwd().access(io, name, .{}) catch continue;
-        const target = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ root, name });
+        const target = try gpa.print("{s}/{s}", .{ root, name });
         defer gpa.free(target);
-        const link_path = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ worktree_path, name });
+        const link_path = try gpa.print("{s}/{s}", .{ worktree_path, name });
         defer gpa.free(link_path);
         std.Io.Dir.cwd().symLink(io, target, link_path, .{ .is_directory = true }) catch |err| switch (err) {
             // Both directories are tracked, so `git worktree add` has already
@@ -1047,7 +1047,7 @@ fn linkSharedState(gpa: std.mem.Allocator, io: std.Io, worktree_path: []const u8
         // dropping the shared memory exactly when it had grown most useful.
         const data = std.Io.Dir.cwd().readFileAlloc(io, name, gpa, .limited(1 << 24)) catch continue;
         defer gpa.free(data);
-        const dst = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ worktree_path, name });
+        const dst = try gpa.print("{s}/{s}", .{ worktree_path, name });
         defer gpa.free(dst);
         // Owner-only: the copied files are the user's own shared memory
         // (learnings, autolearn events, token stats, reasoning traces), and a
@@ -1114,7 +1114,7 @@ fn mergeTree(gpa: std.mem.Allocator, io: std.Io, base: []const u8, ours: []const
     // Explicit --merge-base: the branch's delta is measured from the commit
     // it was actually cut at (Worktree.created_from), not from whatever
     // ancestor git can still find after a history rewrite of the base branch.
-    const base_arg = try std.fmt.allocPrint(gpa, "--merge-base={s}", .{base});
+    const base_arg = try gpa.print("--merge-base={s}", .{base});
     defer gpa.free(base_arg);
     return run1(gpa, io, &.{ "git", "merge-tree", "--write-tree", "--no-messages", base_arg, ours, theirs });
 }
@@ -1126,7 +1126,7 @@ fn commitTree(gpa: std.mem.Allocator, io: std.Io, tree: []const u8, parent1: []c
 /// `git update-ref`'s three-argument form is itself the compare-and-swap:
 /// it fails if the ref's current value isn't `old`, atomically.
 fn updateRefCas(gpa: std.mem.Allocator, io: std.Io, branch: []const u8, new_sha: []const u8, old_sha: []const u8) !bool {
-    const full_ref = try std.fmt.allocPrint(gpa, "refs/heads/{s}", .{branch});
+    const full_ref = try gpa.print("refs/heads/{s}", .{branch});
     defer gpa.free(full_ref);
     const argv = [_][]const u8{ "git", "update-ref", full_ref, new_sha, old_sha };
     const res = try std.process.run(gpa, io, .{ .argv = &argv });
@@ -1222,9 +1222,9 @@ pub fn prepareLinked(
         out[i] = .{ .name = name, .outcome = .skipped };
         if (!opts.link_local_config) continue;
 
-        const target = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ main_checkout, name });
+        const target = try gpa.print("{s}/{s}", .{ main_checkout, name });
         defer gpa.free(target);
-        const link_path = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ worktree_path, name });
+        const link_path = try gpa.print("{s}/{s}", .{ worktree_path, name });
         defer gpa.free(link_path);
 
         // Nothing to link is not a failure: a checkout with no `.env` (keys in
@@ -1289,7 +1289,7 @@ test "a hand-made worktree resolves the checkout's default_provider once prepare
     const root_len = try tmp.dir.realPath(io, &root_buf);
     const root = root_buf[0..root_len];
 
-    const gitfile = try std.fmt.allocPrint(gpa, "gitdir: {s}/main/.git/worktrees/wt\n", .{root});
+    const gitfile = try gpa.print("gitdir: {s}/main/.git/worktrees/wt\n", .{root});
     defer gpa.free(gitfile);
     try tmp.dir.writeFile(io, .{ .sub_path = "wt/.git", .data = gitfile });
 
@@ -1307,11 +1307,11 @@ test "a hand-made worktree resolves the checkout's default_provider once prepare
     defer gpa.free(contents);
     const main_checkout = mainCheckoutFromGitFile(contents) orelse
         return error.MainCheckoutNotFound;
-    const expected_main = try std.fmt.allocPrint(gpa, "{s}/main", .{root});
+    const expected_main = try gpa.print("{s}/main", .{root});
     defer gpa.free(expected_main);
     try std.testing.expectEqualStrings(expected_main, main_checkout);
 
-    const worktree_path = try std.fmt.allocPrint(gpa, "{s}/wt", .{root});
+    const worktree_path = try gpa.print("{s}/wt", .{root});
     defer gpa.free(worktree_path);
     const results = try prepareLinked(gpa, io, main_checkout, worktree_path, .{});
     for (results) |r| try std.testing.expectEqual(LinkOutcome.linked, r.outcome);
@@ -1346,9 +1346,9 @@ test "preparing a worktree leaves an existing file alone and reports what is abs
     var root_buf: [std.fs.max_path_bytes]u8 = undefined;
     const root_len = try tmp.dir.realPath(io, &root_buf);
     const root = root_buf[0..root_len];
-    const main_checkout = try std.fmt.allocPrint(gpa, "{s}/main", .{root});
+    const main_checkout = try gpa.print("{s}/main", .{root});
     defer gpa.free(main_checkout);
-    const worktree_path = try std.fmt.allocPrint(gpa, "{s}/wt", .{root});
+    const worktree_path = try gpa.print("{s}/wt", .{root});
     defer gpa.free(worktree_path);
 
     const results = try prepareLinked(gpa, io, main_checkout, worktree_path, .{});
@@ -1377,9 +1377,9 @@ test "worktree_link_local_config off leaves the worktree alone" {
     var root_buf: [std.fs.max_path_bytes]u8 = undefined;
     const root_len = try tmp.dir.realPath(io, &root_buf);
     const root = root_buf[0..root_len];
-    const main_checkout = try std.fmt.allocPrint(gpa, "{s}/main", .{root});
+    const main_checkout = try gpa.print("{s}/main", .{root});
     defer gpa.free(main_checkout);
-    const worktree_path = try std.fmt.allocPrint(gpa, "{s}/wt", .{root});
+    const worktree_path = try gpa.print("{s}/wt", .{root});
     defer gpa.free(worktree_path);
 
     const results = try prepareLinked(gpa, io, main_checkout, worktree_path, .{ .link_local_config = false });

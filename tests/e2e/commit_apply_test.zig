@@ -148,7 +148,7 @@ test "clanker commit in scope staged commits the index, not the worktree" {
     defer gpa.free(touching);
     const rev = std.mem.trim(u8, touching, " \t\r\n");
     try std.testing.expect(rev.len > 0);
-    const blob = try std.fmt.allocPrint(gpa, "{s}:shared.md", .{rev});
+    const blob = try gpa.print("{s}:shared.md", .{rev});
     defer gpa.free(blob);
     const in_history = try git(gpa, io, tmp.dir, &.{ "git", "show", blob });
     defer gpa.free(in_history);

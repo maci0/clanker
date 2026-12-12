@@ -388,11 +388,11 @@ test "the schedule store and its ledger are owner-only (0600)" {
         try s.save();
     }
     const st_store = try tmp.dir.statFile(io, store_path, .{});
-    try testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @intFromEnum(st_store.permissions)) & 0o777);
+    try testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @backingInt(st_store.permissions)) & 0o777);
 
     appendRecord(io, testing.allocator, tmp.dir, .{ .ts = 100, .id = "sch-1", .cron = "* * * * *", .task = "say hi", .trigger = "due", .ok = true });
     const st_ledger = try tmp.dir.statFile(io, ledger_path, .{});
-    try testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @intFromEnum(st_ledger.permissions)) & 0o777);
+    try testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @backingInt(st_ledger.permissions)) & 0o777);
 }
 
 test "a corrupt store refuses the command instead of reading as empty" {
@@ -462,7 +462,7 @@ test "the ledger appends one JSON line per fire and reads back newest first" {
     try testing.expect(recs[1].ok);
 
     // A garbage line costs its own record and no more.
-    const with_junk = try std.fmt.allocPrint(arena, "{s}not json\n", .{raw});
+    const with_junk = try arena.print("{s}not json\n", .{raw});
     try tmp.dir.writeFile(io, .{ .sub_path = ledger_path, .data = with_junk });
     try testing.expectEqual(@as(usize, 2), (try readRecords(io, arena, tmp.dir, 10)).len);
 }
@@ -545,7 +545,7 @@ test "concurrent writers through the lock do not lose entries" {
                     continue;
                 };
                 defer s.close();
-                const id = std.fmt.allocPrint(arena, "sch-{d}", .{self.base + i}) catch {
+                const id = arena.print("sch-{d}", .{self.base + i}) catch {
                     self.failures += 1;
                     continue;
                 };

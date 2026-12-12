@@ -168,11 +168,10 @@ pub const Client = struct {
         const needs_auth = authRequired(self.alloc, init_result);
         if (needs_auth) {
             const method_id = firstAuthMethodId(self.alloc, init_result) orelse "default";
-            const auth_params = try std.fmt.allocPrint(self.alloc, "{{\"methodId\":{f}}}", .{std.json.fmt(method_id, .{})});
+            const auth_params = try self.alloc.print("{{\"methodId\":{f}}}", .{std.json.fmt(method_id, .{})});
             _ = try self.rpc("authenticate", auth_params);
         }
-        const new_params = try std.fmt.allocPrint(
-            self.alloc,
+        const new_params = try self.alloc.print(
             "{{\"cwd\":{f},\"mcpServers\":[]}}",
             .{std.json.fmt(cwd, .{})},
         );
@@ -195,7 +194,7 @@ pub const Client = struct {
     }
 
     fn initializeParams(self: *Client) ![]const u8 {
-        return std.fmt.allocPrint(self.alloc,
+        return self.alloc.print(
             \\{{"protocolVersion":{d},"clientInfo":{{"name":"{s}","version":"0"}},"clientCapabilities":{{"fs":{{"readTextFile":false,"writeTextFile":false}},"terminal":false}}}}
         , .{ protocol_version, client_name });
     }
@@ -203,8 +202,7 @@ pub const Client = struct {
     fn rpc(self: *Client, method: []const u8, params: []const u8) ![]const u8 {
         const id = self.next_id;
         self.next_id += 1;
-        const line = try std.fmt.allocPrint(
-            self.alloc,
+        const line = try self.alloc.print(
             "{{\"jsonrpc\":\"2.0\",\"id\":{d},\"method\":{f},\"params\":{s}}}",
             .{ id, std.json.fmt(method, .{}), params },
         );
@@ -292,8 +290,7 @@ pub const Client = struct {
         var id_buf: [64]u8 = undefined;
         var id_w: std.Io.Writer = .fixed(&id_buf);
         try json.Stringify.value(id, .{}, &id_w);
-        const line = try std.fmt.allocPrint(
-            self.alloc,
+        const line = try self.alloc.print(
             "{{\"jsonrpc\":\"2.0\",\"id\":{s},\"result\":{{\"outcome\":{{\"outcome\":\"selected\",\"optionId\":{f}}}}}}}",
             .{ id_buf[0..id_w.end], std.json.fmt(option_id, .{}) },
         );
@@ -305,8 +302,7 @@ pub const Client = struct {
         var id_buf: [64]u8 = undefined;
         var id_w: std.Io.Writer = .fixed(&id_buf);
         try json.Stringify.value(id, .{}, &id_w);
-        const line = try std.fmt.allocPrint(
-            self.alloc,
+        const line = try self.alloc.print(
             "{{\"jsonrpc\":\"2.0\",\"id\":{s},\"error\":{{\"code\":{d},\"message\":{f}}}}}",
             .{ id_buf[0..id_w.end], code, std.json.fmt(message, .{}) },
         );
@@ -650,13 +646,13 @@ fn fakeAgentMain(job: *FakeJob) void {
                 "[{\"id\":\"login\",\"name\":\"login\"}]"
             else
                 "[]";
-            const body = std.fmt.allocPrint(arena, "{{\"jsonrpc\":\"2.0\",\"id\":{d},\"result\":{{\"protocolVersion\":1,\"agentCapabilities\":{{}},\"authMethods\":{s}}}}}", .{ idAsInt(id orelse .null), auth }) catch break;
+            const body = arena.print("{{\"jsonrpc\":\"2.0\",\"id\":{d},\"result\":{{\"protocolVersion\":1,\"agentCapabilities\":{{}},\"authMethods\":{s}}}}}", .{ idAsInt(id orelse .null), auth }) catch break;
             job.pair.to_client.push(body) catch break;
         } else if (std.mem.eql(u8, method, "authenticate")) {
-            const body = std.fmt.allocPrint(arena, "{{\"jsonrpc\":\"2.0\",\"id\":{d},\"result\":{{}}}}", .{idAsInt(id orelse .null)}) catch break;
+            const body = arena.print("{{\"jsonrpc\":\"2.0\",\"id\":{d},\"result\":{{}}}}", .{idAsInt(id orelse .null)}) catch break;
             job.pair.to_client.push(body) catch break;
         } else if (std.mem.eql(u8, method, "session/new")) {
-            const body = std.fmt.allocPrint(arena, "{{\"jsonrpc\":\"2.0\",\"id\":{d},\"result\":{{\"sessionId\":\"{s}\"}}}}", .{ idAsInt(id orelse .null), session_id }) catch break;
+            const body = arena.print("{{\"jsonrpc\":\"2.0\",\"id\":{d},\"result\":{{\"sessionId\":\"{s}\"}}}}", .{ idAsInt(id orelse .null), session_id }) catch break;
             job.pair.to_client.push(body) catch break;
         } else if (std.mem.eql(u8, method, "session/prompt")) {
             if (job.mode == .hang) {
@@ -664,17 +660,17 @@ fn fakeAgentMain(job: *FakeJob) void {
                 continue;
             }
             if (job.mode == .demand_fs) {
-                const req = std.fmt.allocPrint(arena, "{{\"jsonrpc\":\"2.0\",\"id\":99,\"method\":\"fs/read_text_file\",\"params\":{{\"path\":\"/tmp/x\"}}}}", .{}) catch break;
+                const req = arena.print("{{\"jsonrpc\":\"2.0\",\"id\":99,\"method\":\"fs/read_text_file\",\"params\":{{\"path\":\"/tmp/x\"}}}}", .{}) catch break;
                 job.pair.to_client.push(req) catch break;
                 continue;
             }
-            const upd = std.fmt.allocPrint(arena, "{{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{{\"sessionId\":\"{s}\",\"update\":{{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{{\"type\":\"text\",\"text\":\"fake-acp-answer\"}}}}}}}}", .{session_id}) catch break;
+            const upd = arena.print("{{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{{\"sessionId\":\"{s}\",\"update\":{{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{{\"type\":\"text\",\"text\":\"fake-acp-answer\"}}}}}}}}", .{session_id}) catch break;
             job.pair.to_client.push(upd) catch break;
             if (job.mode == .permission) {
-                const perm = std.fmt.allocPrint(arena, "{{\"jsonrpc\":\"2.0\",\"id\":77,\"method\":\"session/request_permission\",\"params\":{{\"sessionId\":\"{s}\",\"toolCall\":{{\"toolCallId\":\"t1\",\"title\":\"echo\"}},\"options\":[{{\"optionId\":\"allow-once\",\"name\":\"Allow once\",\"kind\":\"allow_once\"}},{{\"optionId\":\"reject-once\",\"name\":\"Reject\",\"kind\":\"reject_once\"}}]}}}}", .{session_id}) catch break;
+                const perm = arena.print("{{\"jsonrpc\":\"2.0\",\"id\":77,\"method\":\"session/request_permission\",\"params\":{{\"sessionId\":\"{s}\",\"toolCall\":{{\"toolCallId\":\"t1\",\"title\":\"echo\"}},\"options\":[{{\"optionId\":\"allow-once\",\"name\":\"Allow once\",\"kind\":\"allow_once\"}},{{\"optionId\":\"reject-once\",\"name\":\"Reject\",\"kind\":\"reject_once\"}}]}}}}", .{session_id}) catch break;
                 job.pair.to_client.push(perm) catch break;
             }
-            const done = std.fmt.allocPrint(arena, "{{\"jsonrpc\":\"2.0\",\"id\":{d},\"result\":{{\"stopReason\":\"end_turn\"}}}}", .{idAsInt(id orelse .null)}) catch break;
+            const done = arena.print("{{\"jsonrpc\":\"2.0\",\"id\":{d},\"result\":{{\"stopReason\":\"end_turn\"}}}}", .{idAsInt(id orelse .null)}) catch break;
             job.pair.to_client.push(done) catch break;
         }
     }

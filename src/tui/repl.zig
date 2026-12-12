@@ -240,7 +240,7 @@ test "a mention of a file over the cap is truncated, not dropped" {
 
     var root_buf: [std.fs.max_path_bytes]u8 = undefined;
     const root_len = try tmp.dir.realPath(io, &root_buf);
-    const abs = try std.fmt.allocPrint(arena, "{s}/big.txt", .{root_buf[0..root_len]});
+    const abs = try arena.print("{s}/big.txt", .{root_buf[0..root_len]});
 
     // The defect: `.limited(cap + 1)` answered error.StreamTooLong for any
     // file at or over the cap, so this was null and the mention stayed a bare
@@ -327,26 +327,26 @@ fn toggleSessionMode(
         mode.* = !mode.*;
     }
     const state: []const u8 = if (mode.*) "on" else "off";
-    self.lines.append(self.arena, .{ .text = std.fmt.allocPrint(self.arena, notice_fmt, .{state}) catch "notice: mode toggled", .dim = true }) catch {};
+    self.lines.append(self.arena, .{ .text = self.arena.print(notice_fmt, .{state}) catch "notice: mode toggled", .dim = true }) catch {};
     return .ok;
 }
 
 fn idlePhaseLabel(self: *const Model, buf: []u8) []const u8 {
-    const preset_suffix: []const u8 = if (self.preset_name) |pn| std.fmt.allocPrint(self.arena, " · {s}", .{pn}) catch "" else "";
+    const preset_suffix: []const u8 = if (self.preset_name) |pn| self.arena.print(" · {s}", .{pn}) catch "" else "";
     if (!self.plan_mode and !self.research_mode) {
-        if (preset_suffix.len > 0) return std.fmt.bufPrint(buf, "ready{s}", .{preset_suffix}) catch "ready";
+        if (preset_suffix.len > 0) return std.mem.print(buf, "ready{s}", .{preset_suffix}) catch "ready";
         return "ready";
     }
     if (self.plan_mode and self.research_mode) {
-        if (preset_suffix.len > 0) return std.fmt.bufPrint(buf, "ready · plan · research{s}", .{preset_suffix}) catch "ready";
-        return std.fmt.bufPrint(buf, "ready · plan · research", .{}) catch "ready";
+        if (preset_suffix.len > 0) return std.mem.print(buf, "ready · plan · research{s}", .{preset_suffix}) catch "ready";
+        return std.mem.print(buf, "ready · plan · research", .{}) catch "ready";
     }
     if (self.plan_mode) {
-        if (preset_suffix.len > 0) return std.fmt.bufPrint(buf, "ready · plan{s}", .{preset_suffix}) catch "ready";
-        return std.fmt.bufPrint(buf, "ready · plan", .{}) catch "ready";
+        if (preset_suffix.len > 0) return std.mem.print(buf, "ready · plan{s}", .{preset_suffix}) catch "ready";
+        return std.mem.print(buf, "ready · plan", .{}) catch "ready";
     }
-    if (preset_suffix.len > 0) return std.fmt.bufPrint(buf, "ready · research{s}", .{preset_suffix}) catch "ready";
-    return std.fmt.bufPrint(buf, "ready · research", .{}) catch "ready";
+    if (preset_suffix.len > 0) return std.mem.print(buf, "ready · research{s}", .{preset_suffix}) catch "ready";
+    return std.mem.print(buf, "ready · research", .{}) catch "ready";
 }
 
 // ---------------------------------------------------------------------
@@ -452,11 +452,11 @@ fn formatElapsed(buf: []u8, ms: u64) []const u8 {
     const secs = ms / std.time.ms_per_s;
     if (secs < 60) {
         if (secs == 0) return "";
-        return std.fmt.bufPrint(buf, " {d}s", .{secs}) catch "";
+        return std.mem.print(buf, " {d}s", .{secs}) catch "";
     }
     const mins = secs / 60;
-    if (mins < 60) return std.fmt.bufPrint(buf, " {d}m{d:0>2}s", .{ mins, secs % 60 }) catch "";
-    return std.fmt.bufPrint(buf, " {d}h{d:0>2}m", .{ mins / 60, mins % 60 }) catch "";
+    if (mins < 60) return std.mem.print(buf, " {d}m{d:0>2}s", .{ mins, secs % 60 }) catch "";
+    return std.mem.print(buf, " {d}h{d:0>2}m", .{ mins / 60, mins % 60 }) catch "";
 }
 
 test "reducedMotion reads CLANKER_REDUCED_MOTION" {
@@ -631,7 +631,7 @@ fn humanLogRecord(arena: std.mem.Allocator, record: []const u8) ?[]const u8 {
         rest = rest[token_end..];
     }
     if (rest.len == 0 or rest[0] != ' ') return null;
-    return std.fmt.allocPrint(arena, "{s}:{s}", .{ voice, rest }) catch null;
+    return arena.print("{s}:{s}", .{ voice, rest }) catch null;
 }
 
 test "humanLogRecord strips collector fields from error records" {
@@ -740,7 +740,7 @@ test "logSinkWrite drops the oldest record past the undrained cap" {
     var i: usize = 0;
     while (i < max_bridge_log_lines + 3) : (i += 1) {
         var buf: [32]u8 = undefined;
-        const line = std.fmt.bufPrint(&buf, "log-{d}\n", .{i}) catch unreachable;
+        const line = std.mem.print(&buf, "log-{d}\n", .{i}) catch unreachable;
         logSinkWrite(@ptrCast(&buf), line);
     }
     _ = std.c.pthread_mutex_lock(&bridge_log_mutex);
@@ -918,7 +918,7 @@ const tui_confirm_options: []const []const u8 = &.{ "allow", "deny" };
 /// gate: an unattended gate that waves writes through protects nothing.
 fn tuiConfirm(tool_name: []const u8, args_preview: []const u8) bool {
     var buf: [512]u8 = undefined;
-    const q = std.fmt.bufPrint(&buf, "{s}  {s}", .{ tool_name, args_preview }) catch tool_name;
+    const q = std.mem.print(&buf, "{s}  {s}", .{ tool_name, args_preview }) catch tool_name;
     const idx = askOnRunThread(.confirm, q, tui_confirm_options) orelse return false;
     return idx == 0;
 }
@@ -994,12 +994,12 @@ fn tuiGoalLoopDecision(context: *anyopaque, turn: u32, decision: goal_loop.Decis
     bridge_mutex.lockUncancelable(bridge_io);
     defer bridge_mutex.unlock(bridge_io);
     const reason = utf8.cap(decision.reason, goal_loop.reason_log_bytes);
-    const line = std.fmt.allocPrint(self.arena, "goal loop turn {d}: {s}: {s}", .{ turn, @tagName(decision.verdict), reason }) catch return;
+    const line = self.arena.print("goal loop turn {d}: {s}: {s}", .{ turn, @tagName(decision.verdict), reason }) catch return;
     self.lines.append(self.arena, .{ .text = line, .dim = true }) catch {};
 }
 
 fn presetLoadFailure(arena: std.mem.Allocator, name: []const u8, err: anyerror) []const u8 {
-    return std.fmt.allocPrint(arena, "error: preset '{s}' did not load ({s}); refusing the turn rather than running without it", .{ name, @errorName(err) }) catch
+    return arena.print("error: preset '{s}' did not load ({s}); refusing the turn rather than running without it", .{ name, @errorName(err) }) catch
         "error: preset did not load; refusing the turn rather than running without it";
 }
 
@@ -1036,7 +1036,7 @@ fn runThreadMain(args: RunThreadArgs) void {
     var a = Agent.init(&self.ctx, self.arena, &self.provider, &self.cfg, &self.reg, self.tool_defs, preset_obj) catch |err| {
         // No agent, so no usage to report: the turn line is skipped rather
         // than printed as a row of zeroes.
-        self.finishTurn(std.fmt.allocPrint(self.arena, "error: {s}", .{@errorName(err)}) catch "error: out of memory", null);
+        self.finishTurn(self.arena.print("error: {s}", .{@errorName(err)}) catch "error: out of memory", null);
         return;
     };
     defer a.deinit();
@@ -1079,12 +1079,12 @@ fn runThreadMain(args: RunThreadArgs) void {
         }) catch |err| {
             const hint = errorRecoveryHint(err, goal_ctx.last_err_detail);
             const detail = goal_ctx.last_err_detail orelse @errorName(err);
-            self.finishTurn(std.fmt.allocPrint(self.arena, "goal loop blocked: {s}{s}", .{ detail, hint }) catch "goal loop blocked", null);
+            self.finishTurn(self.arena.print("goal loop blocked: {s}{s}", .{ detail, hint }) catch "goal loop blocked", null);
             return;
         };
         bridge_mutex.lockUncancelable(bridge_io);
         defer bridge_mutex.unlock(bridge_io);
-        const line = std.fmt.allocPrint(self.arena, "goal loop {s} after {d} turn(s): {s}", .{ @tagName(outcome.verdict), outcome.turns, outcome.reason }) catch return;
+        const line = self.arena.print("goal loop {s} after {d} turn(s): {s}", .{ @tagName(outcome.verdict), outcome.turns, outcome.reason }) catch return;
         self.lines.append(self.arena, .{ .text = line, .dim = true }) catch {};
         return;
     }
@@ -1115,7 +1115,7 @@ fn runThreadMain(args: RunThreadArgs) void {
             .reg = &self.reg,
             .session_id = self.session_id orelse "backend",
         }) catch |err| {
-            const text = std.fmt.allocPrint(self.arena, "error: backend {s}", .{@errorName(err)}) catch "error: backend";
+            const text = self.arena.print("error: backend {s}", .{@errorName(err)}) catch "error: backend";
             self.finishTurn(text, null);
             return;
         };
@@ -1135,13 +1135,12 @@ fn runThreadMain(args: RunThreadArgs) void {
             // included) persists into the next turn. Surface the partial
             // work and offer to continue instead of rendering a bare
             // `error:` line that reads as if the run's work was discarded.
-            const note = std.fmt.allocPrint(
-                self.arena,
+            const note = self.arena.print(
                 "[hit the iteration limit after {d} iterations; the work above is partial, not lost. Send \"keep going\" to continue from here, or raise agent.max_iterations in config.toml.]",
                 .{a.max_iterations},
             ) catch "[hit the iteration limit; send \"keep going\" to continue, or raise agent.max_iterations]";
             const text = if (agent_loop.lastAssistantProse(messages.items)) |partial|
-                std.fmt.allocPrint(self.arena, "{s}\n\n{s}", .{ partial, note }) catch note
+                self.arena.print("{s}\n\n{s}", .{ partial, note }) catch note
             else
                 note;
             self.finishTurn(text, self.turnStats(&a, started, messages.items));
@@ -1153,9 +1152,9 @@ fn runThreadMain(args: RunThreadArgs) void {
         // answer, and a failing request is exactly when a hostile or merely
         // broken endpoint gets to choose what bytes clanker prints.
         const text = if (if (err_detail) |d| clean(self.arena, d) else null) |d|
-            std.fmt.allocPrint(self.arena, "error: {s}{s}", .{ d, hint }) catch "error: out of memory"
+            self.arena.print("error: {s}{s}", .{ d, hint }) catch "error: out of memory"
         else
-            std.fmt.allocPrint(self.arena, "error: {s}{s}", .{ @errorName(err), hint }) catch "error: out of memory";
+            self.arena.print("error: {s}{s}", .{ @errorName(err), hint }) catch "error: out of memory";
         // A turn that ran out of iterations or budget still spent real
         // tokens and real money; report them the same as a turn that
         // finished. `Agent.run`'s own defer has already folded its stats by
@@ -1165,8 +1164,7 @@ fn runThreadMain(args: RunThreadArgs) void {
     };
     if (!std.mem.eql(u8, a.provider.*.name, requested_name)) {
         const served = a.provider.*;
-        self.turn_fallback_notice = std.fmt.allocPrint(
-            self.arena,
+        self.turn_fallback_notice = self.arena.print(
             "notice: {s} failed; answered by {s}/{s} (/model to switch)",
             .{ requested_name, served.name, served.activeModelName() },
         ) catch null;
@@ -1383,7 +1381,7 @@ fn appendAnswerLines(arena: std.mem.Allocator, out: *std.ArrayList(Line), answer
         }
         const lang: ?[]const u8 = if (in_fence) fence_lang else null;
         const prefixed = if (first)
-            std.fmt.allocPrint(arena, turn_arrow ++ "{s}", .{src_line}) catch src_line
+            arena.print(turn_arrow ++ "{s}", .{src_line}) catch src_line
         else
             src_line;
         first = false;
@@ -1434,7 +1432,7 @@ fn buildModelCandidates(arena: std.mem.Allocator, cfg: *const config.Config, env
             else
                 "";
             if (acp_vendor.installed(probe_io, name, path_env, argv0)) {
-                const label = try std.fmt.allocPrint(arena, "{s}  local coding-agent backend", .{name.cliName()});
+                const label = try arena.print("{s}  local coding-agent backend", .{name.cliName()});
                 try out.append(arena, .{
                     .provider = "Local coding-agent backend",
                     .model = name.cliName(),
@@ -1471,7 +1469,7 @@ fn buildModelCandidates(arena: std.mem.Allocator, cfg: *const config.Config, env
             // The row label carries the whole spec inline (the picker has no
             // separate detail line for models); category joins it when set.
             const base = if (mentry.value_ptr.cost_per_1m_input != null or mentry.value_ptr.cost_per_1m_output != null)
-                try std.fmt.allocPrint(arena, "{s}/{s}  {d} ctx  ${d}/${d} per 1M", .{
+                try arena.print("{s}/{s}  {d} ctx  ${d}/${d} per 1M", .{
                     pentry.key_ptr.*,
                     display,
                     mentry.value_ptr.context_window,
@@ -1479,9 +1477,9 @@ fn buildModelCandidates(arena: std.mem.Allocator, cfg: *const config.Config, env
                     mentry.value_ptr.cost_per_1m_output orelse 0,
                 })
             else
-                try std.fmt.allocPrint(arena, "{s}/{s}  {d} ctx", .{ pentry.key_ptr.*, display, mentry.value_ptr.context_window });
+                try arena.print("{s}/{s}  {d} ctx", .{ pentry.key_ptr.*, display, mentry.value_ptr.context_window });
             const label = if (mentry.value_ptr.category.len > 0)
-                try std.fmt.allocPrint(arena, "{s}  {s}", .{ base, mentry.value_ptr.category })
+                try arena.print("{s}  {s}", .{ base, mentry.value_ptr.category })
             else
                 base;
             try out.append(arena, .{
@@ -1574,7 +1572,7 @@ test "buildModelCandidates lists installed coding-agent backends in their own gr
     defer env.deinit();
     const file = try tenv.tmp.dir.createFile(io, "grok", .{});
     file.close(io);
-    const dir_path = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}", .{tenv.tmp.sub_path});
+    const dir_path = try std.testing.allocator.print(".zig-cache/tmp/{s}", .{tenv.tmp.sub_path});
     defer std.testing.allocator.free(dir_path);
     try env.put("PATH", dir_path);
 
@@ -2026,7 +2024,7 @@ fn appendCommandCandidate(arena: std.mem.Allocator, out: *std.ArrayList(CommandC
     try out.append(arena, .{
         .spec = spec,
         .label = try label.toOwnedSlice(arena),
-        .haystack = try std.fmt.allocPrint(arena, "{s} {s}", .{ names.items, spec.help }),
+        .haystack = try arena.print("{s} {s}", .{ names.items, spec.help }),
     });
 }
 
@@ -2283,9 +2281,9 @@ fn appendInternalToolOutput(arena: std.mem.Allocator, lines: *std.ArrayList(Line
     while (it.next()) |line| {
         if (count == command_output_max_lines) {
             const notice = if (fullCliCommand(tool_name)) |cmd|
-                std.fmt.allocPrint(arena, "notice: output truncated after {d} lines; run `{s}` for complete output", .{ command_output_max_lines, cmd }) catch "notice: output truncated"
+                arena.print("notice: output truncated after {d} lines; run `{s}` for complete output", .{ command_output_max_lines, cmd }) catch "notice: output truncated"
             else
-                std.fmt.allocPrint(arena, "notice: output truncated after {d} lines", .{command_output_max_lines}) catch "notice: output truncated";
+                arena.print("notice: output truncated after {d} lines", .{command_output_max_lines}) catch "notice: output truncated";
             lines.append(arena, .{ .text = notice, .dim = true }) catch {};
             return true;
         }
@@ -2511,9 +2509,9 @@ fn suggestSlashCommand(input: []const u8) ?[]const u8 {
 fn unknownSlashCommandText(alloc: std.mem.Allocator, input: []const u8) ![]const u8 {
     const typed = std.mem.trim(u8, input, " \t");
     if (suggestSlashCommand(typed)) |suggestion| {
-        return std.fmt.allocPrint(alloc, "error: unknown command '{s}'; did you mean `{s}`?", .{ typed, suggestion });
+        return alloc.print("error: unknown command '{s}'; did you mean `{s}`?", .{ typed, suggestion });
     }
-    return std.fmt.allocPrint(alloc, "error: unknown command '{s}'; try `/help`", .{typed});
+    return alloc.print("error: unknown command '{s}'; try `/help`", .{typed});
 }
 
 /// One registry spelling that matched a Tab-complete prefix, paired with
@@ -3572,7 +3570,7 @@ const Model = struct {
         _ = self;
         const hidden = fold.count - foldShownLines(fold);
         if (hidden == 0) return "\xe2\x96\xbe reply (click to fold)";
-        return std.fmt.allocPrint(arena, "\xe2\x96\xb8 reply, {d} more line{s} (click to expand)", .{
+        return arena.print("\xe2\x96\xb8 reply, {d} more line{s} (click to expand)", .{
             hidden,
             if (hidden == 1) "" else "s",
         }) catch "\xe2\x96\xb8 reply (click to expand)";
@@ -3772,14 +3770,14 @@ const Model = struct {
                 // Neither allowed arm takes the lock itself (it is not
                 // reentrant); `runsWhileStreaming` is where that is pinned.
                 self.runCommand(ctx, pc, task) catch |err| {
-                    const msg = std.fmt.allocPrint(self.arena, "error: {s}: {s}", .{ pc.spec.name, @errorName(err) }) catch "error: command failed";
+                    const msg = self.arena.print("error: {s}: {s}", .{ pc.spec.name, @errorName(err) }) catch "error: command failed";
                     self.lines.append(self.arena, .{ .text = msg, .dim = true }) catch {};
                 };
                 ctx.redraw = true;
                 return;
             },
             .deferred => |pc| {
-                const msg = std.fmt.allocPrint(self.arena, "notice: {s} is a command, not steering; it runs once the turn is idle (Ctrl+C stops the turn); not queued: {s}", .{ pc.spec.name, task }) catch "notice: command refused while a turn runs; not queued";
+                const msg = self.arena.print("notice: {s} is a command, not steering; it runs once the turn is idle (Ctrl+C stops the turn); not queued: {s}", .{ pc.spec.name, task }) catch "notice: command refused while a turn runs; not queued";
                 self.lines.append(self.arena, .{ .text = msg, .dim = true }) catch {};
                 ctx.redraw = true;
                 return;
@@ -3791,7 +3789,7 @@ const Model = struct {
                 return;
             },
             .shell_escape => {
-                const msg = std.fmt.allocPrint(self.arena, "notice: `!` shell escapes run once the turn is idle (Ctrl+C stops the turn); not queued: {s}", .{task}) catch "notice: shell escape refused while a turn runs; not queued";
+                const msg = self.arena.print("notice: `!` shell escapes run once the turn is idle (Ctrl+C stops the turn); not queued: {s}", .{task}) catch "notice: shell escape refused while a turn runs; not queued";
                 self.lines.append(self.arena, .{ .text = msg, .dim = true }) catch {};
                 ctx.redraw = true;
                 return;
@@ -3801,7 +3799,7 @@ const Model = struct {
         // refusal repeats the text: the composer was already reset, so this
         // line is the only place the message survives to be re-sent from.
         if (bridge_steer.items.len >= steer_message_cap) {
-            const refusal = std.fmt.allocPrint(self.arena, "error: steer queue is full ({d} pending); not queued: {s}", .{ bridge_steer.items.len, task }) catch "error: steer queue is full";
+            const refusal = self.arena.print("error: steer queue is full ({d} pending); not queued: {s}", .{ bridge_steer.items.len, task }) catch "error: steer queue is full";
             self.lines.append(self.arena, .{ .text = refusal, .dim = true }) catch {};
             return;
         }
@@ -3832,7 +3830,7 @@ const Model = struct {
         // sign it was queued at all. self.lines is safe here — this thread
         // holds bridge_mutex, the same lock the draw loop and finishTurn
         // take around self.lines.
-        const echo = std.fmt.allocPrint(self.arena, "steering queued ({d} pending): {s}", .{ bridge_steer.items.len, task }) catch "steering queued";
+        const echo = self.arena.print("steering queued ({d} pending): {s}", .{ bridge_steer.items.len, task }) catch "steering queued";
         self.lines.append(self.arena, .{ .text = echo, .dim = true }) catch {};
         ctx.redraw = true;
     }
@@ -3904,8 +3902,7 @@ const Model = struct {
                     appendDimBlock(self.arena, &self.lines, arena_command_help);
                     return;
                 }
-                const prompt = std.fmt.allocPrint(
-                    self.arena,
+                const prompt = self.arena.print(
                     "Run one arena match with these arguments: {s}\n\n" ++
                         "Call the `arena` tool exactly once, mapping the flags onto its input fields " ++
                         "(--for -> \"for\", --against -> \"against\", --rounds -> \"max_rounds\", " ++
@@ -3934,7 +3931,7 @@ const Model = struct {
                     return;
                 }
                 self.theme_override = self.arena.dupe(u8, pc.args) catch pc.args;
-                self.lines.append(self.arena, .{ .text = std.fmt.allocPrint(self.arena, "notice: theme switched to {s}", .{pc.args}) catch "notice: theme switched", .dim = true }) catch {};
+                self.lines.append(self.arena, .{ .text = self.arena.print("notice: theme switched to {s}", .{pc.args}) catch "notice: theme switched", .dim = true }) catch {};
             },
             .plan => {
                 if (toggleSessionMode(
@@ -3975,12 +3972,12 @@ const Model = struct {
                 };
                 defer dir.close(self.io);
                 const preset = preset_mod.loadFromFile(self.io, self.arena, dir, name) catch |err| {
-                    self.lines.append(self.arena, .{ .text = std.fmt.allocPrint(self.arena, "preset '{s}' not found: {s}", .{ name, @errorName(err) }) catch "preset not found", .dim = true }) catch {};
+                    self.lines.append(self.arena, .{ .text = self.arena.print("preset '{s}' not found: {s}", .{ name, @errorName(err) }) catch "preset not found", .dim = true }) catch {};
                     return;
                 };
                 self.preset_name = self.arena.dupe(u8, name) catch name;
                 _ = preset;
-                self.lines.append(self.arena, .{ .text = std.fmt.allocPrint(self.arena, "notice: preset switched to {s}", .{name}) catch "notice: preset switched", .dim = true }) catch {};
+                self.lines.append(self.arena, .{ .text = self.arena.print("notice: preset switched to {s}", .{name}) catch "notice: preset switched", .dim = true }) catch {};
             },
             .effort => {
                 const arg = std.mem.trim(u8, pc.args, " \t");
@@ -3991,7 +3988,7 @@ const Model = struct {
                 }
                 if (config.ReasoningEffort.fromStr(arg)) |re| {
                     self.cfg.agent.reasoning_effort = re;
-                    self.lines.append(self.arena, .{ .text = std.fmt.allocPrint(self.arena, "notice: reasoning effort pinned to {s}", .{arg}) catch "notice: reasoning effort set", .dim = true }) catch {};
+                    self.lines.append(self.arena, .{ .text = self.arena.print("notice: reasoning effort pinned to {s}", .{arg}) catch "notice: reasoning effort set", .dim = true }) catch {};
                     return;
                 }
                 // Bare `/effort` or an unrecognised spelling opens the picker
@@ -4007,7 +4004,7 @@ const Model = struct {
                 self.compact_hint = if (hint.len > 0) (self.arena.dupe(u8, hint) catch hint) else "";
                 self.force_compact = true;
                 const msg = if (self.compact_hint.len > 0)
-                    std.fmt.allocPrint(self.arena, "notice: next turn will compact, preserving: {s}", .{self.compact_hint}) catch "notice: next turn will compact"
+                    self.arena.print("notice: next turn will compact, preserving: {s}", .{self.compact_hint}) catch "notice: next turn will compact"
                 else
                     "notice: next turn will compact history";
                 self.appendLineLocked(.{ .text = msg, .dim = true });
@@ -4024,18 +4021,18 @@ const Model = struct {
                 if (std.mem.eql(u8, path, "clear")) {
                     const had = self.pending_attach_paths.items.len;
                     self.pending_attach_paths.clearRetainingCapacity();
-                    self.lines.append(self.arena, .{ .text = std.fmt.allocPrint(self.arena, "attach: queue cleared ({d} dropped)", .{had}) catch "attach: queue cleared", .dim = true }) catch {};
+                    self.lines.append(self.arena, .{ .text = self.arena.print("attach: queue cleared ({d} dropped)", .{had}) catch "attach: queue cleared", .dim = true }) catch {};
                     return;
                 }
                 if (self.pending_attach_paths.items.len >= attach_max_images) {
-                    self.lines.append(self.arena, .{ .text = std.fmt.allocPrint(self.arena, "attach: at most {d} images per message", .{attach_max_images}) catch "attach: image queue full", .dim = true }) catch {};
+                    self.lines.append(self.arena, .{ .text = self.arena.print("attach: at most {d} images per message", .{attach_max_images}) catch "attach: image queue full", .dim = true }) catch {};
                     return;
                 }
                 // Refuse at the command, not with a provider 400 a turn later.
                 switch (attachGate(path, self.cfg.modules.multimodal, self.provider.activeModel())) {
                     .ok => {},
                     .not_an_image => {
-                        self.lines.append(self.arena, .{ .text = std.fmt.allocPrint(self.arena, "attach: only png, jpg, jpeg and webp images can be attached; '{s}' was ignored", .{path}) catch "attach: only png, jpg, jpeg and webp images can be attached", .dim = true }) catch {};
+                        self.lines.append(self.arena, .{ .text = self.arena.print("attach: only png, jpg, jpeg and webp images can be attached; '{s}' was ignored", .{path}) catch "attach: only png, jpg, jpeg and webp images can be attached", .dim = true }) catch {};
                         return;
                     },
                     .multimodal_off => {
@@ -4043,13 +4040,13 @@ const Model = struct {
                         return;
                     },
                     .no_vision => {
-                        self.lines.append(self.arena, .{ .text = std.fmt.allocPrint(self.arena, "attach: {s}/{s} does not declare vision support (the image_in capability); pick a vision-capable model with /model, or add image_in to that model's capabilities in config", .{ self.provider.name, self.provider.activeModelName() }) catch "attach: this model does not declare vision support (image_in)", .dim = true }) catch {};
+                        self.lines.append(self.arena, .{ .text = self.arena.print("attach: {s}/{s} does not declare vision support (the image_in capability); pick a vision-capable model with /model, or add image_in to that model's capabilities in config", .{ self.provider.name, self.provider.activeModelName() }) catch "attach: this model does not declare vision support (image_in)", .dim = true }) catch {};
                         return;
                     },
                 }
                 // Validate by opening and sizing — mirrors web limits.
                 var file = std.Io.Dir.cwd().openFile(self.io, path, .{ .mode = .read_only }) catch {
-                    self.lines.append(self.arena, .{ .text = std.fmt.allocPrint(self.arena, "attach: cannot open '{s}'", .{path}) catch "attach: cannot open file", .dim = true }) catch {};
+                    self.lines.append(self.arena, .{ .text = self.arena.print("attach: cannot open '{s}'", .{path}) catch "attach: cannot open file", .dim = true }) catch {};
                     return;
                 };
                 defer file.close(self.io);
@@ -4058,7 +4055,7 @@ const Model = struct {
                     return;
                 };
                 if (stat.size > attach_max_bytes) {
-                    self.lines.append(self.arena, .{ .text = std.fmt.allocPrint(self.arena, "attach: file too large ({d} bytes, limit {d})", .{ stat.size, attach_max_bytes }) catch "attach: file too large", .dim = true }) catch {};
+                    self.lines.append(self.arena, .{ .text = self.arena.print("attach: file too large ({d} bytes, limit {d})", .{ stat.size, attach_max_bytes }) catch "attach: file too large", .dim = true }) catch {};
                     return;
                 }
                 if (stat.kind == .directory) {
@@ -4067,7 +4064,7 @@ const Model = struct {
                 }
                 const owned = self.arena.dupe(u8, path) catch return;
                 self.pending_attach_paths.append(self.arena, owned) catch return;
-                self.lines.append(self.arena, .{ .text = std.fmt.allocPrint(self.arena, "attached: {s} ({d} queued)", .{ path, self.pending_attach_paths.items.len }) catch "attached", .dim = true }) catch {};
+                self.lines.append(self.arena, .{ .text = self.arena.print("attached: {s} ({d} queued)", .{ path, self.pending_attach_paths.items.len }) catch "attached", .dim = true }) catch {};
             },
             .workflows => {
                 _ = self.runWorkflowsTool("");
@@ -4084,10 +4081,10 @@ const Model = struct {
                 const wf_name = if (space) |i| std.mem.trim(u8, pc.args[0..i], " \t") else pc.args;
                 const wf_args = if (space) |i| std.mem.trim(u8, pc.args[i + 1 ..], " \t") else "";
                 const prompt = self.expandWorkflow(wf_name, wf_args) catch |err| {
-                    self.lines.append(self.arena, .{ .text = std.fmt.allocPrint(self.arena, "error: workflow '{s}': {s}", .{ wf_name, @errorName(err) }) catch "error: workflow failed", .dim = true }) catch {};
+                    self.lines.append(self.arena, .{ .text = self.arena.print("error: workflow '{s}': {s}", .{ wf_name, @errorName(err) }) catch "error: workflow failed", .dim = true }) catch {};
                     return;
                 } orelse {
-                    self.lines.append(self.arena, .{ .text = std.fmt.allocPrint(self.arena, "error: no workflow named '{s}'; try /workflows", .{wf_name}) catch "error: unknown workflow", .dim = true }) catch {};
+                    self.lines.append(self.arena, .{ .text = self.arena.print("error: no workflow named '{s}'; try /workflows", .{wf_name}) catch "error: unknown workflow", .dim = true }) catch {};
                     return;
                 };
                 defer self.gpa.free(prompt);
@@ -4141,8 +4138,7 @@ const Model = struct {
                 _ = self.runToolJson("compare", buf[0..w.end], false);
             },
             .run => {
-                const prompt = std.fmt.allocPrint(
-                    self.arena,
+                const prompt = self.arena.print(
                     "Run one blind model comparison with these arguments: {s}\n\n" ++
                         "Call the `compare` tool exactly once, mapping the flags onto its input fields " ++
                         "(each --with <provider> or --with <provider@model> becomes one entry in " ++
@@ -4187,7 +4183,7 @@ const Model = struct {
                 Store.Error.BadSubcommand, Store.Error.MissingArg => "; same subcommands as clanker " ++ Store.tool_name,
                 else => "",
             };
-            self.lines.append(self.arena, .{ .text = std.fmt.allocPrint(self.arena, "error: {s}: {s}{s}", .{ slash, @errorName(err), hint }) catch "error: " ++ slash ++ " failed", .dim = true }) catch {};
+            self.lines.append(self.arena, .{ .text = self.arena.print("error: {s}: {s}{s}", .{ slash, @errorName(err), hint }) catch "error: " ++ slash ++ " failed", .dim = true }) catch {};
             return;
         };
         // Transcript entries hold one logical row each; never store '\n'.
@@ -4249,13 +4245,13 @@ const Model = struct {
             null,
         ) catch |err| {
             const hint: []const u8 = if (err == error.ToolWasmMissing) "; run `zig build tools`" else "";
-            self.lines.append(self.arena, .{ .text = std.fmt.allocPrint(self.arena, "error: {s}: {s}{s}", .{ display_name, @errorName(err), hint }) catch "error: internal tool failed", .dim = true }) catch {};
+            self.lines.append(self.arena, .{ .text = self.arena.print("error: {s}: {s}{s}", .{ display_name, @errorName(err), hint }) catch "error: internal tool failed", .dim = true }) catch {};
             return true;
         };
         defer mod.deinit();
 
         const raw = mod.executeTool(input) catch |err| {
-            self.lines.append(self.arena, .{ .text = std.fmt.allocPrint(self.arena, "error: {s}: {s}", .{ display_name, @errorName(err) }) catch "error: internal tool failed", .dim = true }) catch {};
+            self.lines.append(self.arena, .{ .text = self.arena.print("error: {s}: {s}", .{ display_name, @errorName(err) }) catch "error: internal tool failed", .dim = true }) catch {};
             return true;
         };
         defer self.gpa.free(raw);
@@ -4272,7 +4268,7 @@ const Model = struct {
             const raw_detail = json_util.strFieldOrNull(parsed.object, "error") orelse "unknown";
             const detail = clean(self.arena, raw_detail) orelse "unknown";
             const extra = internalToolFailureHint(tool_name, detail);
-            self.lines.append(self.arena, .{ .text = std.fmt.allocPrint(self.arena, "error: {s}: {s}{s}", .{ display_name, detail, extra }) catch "error: internal tool failed", .dim = true }) catch {};
+            self.lines.append(self.arena, .{ .text = self.arena.print("error: {s}: {s}{s}", .{ display_name, detail, extra }) catch "error: internal tool failed", .dim = true }) catch {};
             return true;
         }
         const text = parsed.object.get("text") orelse parsed.object.get("markdown") orelse {
@@ -4296,14 +4292,14 @@ const Model = struct {
         if (reload_plugins) {
             self.reg = registry.Registry.load(self.io, self.arena, std.Io.Dir.cwd(), self.cfg.agent.tools_dir) catch |err| {
                 self.lines.append(self.arena, .{
-                    .text = std.fmt.allocPrint(self.arena, "error: plugin state changed, but the REPL could not reload tools: {s}; restart `clanker repl`", .{@errorName(err)}) catch "error: plugin state changed, but the REPL could not reload tools; restart `clanker repl`",
+                    .text = self.arena.print("error: plugin state changed, but the REPL could not reload tools: {s}; restart `clanker repl`", .{@errorName(err)}) catch "error: plugin state changed, but the REPL could not reload tools; restart `clanker repl`",
                     .dim = true,
                 }) catch {};
                 return true;
             };
             self.tool_defs = self.reg.toToolDefs(self.arena) catch |err| {
                 self.lines.append(self.arena, .{
-                    .text = std.fmt.allocPrint(self.arena, "error: plugin state changed, but the REPL could not rebuild its tool catalog: {s}; restart `clanker repl`", .{@errorName(err)}) catch "error: plugin state changed, but the REPL could not rebuild its tool catalog; restart `clanker repl`",
+                    .text = self.arena.print("error: plugin state changed, but the REPL could not rebuild its tool catalog: {s}; restart `clanker repl`", .{@errorName(err)}) catch "error: plugin state changed, but the REPL could not rebuild its tool catalog; restart `clanker repl`",
                     .dim = true,
                 }) catch {};
                 return true;
@@ -4352,9 +4348,9 @@ const Model = struct {
         // Echoed, and recalled by Up, exactly as typed: a screenful of command
         // output with nothing above it saying what produced it is unreadable
         // on scrollback.
-        const typed = std.fmt.allocPrint(self.arena, "!{s}", .{line}) catch "!";
+        const typed = self.arena.print("!{s}", .{line}) catch "!";
         self.lines.append(self.arena, .{
-            .text = std.fmt.allocPrint(self.arena, "clanker> {s}", .{typed}) catch "clanker> !",
+            .text = self.arena.print("clanker> {s}", .{typed}) catch "clanker> !",
             .user = true,
         }) catch {};
         self.history.append(self.arena, typed) catch {};
@@ -4392,8 +4388,7 @@ const Model = struct {
 
         switch (sandbox_host.execUnderPolicy(&sb, argv, escape_stdout_limit, escape_stderr_limit)) {
             .not_allowed => self.lines.append(self.arena, .{
-                .text = std.fmt.allocPrint(
-                    self.arena,
+                .text = self.arena.print(
                     "error: ! '{s}' is not on the exec allowlist; type ! on its own to see what is, or add it to agent.repl_exec_allow",
                     .{argv[0]},
                 ) catch "error: ! not allowed",
@@ -4401,21 +4396,21 @@ const Model = struct {
             }) catch {},
             .denied => |d| {
                 const msg = switch (d) {
-                    .git_verb => std.fmt.allocPrint(self.arena, "error: ! git: only the local verbs are allowed (status, diff, log, show, add, commit, ls-files, rev-parse, branch, worktree)", .{}),
-                    .zig_verb => std.fmt.allocPrint(self.arena, "error: ! zig: only ast-check, fmt --check, test, and build are allowed", .{}),
-                    .uv_verb => std.fmt.allocPrint(self.arena, "error: ! uv: only `uv run` of tools/py/opencv.py is allowed", .{}),
-                    .no_pattern_match => std.fmt.allocPrint(self.arena, "error: ! '{s}': agent.exec_pattern_allow makes this command strict and no pattern matches", .{argv[0]}),
-                    .deny_token => |x| std.fmt.allocPrint(self.arena, "error: ! '{s}': denied, '{s}' in '{s}' is on the sandbox deny list", .{ argv[0], x.token, x.arg }),
-                    .shell_operator => |x| std.fmt.allocPrint(self.arena, "error: ! '{s}': denied, shell operator '{s}' in '{s}'; ! does not run a shell", .{ argv[0], x.token, x.arg }),
-                    .foreign_worktree => |a| std.fmt.allocPrint(self.arena, "error: ! '{s}': denied, '{s}' reaches into another run's worktree; this run's tree is '.'", .{ argv[0], a }),
-                    .host_path => |a| std.fmt.allocPrint(self.arena, "error: ! '{s}': denied, '{s}' is a path outside the sandbox", .{ argv[0], a }),
-                    .git_config => |a| std.fmt.allocPrint(self.arena, "error: ! '{s}': denied, '{s}' would make git run guest-chosen code (config injection / alternate git dir); -C and --work-tree are the supported forms", .{ argv[0], a }),
-                    .search_exec_flag => |a| std.fmt.allocPrint(self.arena, "error: ! '{s}': denied, search flag '{s}' would run a program named by the pattern", .{ argv[0], a }),
+                    .git_verb => self.arena.print("error: ! git: only the local verbs are allowed (status, diff, log, show, add, commit, ls-files, rev-parse, branch, worktree)", .{}),
+                    .zig_verb => self.arena.print("error: ! zig: only ast-check, fmt --check, test, and build are allowed", .{}),
+                    .uv_verb => self.arena.print("error: ! uv: only `uv run` of tools/py/opencv.py is allowed", .{}),
+                    .no_pattern_match => self.arena.print("error: ! '{s}': agent.exec_pattern_allow makes this command strict and no pattern matches", .{argv[0]}),
+                    .deny_token => |x| self.arena.print("error: ! '{s}': denied, '{s}' in '{s}' is on the sandbox deny list", .{ argv[0], x.token, x.arg }),
+                    .shell_operator => |x| self.arena.print("error: ! '{s}': denied, shell operator '{s}' in '{s}'; ! does not run a shell", .{ argv[0], x.token, x.arg }),
+                    .foreign_worktree => |a| self.arena.print("error: ! '{s}': denied, '{s}' reaches into another run's worktree; this run's tree is '.'", .{ argv[0], a }),
+                    .host_path => |a| self.arena.print("error: ! '{s}': denied, '{s}' is a path outside the sandbox", .{ argv[0], a }),
+                    .git_config => |a| self.arena.print("error: ! '{s}': denied, '{s}' would make git run guest-chosen code (config injection / alternate git dir); -C and --work-tree are the supported forms", .{ argv[0], a }),
+                    .search_exec_flag => |a| self.arena.print("error: ! '{s}': denied, search flag '{s}' would run a program named by the pattern", .{ argv[0], a }),
                 };
                 self.lines.append(self.arena, .{ .text = msg catch "error: ! denied", .dim = true }) catch {};
             },
             .failed => |err| self.lines.append(self.arena, .{
-                .text = std.fmt.allocPrint(self.arena, "error: ! '{s}': {s}", .{ argv[0], @errorName(err) }) catch "error: ! failed",
+                .text = self.arena.print("error: ! '{s}': {s}", .{ argv[0], @errorName(err) }) catch "error: ! failed",
                 .dim = true,
             }) catch {},
             .ran => |out| {
@@ -4428,7 +4423,7 @@ const Model = struct {
                 // `!git add x` should look like.
                 if (out.code != 0) {
                     self.lines.append(self.arena, .{
-                        .text = std.fmt.allocPrint(self.arena, "error: ! exited with status {d}", .{out.code}) catch "error: ! failed",
+                        .text = self.arena.print("error: ! exited with status {d}", .{out.code}) catch "error: ! failed",
                         .dim = true,
                     }) catch {};
                 }
@@ -4462,7 +4457,7 @@ const Model = struct {
     fn runWorkflowsTool(self: *Model, name: []const u8) bool {
         const wfs = workflows_mod.loadAllMerged(self.arena, self.io, self.cfg.agent.workflows_dir) catch |err| {
             self.lines.append(self.arena, .{
-                .text = std.fmt.allocPrint(self.arena, "error: could not list workflows from {s}: {s}; check agent.workflows_dir", .{ self.cfg.agent.workflows_dir, @errorName(err) }) catch "error: could not list workflows; check agent.workflows_dir",
+                .text = self.arena.print("error: could not list workflows from {s}: {s}; check agent.workflows_dir", .{ self.cfg.agent.workflows_dir, @errorName(err) }) catch "error: could not list workflows; check agent.workflows_dir",
                 .dim = true,
             }) catch {};
             return true;
@@ -4470,16 +4465,16 @@ const Model = struct {
         if (name.len == 0) {
             if (wfs.len == 0) {
                 self.lines.append(self.arena, .{
-                    .text = std.fmt.allocPrint(self.arena, "notice: no workflows found; add Markdown files to {s}", .{self.cfg.agent.workflows_dir}) catch "notice: no workflows found",
+                    .text = self.arena.print("notice: no workflows found; add Markdown files to {s}", .{self.cfg.agent.workflows_dir}) catch "notice: no workflows found",
                     .dim = true,
                 }) catch {};
                 return true;
             }
             for (wfs) |wf| {
                 const line = if (wf.arg_hint.len > 0)
-                    std.fmt.allocPrint(self.arena, "  {s} {s}: {s}", .{ wf.name, wf.arg_hint, wf.description }) catch continue
+                    self.arena.print("  {s} {s}: {s}", .{ wf.name, wf.arg_hint, wf.description }) catch continue
                 else
-                    std.fmt.allocPrint(self.arena, "  {s}: {s}", .{ wf.name, wf.description }) catch continue;
+                    self.arena.print("  {s}: {s}", .{ wf.name, wf.description }) catch continue;
                 self.lines.append(self.arena, .{ .text = line, .dim = true }) catch {};
             }
             self.lines.append(self.arena, .{ .text = "  (run one with /workflow <name> [args])", .dim = true }) catch {};
@@ -4515,7 +4510,7 @@ const Model = struct {
         };
         var specs: std.ArrayList(CommandSpec) = .empty;
         for (manifests) |m| {
-            const name = std.fmt.allocPrint(self.arena, "/{s}", .{m.command}) catch continue;
+            const name = self.arena.print("/{s}", .{m.command}) catch continue;
             // The same .tool action a built-in tool-dispatching command uses:
             // fixed args when the user typed none, forwarded args otherwise.
             // Dispatch needs no new arm.
@@ -4549,14 +4544,14 @@ const Model = struct {
                 builtin_names.items,
             ) catch |err| {
                 self.lines.append(self.arena, .{
-                    .text = std.fmt.allocPrint(self.arena, "error: could not scan {s}: {s}", .{ self.cfg.agent.tui_plugins_dir, @errorName(err) }) catch "error: could not scan TUI plugins",
+                    .text = self.arena.print("error: could not scan {s}: {s}", .{ self.cfg.agent.tui_plugins_dir, @errorName(err) }) catch "error: could not scan TUI plugins",
                     .dim = true,
                 }) catch {};
                 return;
             };
             if (all.len == 0) {
                 self.lines.append(self.arena, .{
-                    .text = std.fmt.allocPrint(self.arena, "notice: no TUI plugins in {s}; drop a JSON manifest (command, help, tool keys) there and enable it with /tui-plugins on <name>", .{self.cfg.agent.tui_plugins_dir}) catch "notice: no TUI plugins found",
+                    .text = self.arena.print("notice: no TUI plugins in {s}; drop a JSON manifest (command, help, tool keys) there and enable it with /tui-plugins on <name>", .{self.cfg.agent.tui_plugins_dir}) catch "notice: no TUI plugins found",
                     .dim = true,
                 }) catch {};
                 return;
@@ -4564,7 +4559,7 @@ const Model = struct {
             for (all) |m| {
                 const state: []const u8 = if (slash_plugins.isEnabled(enabled, m.command)) "on" else "off";
                 self.lines.append(self.arena, .{
-                    .text = std.fmt.allocPrint(self.arena, "  /{s} [{s}] -> {s}  {s}", .{ m.command, state, m.tool, m.help }) catch continue,
+                    .text = self.arena.print("  /{s} [{s}] -> {s}  {s}", .{ m.command, state, m.tool, m.help }) catch continue,
                     .dim = true,
                 }) catch {};
             }
@@ -4602,7 +4597,7 @@ const Model = struct {
         }
         slash_plugins.saveEnabled(self.io, self.gpa, enabled_list.items) catch |err| {
             self.lines.append(self.arena, .{
-                .text = std.fmt.allocPrint(self.arena, "error: could not write state/tui_plugins.json: {s}", .{@errorName(err)}) catch "error: could not write TUI plugin state",
+                .text = self.arena.print("error: could not write state/tui_plugins.json: {s}", .{@errorName(err)}) catch "error: could not write TUI plugin state",
                 .dim = true,
             }) catch {};
             return;
@@ -4612,7 +4607,7 @@ const Model = struct {
         // change without a restart.
         self.command_candidates = buildCommandCandidates(self.arena) catch self.command_candidates;
         self.lines.append(self.arena, .{
-            .text = std.fmt.allocPrint(self.arena, "tui plugin /{s}: {s}", .{ name, if (want.?) "on" else "off" }) catch "tui plugin toggled",
+            .text = self.arena.print("tui plugin /{s}: {s}", .{ name, if (want.?) "on" else "off" }) catch "tui plugin toggled",
             .dim = true,
         }) catch {};
     }
@@ -4636,7 +4631,7 @@ const Model = struct {
     /// able to tell the operator which part of it did not happen. It used to
     /// be a stack of `catch null` and `if (...) |x|` that ended in nothing.
     fn persistGoal(self: *Model, intent: []const u8) ![]const u8 {
-        const input = try std.fmt.allocPrint(self.arena, "{{\"objective\":{f}}}", .{std.json.fmt(intent, .{})});
+        const input = try self.arena.print("{{\"objective\":{f}}}", .{std.json.fmt(intent, .{})});
         const mod = try runtime.loadNamedTool(self.gpa, self.io, self.arena, self.ctx.environ_map, &self.cfg, &self.reg, "goal_add", null);
         defer mod.deinit();
         const raw = try mod.executeTool(input);
@@ -4659,8 +4654,7 @@ const Model = struct {
     /// it is not a silent one either.
     fn createGoalCard(self: *Model, intent: []const u8, goal_id: []const u8) void {
         const title = utf8.cap(intent, 512);
-        const input = std.fmt.allocPrint(
-            self.arena,
+        const input = self.arena.print(
             "{{\"op\":\"create\",\"title\":{f},\"column\":\"ready\",\"goal\":{f}}}",
             .{ std.json.fmt(title, .{}), std.json.fmt(goal_id, .{}) },
         ) catch |err| return self.noteGoalFailure("board card not created", err);
@@ -4675,7 +4669,7 @@ const Model = struct {
     /// before the alt screen exists, so anything the operator has to see about
     /// a failed write goes in the transcript rather than to stderr.
     fn noteGoalFailure(self: *Model, what: []const u8, err: anyerror) void {
-        const line = std.fmt.allocPrint(self.arena, "warning: {s} ({s})", .{ what, @errorName(err) }) catch what;
+        const line = self.arena.print("warning: {s} ({s})", .{ what, @errorName(err) }) catch what;
         self.lines.append(self.arena, .{ .text = line, .dim = true }) catch {};
     }
 
@@ -4691,7 +4685,7 @@ const Model = struct {
         const task = goal_prompt.task(self.arena, intent) catch return true;
         self.submitTaskWithGoal(ctx, task, intent) catch |err| {
             self.lines.append(self.arena, .{
-                .text = std.fmt.allocPrint(self.arena, "error: could not start goal task: {s}", .{@errorName(err)}) catch "error: could not start goal task",
+                .text = self.arena.print("error: could not start goal task: {s}", .{@errorName(err)}) catch "error: could not start goal task",
                 .dim = true,
             }) catch {};
             return true;
@@ -4703,7 +4697,7 @@ const Model = struct {
     /// ask_user UI yet, so the tool records any unanswered forks as explicit
     /// assumptions rather than silently persisting or inventing a goal.
     fn runWriteGoal(self: *Model, intent: []const u8) bool {
-        const input = std.fmt.allocPrint(self.arena, "{{\"intent\":{f}}}", .{std.json.fmt(intent, .{})}) catch {
+        const input = self.arena.print("{{\"intent\":{f}}}", .{std.json.fmt(intent, .{})}) catch {
             self.lines.append(self.arena, .{ .text = "error: could not prepare write-goal draft", .dim = true }) catch {};
             return true;
         };
@@ -4718,8 +4712,7 @@ const Model = struct {
             self.lines.append(self.arena, .{ .text = "usage: /add-goal <objective> :: <completion criterion>", .dim = true }) catch {};
             return true;
         };
-        const input = std.fmt.allocPrint(
-            self.arena,
+        const input = self.arena.print(
             "{{\"objective\":{f},\"completion_criterion\":{f}}}",
             .{ std.json.fmt(pair.objective, .{}), std.json.fmt(pair.completion_criterion, .{}) },
         ) catch {
@@ -4792,7 +4785,7 @@ const Model = struct {
             var first_line = true;
             while (task_lines.next()) |seg| {
                 const text = if (first_line)
-                    try std.fmt.allocPrint(self.arena, "clanker> {s}", .{seg})
+                    try self.arena.print("clanker> {s}", .{seg})
                 else
                     try self.arena.dupe(u8, seg);
                 self.lines.append(self.arena, .{ .text = text, .user = true }) catch {};
@@ -5043,7 +5036,7 @@ const Model = struct {
     /// the same split Tab-complete already makes on a unique match.
     fn runPaletteSelection(self: *Model, ctx: *vxfw.EventContext, spec: *const CommandSpec) !void {
         if (spec.takes_args) {
-            self.loadInputFrom(std.fmt.allocPrint(self.arena, "{s} ", .{spec.name}) catch spec.name);
+            self.loadInputFrom(self.arena.print("{s} ", .{spec.name}) catch spec.name);
             return;
         }
         try self.runCommand(ctx, .{ .spec = spec, .args = "" }, spec.name);
@@ -5220,7 +5213,7 @@ const Model = struct {
         var out: std.ArrayList(ModelCandidate) = .empty;
         for (self.model_candidates) |c| {
             var buf: [192]u8 = undefined;
-            const haystack = std.fmt.bufPrint(&buf, "{s} {s}", .{ c.provider, c.display }) catch c.display;
+            const haystack = std.mem.print(&buf, "{s} {s}", .{ c.provider, c.display }) catch c.display;
             if (fuzzyMatch(self.picker_query.items, haystack)) out.append(self.arena, c) catch break;
         }
         return out.items;
@@ -5233,7 +5226,7 @@ const Model = struct {
         if (cand.backend.len > 0) {
             self.cfg.agent.backend = cand.backend;
             self.lines.append(self.arena, .{
-                .text = std.fmt.allocPrint(self.arena, "notice: backend switched to {s} (local coding-agent CLI)", .{cand.backend}) catch "notice: backend switched",
+                .text = self.arena.print("notice: backend switched to {s} (local coding-agent CLI)", .{cand.backend}) catch "notice: backend switched",
                 .dim = true,
             }) catch {};
             return;
@@ -5244,7 +5237,7 @@ const Model = struct {
             np.default_model = cand.model;
             self.provider = np;
             self.lines.append(self.arena, .{
-                .text = std.fmt.allocPrint(self.arena, "notice: model switched to {s}/{s}", .{ cand.provider, cand.model }) catch "notice: model switched",
+                .text = self.arena.print("notice: model switched to {s}/{s}", .{ cand.provider, cand.model }) catch "notice: model switched",
                 .dim = true,
             }) catch {};
         } else |_| {
@@ -5263,7 +5256,7 @@ const Model = struct {
         var out: std.ArrayList(EffortOption) = .empty;
         for (&effort_options) |*o| {
             var buf: [96]u8 = undefined;
-            const haystack = std.fmt.bufPrint(&buf, "{s} {s}", .{ o.label, o.description }) catch o.label;
+            const haystack = std.mem.print(&buf, "{s} {s}", .{ o.label, o.description }) catch o.label;
             if (fuzzyMatch(self.picker_query.items, haystack)) out.append(self.arena, o.*) catch break;
         }
         return out.items;
@@ -5275,7 +5268,7 @@ const Model = struct {
         var out: std.ArrayList(PresetCandidate) = .empty;
         for (self.preset_candidates) |c| {
             var buf: [192]u8 = undefined;
-            const haystack = std.fmt.bufPrint(&buf, "{s} {s}", .{ c.name, c.description }) catch c.name;
+            const haystack = std.mem.print(&buf, "{s} {s}", .{ c.name, c.description }) catch c.name;
             if (fuzzyMatch(self.picker_query.items, haystack)) out.append(self.arena, c) catch break;
         }
         return out.items;
@@ -5293,7 +5286,7 @@ const Model = struct {
             },
             .level => |re| {
                 self.cfg.agent.reasoning_effort = re;
-                self.lines.append(self.arena, .{ .text = std.fmt.allocPrint(self.arena, "notice: reasoning effort pinned to {s}", .{@tagName(re)}) catch "notice: reasoning effort set", .dim = true }) catch {};
+                self.lines.append(self.arena, .{ .text = self.arena.print("notice: reasoning effort pinned to {s}", .{@tagName(re)}) catch "notice: reasoning effort set", .dim = true }) catch {};
             },
         }
     }
@@ -5302,7 +5295,7 @@ const Model = struct {
     /// direct `/preset <name>` path sets) and confirm in the transcript.
     fn applyPresetSelection(self: *Model, cand: PresetCandidate) void {
         self.preset_name = cand.name;
-        self.lines.append(self.arena, .{ .text = std.fmt.allocPrint(self.arena, "notice: preset switched to {s}", .{cand.name}) catch "notice: preset switched", .dim = true }) catch {};
+        self.lines.append(self.arena, .{ .text = self.arena.print("notice: preset switched to {s}", .{cand.name}) catch "notice: preset switched", .dim = true }) catch {};
     }
 
     /// Count of entries in the open picker's filtered list.
@@ -5376,7 +5369,7 @@ const Model = struct {
             pending_ask.picked = picked;
             line = switch (pending_ask.kind) {
                 .ask => if (picked) |i|
-                    std.fmt.allocPrint(bridge_gpa, "notice: selected \"{s}\"", .{pending_ask.options[i]}) catch null
+                    bridge_gpa.print("notice: selected \"{s}\"", .{pending_ask.options[i]}) catch null
                 else
                     bridge_gpa.dupe(u8, "notice: question declined") catch null,
                 .confirm => if (picked != null and picked.? == 0)
@@ -5450,7 +5443,7 @@ const Model = struct {
                         // Defer exactly the arms `runsWhileStreaming` names as
                         // safe beside a live worker.
                         if (self.turnStreaming() and !runsWhileStreaming(picked.action)) {
-                            self.appendLineLocked(.{ .text = std.fmt.allocPrint(self.arena, "{s}: wait until the turn is idle", .{picked.name}) catch "command: wait until the turn is idle", .dim = true });
+                            self.appendLineLocked(.{ .text = self.arena.print("{s}: wait until the turn is idle", .{picked.name}) catch "command: wait until the turn is idle", .dim = true });
                             return ctx.consumeAndRedraw();
                         }
                         try self.runPaletteSelection(ctx, picked);
@@ -6153,7 +6146,7 @@ const Model = struct {
         }
         if (n == 0) return false;
         if (n == 1) {
-            self.loadInputFrom(std.fmt.allocPrint(self.arena, "{s} {s} ", .{ cmd, hits[0] }) catch return true);
+            self.loadInputFrom(self.arena.print("{s} {s} ", .{ cmd, hits[0] }) catch return true);
             ctx.redraw = true;
             return true;
         }
@@ -6165,7 +6158,7 @@ const Model = struct {
             lcp = lcp[0..i];
         }
         if (lcp.len > partial.len) {
-            self.loadInputFrom(std.fmt.allocPrint(self.arena, "{s} {s}", .{ cmd, lcp }) catch return true);
+            self.loadInputFrom(self.arena.print("{s} {s}", .{ cmd, lcp }) catch return true);
             ctx.redraw = true;
             return true;
         }
@@ -6216,7 +6209,7 @@ const Model = struct {
                         if (!t.internal or t.transform != null) names.append(self.arena, t.name) catch break;
                     }
                     std.mem.sort([]const u8, names.items, {}, lessThanCmd);
-                    const prefix = std.fmt.allocPrint(self.arena, "{s} {s}", .{ cmd, verb }) catch return true;
+                    const prefix = self.arena.print("{s} {s}", .{ cmd, verb }) catch return true;
                     return self.completeArg(ctx, prefix, name_partial, names.items);
                 } else return false,
                 else => return false,
@@ -6231,7 +6224,7 @@ const Model = struct {
             const m = matches[0];
             if (m.spec.takes_args) {
                 var out: [128]u8 = undefined;
-                const completed = std.fmt.bufPrint(&out, "{s} ", .{m.spelling}) catch return true;
+                const completed = std.mem.print(&out, "{s} ", .{m.spelling}) catch return true;
                 self.loadInputFrom(completed);
             } else {
                 self.loadInputFrom(m.spelling);
@@ -6506,7 +6499,7 @@ const Model = struct {
         // the reader's distance from the tail, and the cue that the view is
         // not following new output right now.
         const scroll_hint: []const u8 = if (self.view_end != null)
-            std.fmt.bufPrint(&self.scroll_buf, " \xc2\xb7 [scroll -{d}]", .{line_count - view_end}) catch " \xc2\xb7 [scroll]"
+            std.mem.print(&self.scroll_buf, " \xc2\xb7 [scroll -{d}]", .{line_count - view_end}) catch " \xc2\xb7 [scroll]"
         else
             "";
         // A Model field, not a local, for the same reason `status_buf` and
@@ -6525,16 +6518,16 @@ const Model = struct {
         const phase: []const u8 = if (!streaming)
             idlePhaseLabel(self, &self.phase_buf)
         else if (bridge_stop_flag.load(.acquire))
-            std.fmt.bufPrint(&self.phase_buf, " stopping{s}", .{
+            std.mem.print(&self.phase_buf, " stopping{s}", .{
                 formatElapsed(&self.elapsed_buf, liveElapsedMs()),
             }) catch "stopping"
         else if (tool_snap_len > 0)
-            std.fmt.bufPrint(&self.phase_buf, " running {s}{s}", .{
+            std.mem.print(&self.phase_buf, " running {s}{s}", .{
                 tool_snap[0..tool_snap_len],
                 formatElapsed(&self.elapsed_buf, liveElapsedMs()),
             }) catch " tool"
         else
-            std.fmt.bufPrint(&self.phase_buf, " thinking{s}", .{
+            std.mem.print(&self.phase_buf, " thinking{s}", .{
                 formatElapsed(&self.elapsed_buf, liveElapsedMs()),
             }) catch "thinking";
         // The status line is written in coloured segments rather than one
@@ -6542,7 +6535,7 @@ const Model = struct {
         // things the eye looks for, and the phase word carries the run state
         // in colour (green idle, accent while a turn is in flight).
         const dot = " \xc2\xb7 ";
-        const model = std.fmt.bufPrint(&self.status_buf, "{s}/{s}", .{ self.provider.name, self.provider.activeModelName() }) catch "";
+        const model = std.mem.print(&self.status_buf, "{s}/{s}", .{ self.provider.name, self.provider.activeModelName() }) catch "";
         var scol: u16 = 0;
         const full_prefix_width = width_mod.displayWidth("clanker") + width_mod.displayWidth(dot) * 2 +
             width_mod.displayWidth(model) + width_mod.displayWidth(activity) + width_mod.displayWidth(phase);
@@ -6567,7 +6560,7 @@ const Model = struct {
         // a transcript line as it was typed; this count is the only live
         // signal that decrements as the run drains the queue.
         if (streaming and steer_pending > 0) {
-            const steer_text = std.fmt.bufPrint(&self.steer_buf, "{d} steer queued", .{steer_pending}) catch "";
+            const steer_text = std.mem.print(&self.steer_buf, "{d} steer queued", .{steer_pending}) catch "";
             if (steer_text.len > 0) _ = writeStatusPairIfFits(surface, &scol, dot, dim, steer_text, accent_style);
         }
         if (scroll_hint.len > 0 and statusTextFits(max.width, scol, scroll_hint))
@@ -6585,7 +6578,7 @@ const Model = struct {
             // bufPrint below, whose result lands in the session-lifetime
             // `tok_buf` the cells actually borrow.
             var scratch: [32]u8 = undefined;
-            const tok_text = std.fmt.bufPrint(&self.tok_buf, "{s} tok", .{stats_mod.compactCount(&scratch, self.session_tokens)}) catch "";
+            const tok_text = std.mem.print(&self.tok_buf, "{s} tok", .{stats_mod.compactCount(&scratch, self.session_tokens)}) catch "";
             if (tok_text.len > 0) {
                 _ = writeStatusPairIfFits(surface, &scol, dot, dim, tok_text, dim);
             }
@@ -6595,9 +6588,9 @@ const Model = struct {
             // better than $200.0000. A sub-dollar session keeps the extra
             // precision, same threshold as the webui's fmtCost.
             const cost_text = if (@abs(cost) >= 1.0)
-                std.fmt.bufPrint(&self.cost_buf, "${d:.2}", .{cost}) catch ""
+                std.mem.print(&self.cost_buf, "${d:.2}", .{cost}) catch ""
             else
-                std.fmt.bufPrint(&self.cost_buf, "${d:.4}", .{cost}) catch "";
+                std.mem.print(&self.cost_buf, "${d:.4}", .{cost}) catch "";
             if (cost_text.len > 0) {
                 _ = writeStatusPairIfFits(surface, &scol, dot, dim, cost_text, dim);
             }
@@ -7042,12 +7035,12 @@ const Model = struct {
             // the (current) marker, and repeating it here in grey was the
             // same double-highlight confusion the /model detail row had.
             const res = resolveEffort(&self.cfg, &self.provider);
-            const detail = std.fmt.bufPrint(&self.picker_detail_buf, "  source: {s}", .{effortSourceLabel(res.source)}) catch "";
+            const detail = std.mem.print(&self.picker_detail_buf, "  source: {s}", .{effortSourceLabel(res.source)}) catch "";
             if (detail.len > 0) writeRow(surface, y + h - 3, detail, .{ .dim = true });
         }
         const sel = if (count > 0) @min(self.picker_selected, count - 1) else 0;
         const pos = if (count > max_rows)
-            std.fmt.bufPrint(&self.picker_pos_buf, "{d}/{d}", .{ sel + 1, count }) catch ""
+            std.mem.print(&self.picker_pos_buf, "{d}/{d}", .{ sel + 1, count }) catch ""
         else
             "";
         const guide_width = surface.size.width -| @as(u16, @intCast(if (pos.len > 0) pos.len + 3 else 0));
@@ -7489,14 +7482,14 @@ fn searchGuide(buf: []u8, query_empty: bool, hit_index: usize, hit_count: usize,
     else if (hit_count == 0)
         "  no match · type or Backspace to edit · Esc back"
     else
-        std.fmt.bufPrint(buf, "  {d}/{d} · Up/Down step · Enter stay · Esc back", .{ hit_index + 1, hit_count }) catch "";
+        std.mem.print(buf, "  {d}/{d} · Up/Down step · Enter stay · Esc back", .{ hit_index + 1, hit_count }) catch "";
     if (width_mod.displayWidth(full) <= width) return full;
     const compact = if (query_empty)
         "  type to search · Esc back"
     else if (hit_count == 0)
         "  no match · Esc back"
     else
-        std.fmt.bufPrint(buf, "  {d}/{d} · Esc back", .{ hit_index + 1, hit_count }) catch "";
+        std.mem.print(buf, "  {d}/{d} · Esc back", .{ hit_index + 1, hit_count }) catch "";
     if (width_mod.displayWidth(compact) <= width) return compact;
     return if (width >= width_mod.displayWidth("  Esc back")) "  Esc back" else "";
 }
@@ -8033,7 +8026,7 @@ test "streamRows measures out-of-fence prose rendered and a fence body literally
     try std.testing.expectEqual(lineRows("**bold**", 6) + body, streamRows(text, 6, false, 1000));
     // Past the cap the count may stop early: the caller only mins against
     // it, so a returned value above the cap is all it can ever observe.
-    const flooded = "**bold**\n```zig\nconst x = 1;\n```\n" ** 200;
+    const flooded = std.mem.asBytes(&@as([200]["**bold**\n```zig\nconst x = 1;\n```\n".len]u8, @splat("**bold**\n```zig\nconst x = 1;\n```\n".*)));
     const capped = streamRows(flooded, 6, true, 4);
     try std.testing.expect(capped >= 4);
 }
@@ -9370,7 +9363,7 @@ fn readAttachments(
         if (dir.statFile(io, apath, .{})) |st| {
             if (st.size > attach_max_bytes) {
                 out.failed += 1;
-                notices.append(arena, std.fmt.allocPrint(arena, "attach: '{s}' is larger than the {d} byte limit now, not sent", .{ apath, attach_max_bytes }) catch "attach: an attachment was too large and was not sent") catch {};
+                notices.append(arena, arena.print("attach: '{s}' is larger than the {d} byte limit now, not sent", .{ apath, attach_max_bytes }) catch "attach: an attachment was too large and was not sent") catch {};
                 continue;
             }
         } else |_| {}
@@ -9385,8 +9378,8 @@ fn readAttachments(
         const buf = dir.readFileAlloc(io, apath, gpa, .limited(attach_max_bytes + 1)) catch |err| {
             out.failed += 1;
             const msg = switch (err) {
-                error.StreamTooLong => std.fmt.allocPrint(arena, "attach: '{s}' is larger than the {d} byte limit now, not sent", .{ apath, attach_max_bytes }),
-                else => std.fmt.allocPrint(arena, "attach: cannot read '{s}' ({s}), not sent", .{ apath, @errorName(err) }),
+                error.StreamTooLong => arena.print("attach: '{s}' is larger than the {d} byte limit now, not sent", .{ apath, attach_max_bytes }),
+                else => arena.print("attach: cannot read '{s}' ({s}), not sent", .{ apath, @errorName(err) }),
             } catch "attach: an attachment could not be read and was not sent";
             notices.append(arena, msg) catch {};
             continue;
@@ -9394,7 +9387,7 @@ fn readAttachments(
         defer gpa.free(buf);
         if (buf.len == 0) {
             out.failed += 1;
-            notices.append(arena, std.fmt.allocPrint(arena, "attach: '{s}' is empty now, not sent", .{apath}) catch "attach: an empty attachment was not sent") catch {};
+            notices.append(arena, arena.print("attach: '{s}' is empty now, not sent", .{apath}) catch "attach: an empty attachment was not sent") catch {};
             continue;
         }
         // The attach gate refuses these at the command; a queue can still
@@ -9402,19 +9395,19 @@ fn readAttachments(
         // turned a wrong file into an opaque provider 400.
         const mime = imageMimeForPath(apath) orelse {
             out.failed += 1;
-            notices.append(arena, std.fmt.allocPrint(arena, "attach: '{s}' is not a png, jpg, jpeg or webp image, not sent", .{apath}) catch "attach: a non-image attachment was not sent") catch {};
+            notices.append(arena, arena.print("attach: '{s}' is not a png, jpg, jpeg or webp image, not sent", .{apath}) catch "attach: a non-image attachment was not sent") catch {};
             continue;
         };
         const enc = std.base64.standard.Encoder;
         const b64_buf = arena.alloc(u8, enc.calcSize(buf.len)) catch {
             out.failed += 1;
-            notices.append(arena, std.fmt.allocPrint(arena, "attach: out of memory encoding '{s}', not sent", .{apath}) catch "attach: out of memory encoding an attachment") catch {};
+            notices.append(arena, arena.print("attach: out of memory encoding '{s}', not sent", .{apath}) catch "attach: out of memory encoding an attachment") catch {};
             continue;
         };
         const b64 = enc.encode(b64_buf, buf);
         parts.append(arena, .{ .mime = mime, .b64 = b64 }) catch {
             out.failed += 1;
-            notices.append(arena, std.fmt.allocPrint(arena, "attach: out of memory queueing '{s}', not sent", .{apath}) catch "attach: out of memory queueing an attachment") catch {};
+            notices.append(arena, arena.print("attach: out of memory queueing '{s}', not sent", .{apath}) catch "attach: out of memory queueing an attachment") catch {};
             continue;
         };
     }
@@ -9452,9 +9445,9 @@ test "readAttachments reports every dropped attachment instead of sending nothin
     var root_buf: [std.fs.max_path_bytes]u8 = undefined;
     const root_len = try tmp.dir.realPath(io, &root_buf);
     const root = root_buf[0..root_len];
-    const good = try std.fmt.allocPrint(arena, "{s}/good.png", .{root});
-    const empty = try std.fmt.allocPrint(arena, "{s}/empty.png", .{root});
-    const gone = try std.fmt.allocPrint(arena, "{s}/gone.png", .{root});
+    const good = try arena.print("{s}/good.png", .{root});
+    const empty = try arena.print("{s}/empty.png", .{root});
+    const gone = try arena.print("{s}/gone.png", .{root});
 
     // Nothing queued stays silent and sends nothing.
     {
@@ -9508,7 +9501,7 @@ test "readAttachments reports every dropped attachment instead of sending nothin
         const big = try arena.alloc(u8, attach_max_bytes + 1);
         @memset(big, 'x');
         try tmp.dir.writeFile(io, .{ .sub_path = "big.png", .data = big });
-        const big_path = try std.fmt.allocPrint(arena, "{s}/big.png", .{root});
+        const big_path = try arena.print("{s}/big.png", .{root});
         var notices: std.ArrayList([]const u8) = .empty;
         const d = readAttachments(io, gpa, arena, tmp.dir, &.{big_path}, &notices);
         try std.testing.expect(d.images == null);
@@ -9521,7 +9514,7 @@ test "readAttachments reports every dropped attachment instead of sending nothin
         const at_cap = try arena.alloc(u8, attach_max_bytes);
         @memset(at_cap, 'x');
         try tmp.dir.writeFile(io, .{ .sub_path = "cap.png", .data = at_cap });
-        const cap_path = try std.fmt.allocPrint(arena, "{s}/cap.png", .{root});
+        const cap_path = try arena.print("{s}/cap.png", .{root});
         var notices: std.ArrayList([]const u8) = .empty;
         const d = readAttachments(io, gpa, arena, tmp.dir, &.{cap_path}, &notices);
         try std.testing.expectEqual(@as(usize, 1), d.images.?.len);
@@ -9532,7 +9525,7 @@ test "readAttachments reports every dropped attachment instead of sending nothin
     // labelled image/png and shipped.
     {
         try tmp.dir.writeFile(io, .{ .sub_path = "report.pdf", .data = "%PDF-1.7" });
-        const pdf = try std.fmt.allocPrint(arena, "{s}/report.pdf", .{root});
+        const pdf = try arena.print("{s}/report.pdf", .{root});
         var notices: std.ArrayList([]const u8) = .empty;
         const d = readAttachments(io, gpa, arena, tmp.dir, &.{pdf}, &notices);
         try std.testing.expect(d.images == null);
@@ -10219,7 +10212,7 @@ pub fn cmdReplVaxis(init: std.process.Init, opts: ReplOptions) !void {
         const root = try arena.dupe(u8, root_z);
         const inst_id = if (cfg.instance.id.len > 0) cfg.instance.id else if (cfg.instance.name.len > 0) cfg.instance.name else "self";
         var tag_buf: [48]u8 = undefined;
-        const wt_id = try std.fmt.allocPrint(gpa, "tui-{d}-{s}", .{ std.Io.Timestamp.now(io, .real).nanoseconds, worktree_mod.branchInstanceTag(&tag_buf, inst_id) });
+        const wt_id = try gpa.print("tui-{d}-{s}", .{ std.Io.Timestamp.now(io, .real).nanoseconds, worktree_mod.branchInstanceTag(&tag_buf, inst_id) });
         defer gpa.free(wt_id);
         if (worktree_mod.createOn(gpa, io, wt_id, "clanker/tui-", .run)) |created| {
             if (std.process.setCurrentPath(io, created.path)) {
@@ -10369,7 +10362,7 @@ pub fn cmdReplVaxis(init: std.process.Init, opts: ReplOptions) !void {
         }
         if (non_system > 0) {
             model.lines.append(arena, .{
-                .text = std.fmt.allocPrint(arena, "notice: resumed conversation {s} ({d} messages)", .{ sid, non_system }) catch "notice: resumed conversation",
+                .text = arena.print("notice: resumed conversation {s} ({d} messages)", .{ sid, non_system }) catch "notice: resumed conversation",
                 .dim = true,
             }) catch {};
         }
@@ -10381,8 +10374,7 @@ pub fn cmdReplVaxis(init: std.process.Init, opts: ReplOptions) !void {
     // below and takes the same slot.
     if (mascot_choice.bad_mode) |bad| {
         model.lines.append(arena, .{
-            .text = std.fmt.allocPrint(
-                arena,
+            .text = arena.print(
                 "error: mascot mode '{s}' is not one of off, type, loop, place, input; mascot is off",
                 .{bad},
             ) catch "error: unknown mascot mode; mascot is off",
@@ -10390,8 +10382,7 @@ pub fn cmdReplVaxis(init: std.process.Init, opts: ReplOptions) !void {
     }
     if (mascot_choice.bad_size) |bad| {
         model.lines.append(arena, .{
-            .text = std.fmt.allocPrint(
-                arena,
+            .text = arena.print(
                 "error: mascot size '{s}' is not one of mini, xsmall, small, medium, large; using {s}",
                 .{ bad, @tagName(mascot_choice.size) },
             ) catch "error: unknown mascot size; using the mode's default",
@@ -10399,8 +10390,7 @@ pub fn cmdReplVaxis(init: std.process.Init, opts: ReplOptions) !void {
     }
     if (mascot_choice.bad_facing) |bad| {
         model.lines.append(arena, .{
-            .text = std.fmt.allocPrint(
-                arena,
+            .text = arena.print(
                 "error: mascot facing '{s}' is not one of default, inverted; using the mode's default",
                 .{bad},
             ) catch "error: unknown mascot facing; using the mode's default",
@@ -10408,8 +10398,7 @@ pub fn cmdReplVaxis(init: std.process.Init, opts: ReplOptions) !void {
     }
     if (mascot_choice.bad_speed) |bad| {
         model.lines.append(arena, .{
-            .text = std.fmt.allocPrint(
-                arena,
+            .text = arena.print(
                 "error: mascot speed '{s}' is not an integer 0..10; using 5",
                 .{bad},
             ) catch "error: unknown mascot speed; using 5",
@@ -10419,7 +10408,7 @@ pub fn cmdReplVaxis(init: std.process.Init, opts: ReplOptions) !void {
         if (!theme_mod.isKnown(name)) {
             model.theme_override = null;
             model.lines.append(arena, .{
-                .text = std.fmt.allocPrint(arena, "error: unknown theme '{s}'; type /theme to list available themes", .{name}) catch "error: unknown theme; type /theme to list available themes",
+                .text = arena.print("error: unknown theme '{s}'; type /theme to list available themes", .{name}) catch "error: unknown theme; type /theme to list available themes",
             }) catch {};
         }
     } else if (themeName(init.environ_map)) |name| {
@@ -10428,7 +10417,7 @@ pub fn cmdReplVaxis(init: std.process.Init, opts: ReplOptions) !void {
         // hint that the env var was read and rejected.
         if (!theme_mod.isKnown(name)) {
             model.lines.append(arena, .{
-                .text = std.fmt.allocPrint(arena, "error: CLANKER_THEME '{s}' is not a known theme; type /theme to list available themes", .{name}) catch "error: unknown CLANKER_THEME; type /theme to list available themes",
+                .text = arena.print("error: CLANKER_THEME '{s}' is not a known theme; type /theme to list available themes", .{name}) catch "error: unknown CLANKER_THEME; type /theme to list available themes",
             }) catch {};
         }
     }

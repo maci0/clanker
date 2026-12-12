@@ -120,7 +120,7 @@ fn doSet(obj: std.json.ObjectMap, out: *lib.Out) !void {
             const seen = std.fmt.parseInt(u64, a.id[field + 1 ..], 10) catch continue;
             if (seen >= next) next = seen + 1;
         }
-        const id = try std.fmt.allocPrint(lib.alloc, "a-{d}-{d}", .{ fire, next });
+        const id = try lib.alloc.print("a-{d}-{d}", .{ fire, next });
         try loaded.alarms.append(lib.alloc, .{ .id = id, .ts = fire, .message = message, .set_ts = now, .every = every });
         if (try store(loaded)) return out.writeAll(try setReply(id, fire - now, every, false));
     }
@@ -132,11 +132,11 @@ fn doSet(obj: std.json.ObjectMap, out: *lib.Out) !void {
 /// needs to see.
 fn setReply(id: []const u8, fires_in: i64, every: i64, already_set: bool) ![]const u8 {
     if (every > 0) {
-        return std.fmt.allocPrint(lib.alloc, "{{\"ok\":true,\"id\":\"{s}\",\"fires_in_seconds\":{d},\"every_minutes\":{d},\"already_set\":{}}}", .{
+        return lib.alloc.print("{{\"ok\":true,\"id\":\"{s}\",\"fires_in_seconds\":{d},\"every_minutes\":{d},\"already_set\":{}}}", .{
             id, fires_in, every, already_set,
         });
     }
-    return std.fmt.allocPrint(lib.alloc, "{{\"ok\":true,\"id\":\"{s}\",\"fires_in_seconds\":{d},\"already_set\":{}}}", .{
+    return lib.alloc.print("{{\"ok\":true,\"id\":\"{s}\",\"fires_in_seconds\":{d},\"already_set\":{}}}", .{
         id, fires_in, already_set,
     });
 }
@@ -232,7 +232,7 @@ fn doDone(obj: std.json.ObjectMap, out: *lib.Out) !void {
 /// The reply both the first `done` and every repeat of it answer with, so a
 /// retry sees the same shape and the same fire time the original reported.
 fn doneReply(out: *lib.Out, next_ts: i64, now: i64) !void {
-    const reply = try std.fmt.allocPrint(lib.alloc, "{{\"ok\":true,\"next_in_seconds\":{d}}}", .{next_ts - now});
+    const reply = try lib.alloc.print("{{\"ok\":true,\"next_in_seconds\":{d}}}", .{next_ts - now});
     return out.writeAll(reply);
 }
 

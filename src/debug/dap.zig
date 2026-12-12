@@ -7,7 +7,7 @@ const config_mod = @import("../config.zig");
 const log = @import("../util/log.zig");
 
 pub fn encodeFrame(alloc: std.mem.Allocator, payload: []const u8) ![]u8 {
-    return std.fmt.allocPrint(alloc, "Content-Length: {d}\r\n\r\n{s}", .{ payload.len, payload });
+    return alloc.print("Content-Length: {d}\r\n\r\n{s}", .{ payload.len, payload });
 }
 
 /// Hard cap on one buffered DAP frame. A real adapter's messages are at most
@@ -114,10 +114,8 @@ pub const Session = struct {
     /// this for the whole request: two threads driving one adapter would
     /// interleave `appendSlice` and lose a sequence number.
     mu: std.atomic.Mutex = .unlocked,
-    /// Holders of the session object, past `closed`. `dropLive` marks a
-    /// session closed and frees it only once the last holder is gone, so a
-    /// run ending on one thread cannot pull the buffers out from under a
-    /// `handle` in flight on another.
+    /// The map and every caller hold a reference. The last release frees the
+    /// session after any in-flight calls finish.
     refs: std.atomic.Value(usize) = .init(0),
     closed: std.atomic.Value(bool) = .init(false),
 
@@ -292,8 +290,7 @@ pub const Session = struct {
 
     fn sendRequest(self: *Session, arena: std.mem.Allocator, command: []const u8, args_json: []const u8) !u32 {
         const id = self.nextSeq();
-        const payload = try std.fmt.allocPrint(
-            arena,
+        const payload = try arena.print(
             "{{\"seq\":{d},\"type\":\"request\",\"command\":\"{s}\",\"arguments\":{s}}}",
             .{ id, command, args_json },
         );
@@ -643,13 +640,13 @@ pub fn handle(sess: *Session, opts: HandleOpts, input: []const u8) ![]u8 {
     if (std.mem.eql(u8, op, "scopes")) {
         const frame_id = jsonInt(obj, "frame_id") orelse 0;
         var args_buf: [64]u8 = undefined;
-        const args = std.fmt.bufPrint(&args_buf, "{{\"frameId\":{d}}}", .{frame_id}) catch "{\"frameId\":0}";
+        const args = std.mem.print(&args_buf, "{{\"frameId\":{d}}}", .{frame_id}) catch "{\"frameId\":0}";
         return wrap(opts.arena, sess, try boundedSimple(sess, opts, "scopes", args));
     }
     if (std.mem.eql(u8, op, "variables")) {
         const ref = jsonInt(obj, "variables_reference") orelse 0;
         var args_buf: [80]u8 = undefined;
-        const args = std.fmt.bufPrint(&args_buf, "{{\"variablesReference\":{d}}}", .{ref}) catch "{\"variablesReference\":0}";
+        const args = std.mem.print(&args_buf, "{{\"variablesReference\":{d}}}", .{ref}) catch "{\"variablesReference\":0}";
         return flattenVars(opts.arena, sess, try boundedSimple(sess, opts, "variables", args));
     }
     if (std.mem.eql(u8, op, "evaluate")) {
@@ -979,7 +976,7 @@ fn writeEvents(s: *std.json.Stringify, events: []const []const u8) !void {
 }
 
 pub fn errorJson(arena: std.mem.Allocator, msg: []const u8) []const u8 {
-    return std.fmt.allocPrint(arena, "{{\"ok\":false,\"error\":{f}}}", .{std.json.fmt(msg, .{})}) catch
+    return arena.print("{{\"ok\":false,\"error\":{f}}}", .{std.json.fmt(msg, .{})}) catch
         "{\"ok\":false,\"error\":\"debug failed\"}";
 }
 
@@ -1012,7 +1009,6 @@ fn freeSession(sess: *Session) void {
 
 pub fn releaseLive(sess: *Session) void {
     if (sess.refs.fetchSub(1, .acq_rel) != 1) return;
-    if (!sess.closed.load(.acquire)) return;
     freeSession(sess);
 }
 
@@ -1038,10 +1034,10 @@ pub fn liveSession(gpa: std.mem.Allocator, io: std.Io, reg: *subprocess.Registry
         .gpa = gpa,
         .reg = reg,
         .session_id = try gpa.dupe(u8, session_id),
+        .refs = .init(2), // Map and caller.
     };
     errdefer gpa.free(s.session_id);
     try live.map.put(gpa, s.session_id, s);
-    _ = s.refs.fetchAdd(1, .acq_rel);
     return s;
 }
 
@@ -1053,13 +1049,10 @@ pub fn dropLive(session_id: []const u8) void {
     }
 }
 
-/// Marks a session closed and frees it only when nobody holds it. A holder
-/// is always counted under `live.mu` before the map row can be removed, so
-/// a zero count here means no driver exists.
+/// Marks a session closed and releases the map's reference.
 fn closeSession(sess: *Session) void {
     sess.closed.store(true, .release);
-    if (sess.refs.load(.acquire) != 0) return;
-    freeSession(sess);
+    releaseLive(sess);
 }
 
 /// Frees every live DAP session and the hash map they sit in. Call once at
@@ -1193,7 +1186,7 @@ test "adapter events past the cap drop the oldest" {
     var i: usize = 0;
     while (i < max_parked_events + 3) : (i += 1) {
         var buf: [96]u8 = undefined;
-        const payload = std.fmt.bufPrint(&buf, "{{\"type\":\"event\",\"event\":\"output\",\"seq\":{d}}}", .{i}) catch unreachable;
+        const payload = std.mem.print(&buf, "{{\"type\":\"event\",\"event\":\"output\",\"seq\":{d}}}", .{i}) catch unreachable;
         try sess.noteFrame(payload);
     }
     try std.testing.expectEqual(@as(usize, max_parked_events), sess.events.items.len);
@@ -1494,7 +1487,7 @@ test "concurrent callers share one live DAP session" {
 
     dropLive("dbg-conc");
     deinitLive();
-    releaseLive(owner);
+    try std.testing.expect(owner.closed.load(.acquire));
 }
 
 /// Emits `initialized` *before* its initialize response, which DAP allows —
@@ -2128,7 +2121,7 @@ test "writeEvents embeds raw event objects instead of stringifying them" {
 
 test "DAP decode refuses an oversized declared frame before arithmetic" {
     var evil_buf: [64]u8 = undefined;
-    const evil = try std.fmt.bufPrint(&evil_buf, "Content-Length: {d}\r\n\r\n", .{std.math.maxInt(usize)});
+    const evil = try std.mem.print(&evil_buf, "Content-Length: {d}\r\n\r\n", .{std.math.maxInt(usize)});
     try std.testing.expect(decodeFrame(evil) == null);
 }
 

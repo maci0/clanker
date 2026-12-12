@@ -30,8 +30,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
             return lib.fail(out, "video_id looks invalid");
     }
 
-    const body = std.fmt.allocPrint(
-        lib.alloc,
+    const body = lib.alloc.print(
         "{{\"context\":{{\"client\":{{\"clientName\":\"ANDROID\",\"clientVersion\":\"20.10.38\",\"androidSdkVersion\":31}}}},\"videoId\":\"{s}\"}}",
         .{video_id},
     ) catch return lib.fail(out, "out of memory");
@@ -51,7 +50,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
         if (ps == .object) {
             if (ps.object.get("status")) |st| {
                 if (st == .string and !std.mem.eql(u8, st.string, "OK")) {
-                    const reply = std.fmt.allocPrint(lib.alloc, "video is not playable: {s}", .{st.string}) catch
+                    const reply = lib.alloc.print("video is not playable: {s}", .{st.string}) catch
                         return lib.fail(out, "video is not playable");
                     return lib.fail(out, reply);
                 }

@@ -372,7 +372,7 @@ pub fn formatStamp(buf: []u8, secs: i64, tz_offset_minutes: i32) []const u8 {
     // Unsigned, because a zero-padded signed integer is formatted with an
     // explicit `+` and the year would come out as "+2026".
     const year: u32 = if (c.year < 0) 0 else @intCast(c.year);
-    return std.fmt.bufPrint(buf, "{d:0>4}-{d:0>2}-{d:0>2} {d:0>2}:{d:0>2}", .{
+    return std.mem.print(buf, "{d:0>4}-{d:0>2}-{d:0>2} {d:0>2}:{d:0>2}", .{
         year, c.month, c.day, c.hour, c.minute,
     }) catch "????-??-?? ??:??";
 }

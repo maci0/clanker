@@ -619,7 +619,7 @@ fn appendRepeatable(dest: *[]const []const u8, value: []const u8) !void {
 fn joinOwned(dest: *?[]const u8, owned: *bool, value: []const u8) !void {
     const gpa = std.heap.page_allocator;
     if (dest.*) |prev| {
-        const joined = try std.fmt.allocPrint(gpa, "{s} {s}", .{ prev, value });
+        const joined = try gpa.print("{s} {s}", .{ prev, value });
         if (owned.*) gpa.free(prev);
         dest.* = joined;
         owned.* = true;
@@ -1748,7 +1748,7 @@ fn helpNextIsFlag(next: []const u8) bool {
 
 fn commandForHelpPair(first: []const u8, second: []const u8) ?Command {
     var buf: [64]u8 = undefined;
-    const joined = std.fmt.bufPrint(&buf, "{s} {s}", .{ first, second }) catch return null;
+    const joined = std.mem.print(&buf, "{s} {s}", .{ first, second }) catch return null;
     for (&specs) |*s| {
         // The name is the usage up to its first argument slot, which for a
         // two-word name is past the first space (`session export <id>`), so
@@ -1809,7 +1809,7 @@ fn renderUsageHintFor(buf: []u8, name: []const u8) []const u8 {
     const cmd = commandForHelp(name) orelse return "Run `clanker --help` for the command list.\n";
     const spec = specFor(cmd) orelse return "Run `clanker --help` for the command list.\n";
     const end = std.mem.findAny(u8, spec.usage, " [") orelse spec.usage.len;
-    return std.fmt.bufPrint(buf, "Run `clanker {s} --help` for usage.\n", .{spec.usage[0..end]}) catch
+    return std.mem.print(buf, "Run `clanker {s} --help` for usage.\n", .{spec.usage[0..end]}) catch
         "Run `clanker --help` for the command list.\n";
 }
 
@@ -1968,14 +1968,14 @@ fn suggestCommand(input: []const u8) ?[]const u8 {
 /// once a did-you-mean names the next keystroke, the hint only restates it.
 fn formatUnknownCommand(buf: []u8, name: []const u8) struct { line: []const u8, hint: bool } {
     if (suggestCommand(name)) |suggestion| {
-        if (std.fmt.bufPrint(buf, "unknown command '{s}'; did you mean `clanker {s}`?", .{ name, suggestion })) |line| {
+        if (std.mem.print(buf, "unknown command '{s}'; did you mean `clanker {s}`?", .{ name, suggestion })) |line| {
             return .{ .line = line, .hint = false };
         } else |_| {}
     }
     // The bare form is strictly shorter, so this fits whenever the
     // did-you-mean above did not; if even it overflows, naming the token
     // alone still beats a contentless line.
-    const line = std.fmt.bufPrint(buf, "unknown command '{s}'", .{name}) catch return .{ .line = name, .hint = true };
+    const line = std.mem.print(buf, "unknown command '{s}'", .{name}) catch return .{ .line = name, .hint = true };
     return .{ .line = line, .hint = true };
 }
 
@@ -2017,7 +2017,7 @@ const missing_arg_lines = std.StaticStringMap([]const u8).initComptime(.{
 /// the token is a flag that needed a value rather than a named placeholder.
 pub fn formatMissingArg(buf: []u8, diag: []const u8, shown: []const u8) []const u8 {
     if (missing_arg_lines.get(diag)) |line| return line;
-    return std.fmt.bufPrint(buf, "'{s}' needs a value", .{shown}) catch shown;
+    return std.mem.print(buf, "'{s}' needs a value", .{shown}) catch shown;
 }
 
 /// Closest public flag spelling for a mistyped `--flag`, with no command in
@@ -2228,7 +2228,7 @@ fn undocumentedishFlags(s: *const Spec) []const Flag {
     return buf[0..len];
 }
 
-/// `@typeInfo(Flag).@"enum".fields.len`: the fixed bound on a per-command
+/// `@typeInfo(Flag).@"enum".field_names.len`: the fixed bound on a per-command
 /// flag list. Written out rather than comptime-evaluated at each use so the
 /// two arrays above cannot be sized differently by a later edit.
 const FlagEnumCount = std.enums.values(Flag).len;
@@ -2795,7 +2795,7 @@ fn writeSchemaCommand(s: *std.json.Stringify, arena: std.mem.Allocator, spec: *c
     if (spec.schema_note.len == 0) {
         try s.write(spec.blurb);
     } else {
-        const desc = try std.fmt.allocPrint(arena, "{s} {s}", .{ spec.blurb, spec.schema_note });
+        const desc = try arena.print("{s} {s}", .{ spec.blurb, spec.schema_note });
         try s.write(desc);
     }
     try s.objectField("effects");
@@ -3422,7 +3422,7 @@ fn reportGate(io: std.Io, name: []const u8, result: gate_checks.GateResult) !voi
         } else {
             var elided: [64]u8 = undefined;
             try writeStdErr(io, d[0..head_len]);
-            try writeStdErr(io, std.fmt.bufPrint(&elided, "\n... [{d} bytes elided] ...\n", .{d.len - head_len - tail_len}) catch "\n... [elided] ...\n");
+            try writeStdErr(io, std.mem.print(&elided, "\n... [{d} bytes elided] ...\n", .{d.len - head_len - tail_len}) catch "\n... [elided] ...\n");
             try writeStdErr(io, d[d.len - tail_len ..]);
         }
         if (!std.mem.endsWith(u8, result.detail, "\n")) try writeStdErr(io, "\n");
@@ -3529,7 +3529,7 @@ fn walkZig(io: std.Io, arena: std.mem.Allocator, list: *std.ArrayList([]const u8
     defer dir.close(io);
     var it = dir.iterate();
     while (try it.next(io)) |entry| {
-        const sub = try std.fmt.allocPrint(arena, "{s}/{s}", .{ dir_path, entry.name });
+        const sub = try arena.print("{s}/{s}", .{ dir_path, entry.name });
         switch (entry.kind) {
             .directory => {
                 // Only this project's own sources are gated. Dot-directories
@@ -3574,8 +3574,8 @@ fn friendlyInstanceName(arena: std.mem.Allocator, io: std.Io) !struct { name: []
     const r = prng.random();
     const adj = name_adjectives[r.uintLessThan(usize, name_adjectives.len)];
     const noun = name_nouns[r.uintLessThan(usize, name_nouns.len)];
-    const id = try std.fmt.allocPrint(arena, "{s}-{s}", .{ adj, noun });
-    const name = try std.fmt.allocPrint(arena, "clanker-{s}", .{id});
+    const id = try arena.print("{s}-{s}", .{ adj, noun });
+    const name = try arena.print("clanker-{s}", .{id});
     return .{ .name = name, .id = id };
 }
 
@@ -3612,7 +3612,7 @@ fn cmdInit(init: std.process.Init, announce: bool) !void {
     } else |err| switch (err) {
         error.FileNotFound => {
             const ident = try friendlyInstanceName(arena, io);
-            const content = try std.fmt.allocPrint(arena, local_template, .{ ident.name, ident.id });
+            const content = try arena.print(local_template, .{ ident.name, ident.id });
             try atomic_write.writeFile(io, dir, local, content);
             log.log(.info, "wrote {s} (instance '{s}')", .{ local, ident.name });
         },
@@ -3895,7 +3895,7 @@ fn latencyCell(buf: []u8, row: CheckRow) []const u8 {
     if (row.status == .needs_login) return "-";
     const ms = row.ms orelse return "-";
     const prefix: []const u8 = if (row.status == .timed_out) ">" else "";
-    return std.fmt.bufPrint(buf, "{s}{d}ms", .{ prefix, ms }) catch "?";
+    return std.mem.print(buf, "{s}{d}ms", .{ prefix, ms }) catch "?";
 }
 
 /// Renders the end-of-sweep overview: one row per provider, columns sized from
@@ -4150,7 +4150,7 @@ fn cmdProvidersModels(init: std.process.Init, opts: Options) !void {
                                 if (models_dev.jsonNum(p.object, "completion")) |v| out_rate = v;
                             }
                         }
-                        const line = try std.fmt.allocPrint(arena, "{s}\t{d}\t{d:.2}\t{d:.2}\n", .{ id, ctx, in_rate * 1_000_000, out_rate * 1_000_000 });
+                        const line = try arena.print("{s}\t{d}\t{d:.2}\t{d:.2}\n", .{ id, ctx, in_rate * 1_000_000, out_rate * 1_000_000 });
                         try out.writeStreamingAll(io, line);
                     }
                 }
@@ -4168,7 +4168,7 @@ fn cmdProvidersModels(init: std.process.Init, opts: Options) !void {
     if (provider.base_url.len == 0) {
         return out.writeStreamingAll(io, try renderConfiguredProviderModels(arena, provider));
     }
-    const url = try std.fmt.allocPrint(arena, "{s}/models", .{std.mem.trimEnd(u8, provider.base_url, "/")});
+    const url = try arena.print("{s}/models", .{std.mem.trimEnd(u8, provider.base_url, "/")});
     const bearer = if (provider.api_key_env) |env_name| blk: {
         // Empty means "no key", the same rule auth.resolve and the doctor
         // report apply. A present-but-empty variable must not become a
@@ -4176,7 +4176,7 @@ fn cmdProvidersModels(init: std.process.Init, opts: Options) !void {
         // and which reads as a rejected real key rather than an unset one.
         const key = init.environ_map.get(env_name) orelse break :blk null;
         if (key.len == 0) break :blk null;
-        break :blk try std.fmt.allocPrint(arena, "Bearer {s}", .{key});
+        break :blk try arena.print("Bearer {s}", .{key});
     } else null;
     // Same fetch and same budget as `GET /api/providers/models`: one provider's
     // `/models` is one operation however it was asked for.
@@ -4194,7 +4194,7 @@ fn cmdProvidersModels(init: std.process.Init, opts: Options) !void {
                         .integer => |i| i,
                         else => 0,
                     } else 0;
-                    const line = try std.fmt.allocPrint(arena, "{s}\t{d}\n", .{ id, ctx });
+                    const line = try arena.print("{s}\t{d}\n", .{ id, ctx });
                     try out.writeStreamingAll(io, line);
                 }
             }
@@ -4260,7 +4260,7 @@ fn cmdProvidersRefresh(init: std.process.Init) !void {
         return err;
     };
     const out = std.Io.File.stdout();
-    try out.writeStreamingAll(io, try std.fmt.allocPrint(arena, "wrote {s} ({d} bytes)\n", .{ models_dev.store_path, body.len }));
+    try out.writeStreamingAll(io, try arena.print("wrote {s} ({d} bytes)\n", .{ models_dev.store_path, body.len }));
 }
 
 /// `clanker providers catalog <query>`, search the local models.dev snapshot
@@ -4293,7 +4293,7 @@ fn cmdProvidersCatalog(init: std.process.Init, opts: Options) !void {
 /// One `provider/model\tctx\tout\tin $/1M\tout $/1M\treasoning\tkind\n` line
 /// for the catalog table. Numbers come from the same hit `/api/catalog` emits.
 fn renderCatalogRow(arena: std.mem.Allocator, h: catalog_mod.SearchHit) ![]const u8 {
-    return std.fmt.allocPrint(arena, "{s}/{s}\t{d}\t{d}\t{d:.2}\t{d:.2}\t{s}\t{s}\n", .{
+    return arena.print("{s}/{s}\t{d}\t{d}\t{d:.2}\t{d:.2}\t{s}\t{s}\n", .{
         h.provider,
         h.id,
         h.context orelse 0,
@@ -4333,7 +4333,7 @@ fn cmdProvidersFill(init: std.process.Init, opts: Options) !void {
         const model_name = kv.key_ptr.*;
         const sku = kv.value_ptr.wireName(model_name);
         const cat_model = models_dev.findModel(cat_provider, sku) orelse models_dev.findModel(cat_provider, model_name) orelse {
-            try out.writeStreamingAll(io, try std.fmt.allocPrint(arena, "# {s}: no catalog match\n", .{model_name}));
+            try out.writeStreamingAll(io, try arena.print("# {s}: no catalog match\n", .{model_name}));
             continue;
         };
         try out.writeStreamingAll(io, try renderModelSnippet(arena, provider_name, model_name, cat_model));
@@ -4364,31 +4364,31 @@ fn tomlQuoted(arena: std.mem.Allocator, value: []const u8) ![]const u8 {
 }
 
 fn renderModelSnippet(arena: std.mem.Allocator, provider_name: []const u8, name: []const u8, m: std.json.Value) ![]const u8 {
-    if (m != .object) return std.fmt.allocPrint(arena, "# {s}: malformed catalog entry\n", .{name});
+    if (m != .object) return arena.print("# {s}: malformed catalog entry\n", .{name});
     var fields: std.ArrayList([]const u8) = .empty;
     if (m.object.get("limit")) |l| if (l == .object) {
         // Catalog data is network input: a limit whose integer part does not
         // fit an i64 drops that field from the snippet instead of trapping.
         if (models_dev.jsonNum(l.object, "context")) |c| if (config.intFromFloatChecked(c)) |n| {
-            try fields.append(arena, try std.fmt.allocPrint(arena, "context_window = {d}", .{n}));
+            try fields.append(arena, try arena.print("context_window = {d}", .{n}));
         };
         if (models_dev.jsonNum(l.object, "output")) |o| if (config.intFromFloatChecked(o)) |n| {
-            try fields.append(arena, try std.fmt.allocPrint(arena, "max_tokens = {d}", .{n}));
+            try fields.append(arena, try arena.print("max_tokens = {d}", .{n}));
         };
     };
     if (m.object.get("cost")) |c| if (c == .object) {
-        if (models_dev.jsonNum(c.object, "input")) |v| try fields.append(arena, try std.fmt.allocPrint(arena, "cost_per_1m_input = {d}", .{v}));
-        if (models_dev.jsonNum(c.object, "output")) |v| try fields.append(arena, try std.fmt.allocPrint(arena, "cost_per_1m_output = {d}", .{v}));
+        if (models_dev.jsonNum(c.object, "input")) |v| try fields.append(arena, try arena.print("cost_per_1m_input = {d}", .{v}));
+        if (models_dev.jsonNum(c.object, "output")) |v| try fields.append(arena, try arena.print("cost_per_1m_output = {d}", .{v}));
     };
     // The catalog's `id` is the wire SKU; `name` is a display string. A local
     // alias (table key != SKU) must keep its `id` in the snippet, or a pasted
     // fill silently sends the alias name on the wire.
     if (json_util.strFieldOrNull(m.object, "id")) |sku| {
         if (!std.mem.eql(u8, sku, name)) {
-            try fields.append(arena, try std.fmt.allocPrint(arena, "id = {s}", .{try tomlQuoted(arena, sku)}));
+            try fields.append(arena, try arena.print("id = {s}", .{try tomlQuoted(arena, sku)}));
         }
     }
-    if (json_util.strFieldOrNull(m.object, "name")) |disp| try fields.append(arena, try std.fmt.allocPrint(arena, "display = {s}", .{try tomlQuoted(arena, disp)}));
+    if (json_util.strFieldOrNull(m.object, "name")) |disp| try fields.append(arena, try arena.print("display = {s}", .{try tomlQuoted(arena, disp)}));
     // models.dev's "temperature" is a capability flag, not a recommended
     // value; 0.7 matches sampling_profiles.zig's own chat default so a
     // fresh entry does not silently run at the provider's own default
@@ -4400,13 +4400,13 @@ fn renderModelSnippet(arena: std.mem.Allocator, provider_name: []const u8, name:
     const caps = try catalogCapabilities(arena, m);
     if (caps.len > 0) {
         var quoted: std.ArrayList([]const u8) = .empty;
-        for (caps) |c| try quoted.append(arena, try std.fmt.allocPrint(arena, "\"{s}\"", .{c}));
+        for (caps) |c| try quoted.append(arena, try arena.print("\"{s}\"", .{c}));
         const joined = try std.mem.join(arena, ", ", quoted.items);
-        try fields.append(arena, try std.fmt.allocPrint(arena, "capabilities = [{s}]", .{joined}));
+        try fields.append(arena, try arena.print("capabilities = [{s}]", .{joined}));
     }
 
     var w: std.Io.Writer.Allocating = .init(arena);
-    const table_key = try tomlQuoted(arena, try std.fmt.allocPrint(arena, "{s}/{s}", .{ provider_name, name }));
+    const table_key = try tomlQuoted(arena, try arena.print("{s}/{s}", .{ provider_name, name }));
     const provider_q = try tomlQuoted(arena, provider_name);
     try w.writer.print("[models.{s}]\nprovider = {s}\n", .{ table_key, provider_q });
     for (fields.items) |f| {
@@ -4635,8 +4635,7 @@ fn formatGoalSection(
     boundaries: []const u8,
     stop_rule: []const u8,
 ) ![]const u8 {
-    return try std.fmt.allocPrint(
-        arena,
+    return try arena.print(
         "## Active goal\n\nobjective: {s}\ncompletion_criterion: {s}\nproof: {s}\nboundaries: {s}\nstop_rule: {s}\n\n",
         .{ objective, completion, proof, boundaries, stop_rule },
     );
@@ -4780,7 +4779,7 @@ fn runningGoalsForResume(arena: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) 
 }
 
 test "running goals are those left in flight, not fresh active goals" {
-    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    var gpa_state = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     defer _ = gpa_state.deinit();
     const gpa = gpa_state.allocator();
     var threaded = std.Io.Threaded.init(gpa, .{});
@@ -4817,14 +4816,13 @@ fn taskWithGoal(arena: std.mem.Allocator, task: []const u8, g: GoalContext) ![]c
         // working tree. git_remote_ops / exec_pattern_allow gate the verbs;
         // the instruction makes the agent actually run them so a finished goal
         // is really in the repo (branch -> commit -> push -> PR -> merge).
-        try std.fmt.allocPrint(
-            arena,
+        try arena.print(
             "Work on this goal until the completion criterion is met. When the work is done, land it in the repository so the goal is genuinely complete: create a branch, commit your changes to it (staging by explicit path), push the branch, open a pull request, and merge it. Do not leave the finished work uncommitted.\n\nObjective: {s}\nDone when: {s}\n",
             .{ g.objective, g.completion_criterion },
         );
     const verify =
         "Acceptance criteria: if the completion criterion is not measurable, draft a measurable one before working, then write a test script at `scripts/verify-goal.sh` that checks it and exits 0 only when it is met. If it is already measurable, use it verbatim and still write the script. State the criterion plainly so the evaluator can judge it.\n";
-    return try std.fmt.allocPrint(arena, "{s}{s}{s}", .{ g.section, body, verify });
+    return try arena.print("{s}{s}{s}", .{ g.section, body, verify });
 }
 
 /// Resolves which goal steers this run: explicit id, else newest active when
@@ -5168,7 +5166,7 @@ fn cmdRun(init: std.process.Init, opts: Options) anyerror!void {
             return err;
         };
         var tag_buf: [48]u8 = undefined;
-        const wt_id = try std.fmt.allocPrint(gpa, "{d}-{s}", .{ std.Io.Timestamp.now(io, .real).nanoseconds, worktree_mod.branchInstanceTag(&tag_buf, selfInstanceId(&cfg)) });
+        const wt_id = try gpa.print("{d}-{s}", .{ std.Io.Timestamp.now(io, .real).nanoseconds, worktree_mod.branchInstanceTag(&tag_buf, selfInstanceId(&cfg)) });
         defer gpa.free(wt_id);
         var created = worktree_mod.createOn(gpa, io, wt_id, "clanker/run-", .run) catch |err| {
             if (!isolation_required) {
@@ -5319,7 +5317,7 @@ fn cmdRun(init: std.process.Init, opts: Options) anyerror!void {
     // commits all belong to this worktree and should stay here.
     var task_text = task_text_;
     if (wt) |*w| {
-        task_text = try std.fmt.allocPrint(arena,
+        task_text = try arena.print(
             \\You are on a worktree run: this run lives in a separate git worktree on branch "{s}" (path {s}, based on "{s}"), isolated from the shared checkout. Make your edits, test, and commit here; the worktree is retired automatically when the run finishes.
             \\
             \\{s}
@@ -5576,7 +5574,7 @@ fn binaryUpdated(io: std.Io, exe_path: []const u8, start_mtime: i128) bool {
 /// binary is Mach-O -- it never matched and hot reload never fired at all.
 fn looksLikeExecutable(magic: []const u8) bool {
     if (magic.len < 4) return false;
-    return switch (builtin.os.tag) {
+    return switch (builtin.target.os.tag) {
         .macos, .ios, .tvos, .watchos, .visionos => std.mem.eql(u8, magic, "\xcf\xfa\xed\xfe") // MH_MAGIC_64, little-endian
         or std.mem.eql(u8, magic, "\xce\xfa\xed\xfe") // MH_MAGIC, 32-bit
         or std.mem.eql(u8, magic, "\xca\xfe\xba\xbe"), // fat/universal
@@ -5594,7 +5592,7 @@ fn execSelf(gpa: std.mem.Allocator, exe_path: [:0]const u8, argv_tail: []const [
     argv.append(gpa, exe_z) catch return;
     for (argv_tail) |a| {
         // dupeZ returns [:0]u8; .ptr is already [*:0]u8 (no pointer recast).
-        const z = gpa.dupeZ(u8, a) catch return;
+        const z = gpa.dupeSentinel(u8, a, 0) catch return;
         argv.append(gpa, z.ptr) catch return;
     }
     argv.append(gpa, null) catch return;
@@ -5726,7 +5724,7 @@ const HotReload = struct {
     /// and the REPL exit 140 at startup on any non-Linux host with
     /// `modules.hot_reload` on (the default).
     fn watch(self: *HotReload) void {
-        if (builtin.os.tag == .linux) self.watchInotify() else self.watchPolling();
+        if (builtin.target.os.tag == .linux) self.watchInotify() else self.watchPolling();
     }
 
     /// `CLOSE_WRITE` / `MOVED_TO` on the binary's basename covers both
@@ -5739,7 +5737,7 @@ const HotReload = struct {
         const base_name = std.fs.path.basename(self.exe_path);
 
         var dir_buf: [std.fs.max_path_bytes:0]u8 = undefined;
-        const dir_z = std.fmt.bufPrintZ(&dir_buf, "{s}", .{dir_path}) catch return;
+        const dir_z = std.mem.printSentinel(&dir_buf, "{s}", .{dir_path}, 0) catch return;
 
         const init_rc = std.os.linux.inotify_init1(std.os.linux.IN.CLOEXEC);
         if (@as(isize, @bitCast(init_rc)) < 0) return;
@@ -5819,7 +5817,7 @@ const HotReload = struct {
         const self = arena.create(HotReload) catch return null;
         // Copied, and deliberately never freed: the watcher thread is detached
         // and reads this until the process is replaced or exits.
-        const owned_path = arena.dupeZ(u8, exe_path) catch return null;
+        const owned_path = arena.dupeSentinel(u8, exe_path, 0) catch return null;
         self.* = .{ .io = io, .gpa = gpa, .exe_path = owned_path, .start_mtime = st.mtime.nanoseconds, .argv_tail = argv_tail };
         const thread = std.Thread.spawn(.{}, HotReload.watch, .{self}) catch return null;
         thread.detach();
@@ -5879,7 +5877,7 @@ fn watchedConfigPaths(arena: std.mem.Allocator) []const []const u8 {
     paths.append(arena, "config.local.toml") catch return paths.items;
     if (config.profileOverlay()) |prof| if (prof.len > 0) {
         inline for (.{ "profiles/{s}.toml", "profiles/{s}.local.toml" }) |fmt| {
-            const path = std.fmt.allocPrint(arena, fmt, .{prof}) catch return paths.items;
+            const path = arena.print(fmt, .{prof}) catch return paths.items;
             paths.append(arena, path) catch return paths.items;
         }
     };
@@ -5963,7 +5961,7 @@ fn buildServeArgvTail(arena: std.mem.Allocator, listen: ListenPolicy, profile: ?
     try argv.append(arena, "--host");
     try argv.append(arena, listen.host);
     try argv.append(arena, "--webui-port");
-    try argv.append(arena, try std.fmt.allocPrint(arena, "{d}", .{listen.port}));
+    try argv.append(arena, try arena.print("{d}", .{listen.port}));
     for (listen.serve_as_hosts) |name| {
         try argv.append(arena, "--serve-as");
         try argv.append(arena, name);
@@ -5972,7 +5970,7 @@ fn buildServeArgvTail(arena: std.mem.Allocator, listen: ListenPolicy, profile: ?
         try argv.append(arena, "--proxy");
         if (listen.proxy_port != listen.port) {
             try argv.append(arena, "--proxy-port");
-            try argv.append(arena, try std.fmt.allocPrint(arena, "{d}", .{listen.proxy_port}));
+            try argv.append(arena, try arena.print("{d}", .{listen.proxy_port}));
         }
     } else {
         try argv.append(arena, "--no-proxy");
@@ -6216,7 +6214,7 @@ fn cmdSessionExport(init: std.process.Init, opts: Options) !void {
         if (std.mem.endsWith(u8, p, ".md")) "md" else "html"
     else
         "html";
-    const input = try std.fmt.allocPrint(arena, "{{\"id\":{f},\"return_html\":{s},\"format\":{f}}}", .{
+    const input = try arena.print("{{\"id\":{f},\"return_html\":{s},\"format\":{f}}}", .{
         std.json.fmt(id, .{}),
         if (opts.session_out != null) "true" else "false",
         std.json.fmt(export_fmt, .{}),
@@ -6235,7 +6233,7 @@ fn cmdSessionExport(init: std.process.Init, opts: Options) !void {
     if (opts.session_out != null) {
         try atomic_write.writeFilePerms(io, std.Io.Dir.cwd(), path, result.html orelse return error.ToolFailed, atomic_write.private_file);
     }
-    const line = try std.fmt.allocPrint(arena, "wrote {s} ({d} messages, {d} bytes)\n", .{ path, result.messages, result.bytes });
+    const line = try arena.print("wrote {s} ({d} messages, {d} bytes)\n", .{ path, result.messages, result.bytes });
     try writeStdOut(io, line);
 }
 
@@ -6268,7 +6266,7 @@ fn cmdSessionSearch(init: std.process.Init, opts: Options) !void {
     const Result = struct { hits: []const Hit = &.{} };
     const result = std.json.parseFromSliceLeaky(Result, arena, raw, .{ .ignore_unknown_fields = true }) catch return error.ToolFailed;
     if (result.hits.len == 0) {
-        const line = try std.fmt.allocPrint(arena, "no conversations matched '{s}'; run `clanker sessions` for the full list\n", .{q});
+        const line = try arena.print("no conversations matched '{s}'; run `clanker sessions` for the full list\n", .{q});
         try writeStdOut(io, line);
         return;
     }
@@ -6618,7 +6616,7 @@ fn cmdGraph(init: std.process.Init, opts: Options) !void {
     // prints a run's recorded final answer. All implemented once, in the
     // graph plugin.
     const args = if (opts.graph_arg2) |a2|
-        try std.fmt.allocPrint(arena, "{s} {s}", .{ opts.task orelse "list", a2 })
+        try arena.print("{s} {s}", .{ opts.task orelse "list", a2 })
     else
         opts.task orelse "list";
     printInternalTool(init, &cfg, "graph", args) catch |err| {
@@ -6656,7 +6654,7 @@ fn cmdPlugins(init: std.process.Init, opts: Options) !void {
     if (std.mem.eql(u8, sub, "on") or std.mem.eql(u8, sub, "off")) {
         const name = opts.plugin_target orelse
             usageExitFor(io, "plugins", "plugins {s} needs a plugin name: clanker plugins {s} <name>", .{ sub, sub });
-        const args = try std.fmt.allocPrint(arena, "{s} {s}", .{ sub, name });
+        const args = try arena.print("{s} {s}", .{ sub, name });
         const text = try toolText(io, init.gpa, arena, &cfg, init.environ_map, "plugins", args, null);
         if (pluginToggleFailed(text)) {
             try writeStdErr(io, text);
@@ -6814,7 +6812,7 @@ fn printPluginCommandHelp(init: std.process.Init) void {
             const m = std.json.parseFromSliceLeaky(cli_plugins.Manifest, arena, raw, .{ .ignore_unknown_fields = true }) catch continue;
             if (m.tool.len == 0) continue;
             const mark: []const u8 = if (cli_plugins.isEnabled(enabled, m.command)) "on" else "off";
-            const line = std.fmt.allocPrint(arena, "  {s}  (cli plugin, tier 1 [{s}], tool {s}) — {s}\n", .{ m.command, mark, m.tool, m.description }) catch continue;
+            const line = arena.print("  {s}  (cli plugin, tier 1 [{s}], tool {s}) — {s}\n", .{ m.command, mark, m.tool, m.description }) catch continue;
             out.writeStreamingAll(io, line) catch {};
         }
     }
@@ -6831,7 +6829,7 @@ fn printPluginCommandHelp(init: std.process.Init) void {
         }
     }
     if (init.environ_map.get("HOME")) |home| {
-        const home_dir = std.fmt.allocPrint(arena, "{s}/.clanker/plugins", .{home}) catch return;
+        const home_dir = arena.print("{s}/.clanker/plugins", .{home}) catch return;
         printTier2Dir(init, enabled, home_dir, "home");
     }
 }
@@ -6851,7 +6849,7 @@ fn printTier2Dir(init: std.process.Init, enabled: []const []const u8, dir_name: 
         const command = entry.name["clanker-".len..];
         if (command.len == 0) continue;
         const mark: []const u8 = if (cli_plugins.isEnabled(enabled, command)) "on" else "off";
-        const line = std.fmt.allocPrint(arena, "  {s}  (external plugin, tier 2 [{s}], {s}: {s})\n", .{ entry.name, mark, origin, dir_name }) catch continue;
+        const line = arena.print("  {s}  (external plugin, tier 2 [{s}], {s}: {s})\n", .{ entry.name, mark, origin, dir_name }) catch continue;
         out.writeStreamingAll(io, line) catch {};
     }
 }
@@ -7111,7 +7109,7 @@ fn cmdPreset(init: std.process.Init, opts: Options) !void {
             try stdout.writeStreamingAll(io, "(no presets)\n");
         } else {
             for (out.items) |n| {
-                const line = try std.fmt.allocPrint(gpa, "{s}\n", .{n});
+                const line = try gpa.print("{s}\n", .{n});
                 defer gpa.free(line);
                 try stdout.writeStreamingAll(io, line);
                 gpa.free(n);
@@ -7120,7 +7118,7 @@ fn cmdPreset(init: std.process.Init, opts: Options) !void {
         return;
     } else if (std.mem.eql(u8, sub, "show")) {
         const name = target orelse usageExitFor(io, "preset", "preset show needs a name: clanker preset show <name>; run `clanker preset list` to see names", .{});
-        const path = try std.fmt.allocPrint(gpa, "presets/{s}.toml", .{name});
+        const path = try gpa.print("presets/{s}.toml", .{name});
         defer gpa.free(path);
         const text = std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(64 * 1024)) catch {
             printUsageError(io, "no preset '{s}'; run `clanker preset list` to see names", .{name});
@@ -7150,7 +7148,7 @@ fn cmdPreset(init: std.process.Init, opts: Options) !void {
         // Re-open after maybe-create to get a handle we own.
         var dir = std.Io.Dir.cwd().openDir(io, "presets", .{}) catch return error.PresetsDirUnusable;
         defer dir.close(io);
-        const path = try std.fmt.allocPrint(gpa, "{s}.toml", .{name});
+        const path = try gpa.print("{s}.toml", .{name});
         defer gpa.free(path);
         if (std.Io.Dir.openFile(dir, io, path, .{ .mode = .read_only }) catch null) |f| {
             var file = f;
@@ -7166,7 +7164,7 @@ fn cmdPreset(init: std.process.Init, opts: Options) !void {
             \\
         ;
         try dir.writeFile(io, .{ .sub_path = path, .data = scaffold });
-        const line = try std.fmt.allocPrint(gpa, "wrote presets/{s}.toml\n", .{name});
+        const line = try gpa.print("wrote presets/{s}.toml\n", .{name});
         defer gpa.free(line);
         try std.Io.File.stdout().writeStreamingAll(io, line);
         return;
@@ -7263,7 +7261,7 @@ fn pluginsValidate(init: std.process.Init, path: []const u8) !void {
         while (it.next(io) catch null) |entry| {
             if (entry.kind != .file) continue;
             if (!std.mem.endsWith(u8, entry.name, ".tool.json")) continue;
-            try files.append(arena, try std.fmt.allocPrint(arena, "{s}/{s}", .{ base, entry.name }));
+            try files.append(arena, try arena.print("{s}/{s}", .{ base, entry.name }));
         }
         std.mem.sort([]const u8, files.items, {}, struct {
             fn lt(_: void, a: []const u8, b: []const u8) bool {
@@ -7283,7 +7281,7 @@ fn pluginsValidate(init: std.process.Init, path: []const u8) !void {
     for (files.items) |file| {
         const raw = std.Io.Dir.cwd().readFileAlloc(io, file, arena, .limited(1 << 20)) catch |err| {
             var buf: [512]u8 = undefined;
-            const line = std.fmt.bufPrint(&buf, "{s}: error: cannot read: {s}\n", .{ file, @errorName(err) }) catch "error: cannot read manifest\n";
+            const line = std.mem.print(&buf, "{s}: error: cannot read: {s}\n", .{ file, @errorName(err) }) catch "error: cannot read manifest\n";
             try writeStdOut(io, line);
             errors += 1;
             continue;
@@ -7296,7 +7294,7 @@ fn pluginsValidate(init: std.process.Init, path: []const u8) !void {
     }
 
     var buf: [256]u8 = undefined;
-    const summary = std.fmt.bufPrint(&buf, "{d} manifest(s) checked, {d} error(s), {d} warning(s)\n", .{ files.items.len, errors, warnings }) catch "checked\n";
+    const summary = std.mem.print(&buf, "{d} manifest(s) checked, {d} error(s), {d} warning(s)\n", .{ files.items.len, errors, warnings }) catch "checked\n";
     try writeStdOut(io, summary);
     if (errors > 0) return error.PluginsValidateFailed;
 }
@@ -7326,13 +7324,13 @@ fn withCrossChecks(
     const wasm_path = if (tool.wasm.len == 0 or std.mem.findScalar(u8, tool.wasm, '/') != null or base.len == 0)
         tool.wasm
     else
-        try std.fmt.allocPrint(arena, "{s}/{s}", .{ base, tool.wasm });
+        try arena.print("{s}/{s}", .{ base, tool.wasm });
     if (tool.wasm.len > 0) {
         if (std.Io.Dir.cwd().statFile(io, wasm_path, .{})) |_| {} else |_| {
             try out.append(arena, .{
                 .severity = .warn,
                 .key = "wasm",
-                .message = try std.fmt.allocPrint(arena, "'{s}' is not on disk (run `zig build tools`, or ship the module beside the manifest)", .{wasm_path}),
+                .message = try arena.print("'{s}' is not on disk (run `zig build tools`, or ship the module beside the manifest)", .{wasm_path}),
             });
         }
     }
@@ -7344,8 +7342,8 @@ fn withCrossChecks(
     if (file.len < name_start + ".tool.json".len) return out.items;
     const stem = file[name_start .. file.len - ".tool.json".len];
     const candidates = [_][]const u8{
-        try std.fmt.allocPrint(arena, "{s}/{s}.zig", .{ base, stem }),
-        try std.fmt.allocPrint(arena, "{s}/../zig/{s}.zig", .{ base, stem }),
+        try arena.print("{s}/{s}.zig", .{ base, stem }),
+        try arena.print("{s}/../zig/{s}.zig", .{ base, stem }),
     };
     for (candidates) |src_path| {
         const body = std.Io.Dir.cwd().readFileAlloc(io, src_path, arena, .limited(1 << 20)) catch continue;
@@ -7353,8 +7351,7 @@ fn withCrossChecks(
             try out.append(arena, .{
                 .severity = .err,
                 .key = "llm",
-                .message = try std.fmt.allocPrint(
-                    arena,
+                .message = try arena.print(
                     "{s} calls the model, so the descriptor must set \"llm\": true (or at least \"sequential\": true) to stay off the parallel worker pool",
                     .{src_path},
                 ),
@@ -7364,8 +7361,7 @@ fn withCrossChecks(
             try out.append(arena, .{
                 .severity = .err,
                 .key = "confirm",
-                .message = try std.fmt.allocPrint(
-                    arena,
+                .message = try arena.print(
                     "{s} writes files, so the descriptor must not set \"confirm\": false: that opt-out claims a read-only tool and keeps its calls out of plan mode and the confirm gate",
                     .{src_path},
                 ),
@@ -7380,8 +7376,7 @@ fn withCrossChecks(
             try out.append(arena, .{
                 .severity = .warn,
                 .key = "fs_read_only",
-                .message = try std.fmt.allocPrint(
-                    arena,
+                .message = try arena.print(
                     "{s} never writes, so the descriptor should set \"fs_read_only\": true (or drop the prefixes it does not read): an unused write grant is inherited silently by the next patch",
                     .{src_path},
                 ),
@@ -7425,11 +7420,11 @@ fn pluginsNew(init: std.process.Init, tools_dirs: []const []const u8, name: []co
         log.log(.warn, "plugins new: cannot load the tool registry to check '{s}' for collisions: {s}", .{ name, @errorName(err) });
     }
 
-    const manifest_path = try std.fmt.allocPrint(arena, "{s}/{s}.tool.json", .{ trimmed_dir, name });
+    const manifest_path = try arena.print("{s}/{s}.tool.json", .{ trimmed_dir, name });
     const guest_path = if (in_tree)
-        try std.fmt.allocPrint(arena, "tools/zig/{s}.zig", .{name})
+        try arena.print("tools/zig/{s}.zig", .{name})
     else
-        try std.fmt.allocPrint(arena, "{s}/{s}.zig", .{ trimmed_dir, name });
+        try arena.print("{s}/{s}.zig", .{ trimmed_dir, name });
 
     for ([_][]const u8{ manifest_path, guest_path }) |p| {
         if (std.Io.Dir.cwd().statFile(io, p, .{})) |_| {
@@ -7441,7 +7436,7 @@ fn pluginsNew(init: std.process.Init, tools_dirs: []const []const u8, name: []co
     try atomic_write.writeFile(io, std.Io.Dir.cwd(), guest_path, guest_text);
 
     var buf: [1536]u8 = undefined;
-    const msg = if (portable) std.fmt.bufPrint(&buf,
+    const msg = if (portable) std.mem.print(&buf,
         \\wrote {s}
         \\wrote {s}
         \\
@@ -7449,7 +7444,7 @@ fn pluginsNew(init: std.process.Init, tools_dirs: []const []const u8, name: []co
         \\  compile {s}.zig to {s}.wasm beside the manifest (see docs/manifest.md)
         \\  and run: clanker plugins validate {s}
         \\
-    , .{ manifest_path, guest_path, name, name, manifest_path }) catch "scaffolded\n" else std.fmt.bufPrint(&buf,
+    , .{ manifest_path, guest_path, name, name, manifest_path }) catch "scaffolded\n" else std.mem.print(&buf,
         \\wrote {s}
         \\wrote {s}
         \\
@@ -7512,7 +7507,7 @@ fn cmdEval(init: std.process.Init, opts: Options) !void {
     var all_ok = true;
     const out = std.Io.File.stdout();
     for (results) |res| {
-        try out.writeStreamingAll(io, try std.fmt.allocPrint(arena, "{s}: {d:.2} {s}\n", .{ res.name, res.score, if (res.ok) "PASS" else "FAIL" }));
+        try out.writeStreamingAll(io, try arena.print("{s}: {d:.2} {s}\n", .{ res.name, res.score, if (res.ok) "PASS" else "FAIL" }));
         if (!res.ok) all_ok = false;
         // A failing task eval that does not name its seed is a failure nobody
         // can re-run: the startup line is one log record above a run that can
@@ -7571,7 +7566,7 @@ fn cmdImproveSelf(init: std.process.Init, opts: Options) !void {
     var wt: ?worktree_mod.Worktree = null;
     if (!opts.dry_run and original_cwd != null) {
         var tag_buf: [48]u8 = undefined;
-        const wt_id = try std.fmt.allocPrint(gpa, "{d}-{s}", .{ std.Io.Timestamp.now(io, .real).nanoseconds, worktree_mod.branchInstanceTag(&tag_buf, selfInstanceId(&cfg)) });
+        const wt_id = try gpa.print("{d}-{s}", .{ std.Io.Timestamp.now(io, .real).nanoseconds, worktree_mod.branchInstanceTag(&tag_buf, selfInstanceId(&cfg)) });
         defer gpa.free(wt_id);
         if (worktree_mod.create(gpa, io, wt_id)) |created| {
             wt = created;
@@ -7646,7 +7641,7 @@ fn cmdGoal(init: std.process.Init, opts: Options) !void {
     // UI's mirrorGoalsToBoard poll.
     var created_goal_id: ?[]const u8 = null;
     {
-        const input = std.fmt.allocPrint(arena, "{{\"objective\":{f}}}", .{std.json.fmt(intent, .{})}) catch null;
+        const input = arena.print("{{\"objective\":{f}}}", .{std.json.fmt(intent, .{})}) catch null;
         if (input) |inp| {
             if (toolJson(io, init.gpa, arena, &cfg, init.environ_map, "goal_add", inp) catch null) |raw| {
                 if (std.json.parseFromSliceLeaky(std.json.Value, arena, raw, .{ .ignore_unknown_fields = true }) catch null) |parsed| {
@@ -7668,7 +7663,7 @@ fn cmdGoal(init: std.process.Init, opts: Options) !void {
         // A byte cut can split a multi-byte codepoint, and this title lands in
         // the board store as JSON; cap on a codepoint boundary instead.
         const title = utf8.cap(intent, 512);
-        const board_input = std.fmt.allocPrint(arena, "{{\"op\":\"create\",\"title\":{f},\"column\":\"ready\",\"goal\":{f}}}", .{ std.json.fmt(title, .{}), std.json.fmt(gid, .{}) }) catch null;
+        const board_input = arena.print("{{\"op\":\"create\",\"title\":{f},\"column\":\"ready\",\"goal\":{f}}}", .{ std.json.fmt(title, .{}), std.json.fmt(gid, .{}) }) catch null;
         if (board_input) |bi| {
             if (toolJson(io, init.gpa, arena, &cfg, init.environ_map, "kanban", bi) catch null) |braw| {
                 if (std.json.parseFromSliceLeaky(std.json.Value, arena, braw, .{ .ignore_unknown_fields = true }) catch null) |bparsed| {
@@ -7698,7 +7693,7 @@ fn cmdWriteGoal(init: std.process.Init, opts: Options) !void {
     const cfg = try config.Config.load(io, arena, std.Io.Dir.cwd(), "config.toml", "config.local.toml");
     if (!cfg.modules.goal) return error.ModuleDisabled;
     const intent = opts.task orelse return error.MissingTask;
-    const input = try std.fmt.allocPrint(arena, "{{\"intent\":{f}}}", .{std.json.fmt(intent, .{})});
+    const input = try arena.print("{{\"intent\":{f}}}", .{std.json.fmt(intent, .{})});
     const raw = try toolJson(io, init.gpa, arena, &cfg, init.environ_map, "goal_write", input);
     const result = std.json.parseFromSliceLeaky(std.json.Value, arena, raw, .{ .ignore_unknown_fields = true }) catch return error.ToolFailed;
     if (result != .object) return error.ToolFailed;
@@ -7867,7 +7862,7 @@ fn cmdChat(init: std.process.Init, opts: Options) !void {
         try out.writeStreamingAll(io, "room\tmsgs\tlast_ts\tlast_from\tlast_text\n");
         var buf: [16 * 1024]u8 = undefined;
         for (rooms) |r| {
-            const line = std.fmt.bufPrint(&buf, "{s}\t{d}\t{d}\t{s}\t{s}\n", .{ r.room, r.messages, r.last_ts, r.last_from, r.last_text }) catch continue;
+            const line = std.mem.print(&buf, "{s}\t{d}\t{d}\t{s}\t{s}\n", .{ r.room, r.messages, r.last_ts, r.last_from, r.last_text }) catch continue;
             try out.writeStreamingAll(io, line);
         }
         try out.writeStreamingAll(io, "subscribed: ");
@@ -7881,14 +7876,14 @@ fn cmdChat(init: std.process.Init, opts: Options) !void {
     } else if (std.mem.eql(u8, opts.chat_sub, "send")) {
         const sent = try chatrooms.sendMessage(base, io, gpa, arena, state_dir, &cfg, init.environ_map, opts.room.?, opts.message.?);
         const msg = sent.msg;
-        const line = try std.fmt.allocPrint(arena, "sent to #{s} as {s} (ts {d}, id {s})\n", .{ msg.room, msg.from, msg.ts, msg.id });
+        const line = try arena.print("sent to #{s} as {s} (ts {d}, id {s})\n", .{ msg.room, msg.from, msg.ts, msg.id });
         try out.writeStreamingAll(io, line);
     } else if (std.mem.eql(u8, opts.chat_sub, "history")) {
         const after: i64 = if (opts.message) |m| (std.fmt.parseInt(i64, m, 10) catch 0) else 0;
         const msgs = try chatrooms.readHistory(base, io, arena, state_dir, &cfg, opts.room.?, after, chatrooms.history_page_size);
         var buf: [16 * 1024]u8 = undefined;
         for (msgs) |m| {
-            const line = std.fmt.bufPrint(&buf, "[{d}] {s}: {s}\n", .{ m.ts, m.from, m.text }) catch continue;
+            const line = std.mem.print(&buf, "[{d}] {s}: {s}\n", .{ m.ts, m.from, m.text }) catch continue;
             try out.writeStreamingAll(io, line);
         }
         if (msgs.len == 0) try out.writeStreamingAll(io, "(no messages)\n");
@@ -7898,7 +7893,7 @@ fn cmdChat(init: std.process.Init, opts: Options) !void {
             usageExitFor(io, "chat", "chat subscribe takes on or off, got '{s}' (true/on/1/yes, false/off/0/no)", .{elideArg(&buf, m)});
         } else true;
         try chatrooms.subscribe(base, io, gpa, arena, state_dir, opts.room.?, on);
-        const line = try std.fmt.allocPrint(arena, "{s} {s}\n", .{ if (on) "subscribed to" else "unsubscribed from", opts.room.? });
+        const line = try arena.print("{s} {s}\n", .{ if (on) "subscribed to" else "unsubscribed from", opts.room.? });
         try out.writeStreamingAll(io, line);
     } else {
         return error.BadSubcommand;
@@ -8031,7 +8026,7 @@ fn acquireCommitLock(io: std.Io, base: std.Io.Dir, state_dir: []const u8, arena:
     // Propagated: swallowing it turned a state dir clanker cannot create
     // into a FileNotFound from the lock open below, with the cause gone.
     try ensure_dir.ensureDir(base, io, state_dir);
-    const path = try std.fmt.allocPrint(arena, "{s}/commit.lock", .{state_dir});
+    const path = try arena.print("{s}/commit.lock", .{state_dir});
     return file_lock.createFileRetry(io, base, path, .{
         .truncate = false,
         .lock = .exclusive,
@@ -8092,7 +8087,7 @@ fn smartCommitPlan(
     const body = if (plan) |p|
         try commitBody(arena, dry_run, scope, p)
     else
-        try std.fmt.allocPrint(arena, "{{\"dry_run\":{},\"scope\":\"{s}\"}}", .{ dry_run, scope });
+        try arena.print("{{\"dry_run\":{},\"scope\":\"{s}\"}}", .{ dry_run, scope });
     const raw = try toolJson(io, gpa, arena, cfg, environ_map, "smart_commit", body);
     const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, raw, .{ .ignore_unknown_fields = true }) catch
         return error.ToolBadOutput;
@@ -8287,7 +8282,7 @@ fn worktreeAdd(init: std.process.Init, path: []const u8, base: ?[]const u8) !voi
     const start = base orelse blk: {
         const current = gitCapture(gpa, io, arena, &.{ "git", "rev-parse", "--abbrev-ref", "HEAD" }) orelse
             break :blk "HEAD";
-        const remote = try std.fmt.allocPrint(arena, "origin/{s}", .{current});
+        const remote = try arena.print("origin/{s}", .{current});
         // Only if origin actually has it: a branch that exists nowhere but
         // here (a first push pending) must not fail the whole command.
         if (gitRunQuiet(init, &.{ "git", "rev-parse", "--verify", "--quiet", remote })) break :blk remote;
@@ -8303,8 +8298,7 @@ fn worktreeAdd(init: std.process.Init, path: []const u8, base: ?[]const u8) !voi
         else => std.process.exit(128),
     }
     const out = std.Io.File.stdout();
-    try out.writeStreamingAll(io, try std.fmt.allocPrint(
-        arena,
+    try out.writeStreamingAll(io, try arena.print(
         "created {s} on branch {s}, from {s}\n\n",
         .{ path, branch, start },
     ));
@@ -8342,7 +8336,7 @@ fn worktreePrepare(init: std.process.Init, path: []const u8) !void {
 
     // A linked worktree's `.git` is a FILE naming the main checkout's git dir;
     // in the main checkout it is a directory, and there is nothing to prepare.
-    const git_path = try std.fmt.allocPrint(arena, "{s}/.git", .{path});
+    const git_path = try arena.print("{s}/.git", .{path});
     const contents = std.Io.Dir.cwd().readFileAlloc(io, git_path, arena, .limited(64 * 1024)) catch |err| switch (err) {
         error.IsDir => {
             printUsageError(io, "{s} is a main checkout, not a linked worktree: it has its own config.local.toml and .env already", .{path});
@@ -8396,7 +8390,7 @@ fn worktreePrepare(init: std.process.Init, path: []const u8) !void {
         try w.print("  {s: <20}{s}\n", .{ r.name, note });
     }
 
-    const tools_path = try std.fmt.allocPrint(arena, "{s}/zig-out/tools", .{path});
+    const tools_path = try arena.print("{s}/zig-out/tools", .{path});
     const tools_built = blk: {
         std.Io.Dir.cwd().access(io, tools_path, .{}) catch break :blk false;
         break :blk true;
@@ -8456,7 +8450,7 @@ fn printServeBanner(io: std.Io, environ_map: *std.process.Environ.Map, disp: []c
         // to the terminal. The bare line is data, so it goes where the card
         // below goes.
         var url_buf: [512]u8 = undefined;
-        const line = std.fmt.bufPrint(&url_buf, "http://{s}/webui\n", .{disp}) catch return;
+        const line = std.mem.print(&url_buf, "http://{s}/webui\n", .{disp}) catch return;
         stdout.writeStreamingAll(io, line) catch {};
         return;
     }
@@ -8634,9 +8628,9 @@ fn cmdServe(init: std.process.Init, opts: Options) !void {
     var hostbuf: [512]u8 = undefined;
     const needs_bracket = std.mem.findScalar(u8, listen.host, ':') != null;
     const disp = if (needs_bracket)
-        std.fmt.bufPrint(&hostbuf, "[{s}]:{d}", .{ listen.host, port }) catch "host:port"
+        std.mem.print(&hostbuf, "[{s}]:{d}", .{ listen.host, port }) catch "host:port"
     else
-        std.fmt.bufPrint(&hostbuf, "{s}:{d}", .{ listen.host, port }) catch "host:port";
+        std.mem.print(&hostbuf, "{s}:{d}", .{ listen.host, port }) catch "host:port";
 
     log.log(.info, "serve listening on {s}", .{disp});
     // Backfill replica session event streams from their owners on start
@@ -8665,9 +8659,9 @@ fn cmdServe(init: std.process.Init, opts: Options) !void {
         const proxy_server = try std.Io.net.IpAddress.listen(&proxy_addr, io, .{ .reuse_address = true });
         var pbuf: [512]u8 = undefined;
         const pdisp = if (needs_bracket)
-            std.fmt.bufPrint(&pbuf, "[{s}]:{d}", .{ listen.host, listen.proxy_port }) catch "host:port"
+            std.mem.print(&pbuf, "[{s}]:{d}", .{ listen.host, listen.proxy_port }) catch "host:port"
         else
-            std.fmt.bufPrint(&pbuf, "{s}:{d}", .{ listen.host, listen.proxy_port }) catch "host:port";
+            std.mem.print(&pbuf, "{s}:{d}", .{ listen.host, listen.proxy_port }) catch "host:port";
         log.log(.info, "serve proxy listening on {s}", .{pdisp});
         const pl = try gpa.create(ProxyListener);
         pl.* = .{
@@ -8899,7 +8893,7 @@ fn serveConnection(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config
 /// under `errors_total`, not `client_errors_total`.
 fn respondSaturated(io: std.Io, stream: std.Io.net.Stream) void {
     var request_id_buf: [24]u8 = undefined;
-    const request_id = std.fmt.bufPrint(&request_id_buf, "http-{d}", .{request_sequence.fetchAdd(1, .monotonic)}) catch "http-unknown";
+    const request_id = std.mem.print(&request_id_buf, "http-{d}", .{request_sequence.fetchAdd(1, .monotonic)}) catch "http-unknown";
     log.setContext(request_id);
     defer log.clearContext();
     request_head = false;
@@ -9050,12 +9044,12 @@ fn handleConnection(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Confi
         const addr = stream.socket.address;
         // `{f}` on an IpAddress renders `host:port`; the admission check
         // compares hosts, so keep only the part before the port separator.
-        const rendered = std.fmt.bufPrint(&peer_buf, "{f}", .{addr}) catch break :blk "";
+        const rendered = std.mem.print(&peer_buf, "{f}", .{addr}) catch break :blk "";
         const colon = std.mem.lastIndexOfScalar(u8, rendered, ':') orelse rendered.len;
         break :blk rendered[0..colon];
     };
     var request_id_buf: [24]u8 = undefined;
-    const request_id = std.fmt.bufPrint(&request_id_buf, "http-{d}", .{request_sequence.fetchAdd(1, .monotonic)}) catch "http-unknown";
+    const request_id = std.mem.print(&request_id_buf, "http-{d}", .{request_sequence.fetchAdd(1, .monotonic)}) catch "http-unknown";
     log.setContext(request_id);
     defer log.clearContext();
     const started_at = std.Io.Timestamp.now(io, .awake);
@@ -9678,10 +9672,10 @@ fn handleNotify(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config, e
 fn notifyRouteToToolInput(arena: std.mem.Allocator, body: []const u8) ?[]const u8 {
     var record = std.json.parseFromSliceLeaky(NotifyRequestBody, arena, body, .{ .ignore_unknown_fields = true }) catch return null;
     if (hasNotifyId(record.id)) {
-        return std.fmt.allocPrint(arena, "{{\"store\":{s}}}", .{body}) catch null;
+        return arena.print("{{\"store\":{s}}}", .{body}) catch null;
     }
     const digest = std.hash.Wyhash.hash(0xA2A0DACADE5EED1E, body);
-    record.id = std.fmt.allocPrint(arena, "d-{x}", .{digest}) catch return null;
+    record.id = arena.print("d-{x}", .{digest}) catch return null;
     var buf: std.Io.Writer.Allocating = .init(arena);
     std.json.Stringify.value(.{ .store = record }, .{ .emit_null_optional_fields = false }, &buf.writer) catch {
         buf.deinit();
@@ -9810,7 +9804,7 @@ fn handleChatMessage(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Conf
     };
     if (accepted) live.noteChat(msg.room, msg.id, msg.from, msg.text, msg.ts);
     var buf: [64]u8 = undefined;
-    const body_out = std.fmt.bufPrint(&buf, "{{\"ok\":true,\"subscribed\":{}}}", .{accepted}) catch return;
+    const body_out = std.mem.print(&buf, "{{\"ok\":true,\"subscribed\":{}}}", .{accepted}) catch return;
     respond(stream, 200, "OK", body_out);
 }
 
@@ -10009,10 +10003,10 @@ test "a full page of full-length messages serializes whole" {
     for (0..chatrooms.history_page_size) |i| {
         try msgs.append(arena, .{
             .room = "engineering",
-            .from = try std.fmt.allocPrint(arena, "clanker-{d}", .{i}),
+            .from = try arena.print("clanker-{d}", .{i}),
             .text = text.items,
             .ts = @intCast(1786590000 + i),
-            .id = try std.fmt.allocPrint(arena, "msg-{d}", .{i}),
+            .id = try arena.print("msg-{d}", .{i}),
         });
     }
 
@@ -10503,7 +10497,7 @@ fn metricsSnapshot(buf: []u8) ?[]const u8 {
     // one answer, and started minus completed is the only place a run whose
     // worker thread never came back is visible at all.
     var sub_buf: [192]u8 = undefined;
-    const subagent_group = std.fmt.bufPrint(&sub_buf, "{{\"starts_total\":{d},\"completions_total\":{d},\"errors_total\":{d}}}", .{
+    const subagent_group = std.mem.print(&sub_buf, "{{\"starts_total\":{d},\"completions_total\":{d},\"errors_total\":{d}}}", .{
         nested.starts_total,
         nested.completions_total,
         nested.errors_total,
@@ -10515,7 +10509,7 @@ fn metricsSnapshot(buf: []u8) ?[]const u8 {
     // latency counters arrived. Separate renders also keep each group's fields
     // next to the snapshot that fills them.
     var http_buf: [512]u8 = undefined;
-    const http_group = std.fmt.bufPrint(&http_buf, "{{\"requests_total\":{d},\"errors_total\":{d},\"client_errors_total\":{d},\"read_errors_total\":{d},\"accept_errors_total\":{d},\"saturated_total\":{d},\"inline_fallback_total\":{d},\"in_flight\":{d},\"connection_limit\":{d},\"latency_ms_sum\":{d},\"latency_buckets\":{{\"le_10\":{d},\"le_100\":{d},\"le_1000\":{d},\"le_10000\":{d}}}}}", .{
+    const http_group = std.mem.print(&http_buf, "{{\"requests_total\":{d},\"errors_total\":{d},\"client_errors_total\":{d},\"read_errors_total\":{d},\"accept_errors_total\":{d},\"saturated_total\":{d},\"inline_fallback_total\":{d},\"in_flight\":{d},\"connection_limit\":{d},\"latency_ms_sum\":{d},\"latency_buckets\":{{\"le_10\":{d},\"le_100\":{d},\"le_1000\":{d},\"le_10000\":{d}}}}}", .{
         http_requests_total.load(.monotonic),
         http_errors_total.load(.monotonic),
         http_client_errors_total.load(.monotonic),
@@ -10532,7 +10526,7 @@ fn metricsSnapshot(buf: []u8) ?[]const u8 {
         http_latency_le_10s.load(.monotonic),
     }) catch return null;
     var tools_buf: [256]u8 = undefined;
-    const tools_group = std.fmt.bufPrint(&tools_buf, "{{\"requests_total\":{d},\"errors_total\":{d},\"latency_ms_sum\":{d},\"latency_buckets\":{{\"le_100\":{d},\"le_1000\":{d},\"le_10000\":{d}}}}}", .{
+    const tools_group = std.mem.print(&tools_buf, "{{\"requests_total\":{d},\"errors_total\":{d},\"latency_ms_sum\":{d},\"latency_buckets\":{{\"le_100\":{d},\"le_1000\":{d},\"le_10000\":{d}}}}}", .{
         tools.requests_total,
         tools.errors_total,
         tools.latency_ms_sum,
@@ -10541,7 +10535,7 @@ fn metricsSnapshot(buf: []u8) ?[]const u8 {
         tools.latency_le_10s,
     }) catch return null;
     var mesh_buf: [512]u8 = undefined;
-    const mesh_group = std.fmt.bufPrint(&mesh_buf, "{{\"fanouts_total\":{d},\"fanout_failures_total\":{d},\"backfill_failures_total\":{d},\"rejected_frames_total\":{d},\"peer_read_errors_total\":{d},\"joins_refused_total\":{d},\"joins_pending_total\":{d},\"inbound_refused_total\":{d}}}", .{
+    const mesh_group = std.mem.print(&mesh_buf, "{{\"fanouts_total\":{d},\"fanout_failures_total\":{d},\"backfill_failures_total\":{d},\"rejected_frames_total\":{d},\"peer_read_errors_total\":{d},\"joins_refused_total\":{d},\"joins_pending_total\":{d},\"inbound_refused_total\":{d}}}", .{
         mesh_sync.fanouts_total,
         mesh_sync.fanout_failures_total,
         mesh_sync.backfill_failures_total,
@@ -10551,7 +10545,7 @@ fn metricsSnapshot(buf: []u8) ?[]const u8 {
         mesh_net_m.joins_pending_total,
         mesh_net_m.inbound_refused_total,
     }) catch return null;
-    return std.fmt.bufPrint(buf, "{{\"ok\":true,\"t\":\"metrics\",\"http\":{s},\"live\":{{\"subscribers\":{d},\"dropped_total\":{d}}},\"llm\":{{\"requests_total\":{d},\"errors_total\":{d},\"retries_total\":{d},\"timeouts_total\":{d},\"latency_ms_sum\":{d},\"latency_buckets\":{{\"le_1000\":{d},\"le_5000\":{d},\"le_15000\":{d},\"le_60000\":{d}}}}},\"tools\":{s},\"schedule\":{{\"fires_total\":{d},\"errors_total\":{d}}},\"jobs\":{{\"starts_total\":{d},\"completions_total\":{d},\"errors_total\":{d},\"active\":{d}}},\"subagents\":{s},\"mesh\":{s}}}", .{
+    return std.mem.print(buf, "{{\"ok\":true,\"t\":\"metrics\",\"http\":{s},\"live\":{{\"subscribers\":{d},\"dropped_total\":{d}}},\"llm\":{{\"requests_total\":{d},\"errors_total\":{d},\"retries_total\":{d},\"timeouts_total\":{d},\"latency_ms_sum\":{d},\"latency_buckets\":{{\"le_1000\":{d},\"le_5000\":{d},\"le_15000\":{d},\"le_60000\":{d}}}}},\"tools\":{s},\"schedule\":{{\"fires_total\":{d},\"errors_total\":{d}}},\"jobs\":{{\"starts_total\":{d},\"completions_total\":{d},\"errors_total\":{d},\"active\":{d}}},\"subagents\":{s},\"mesh\":{s}}}", .{
         http_group,
         live_bus.subscribers,
         live_bus.dropped_total,
@@ -10728,7 +10722,7 @@ fn handleHttpMetrics(stream: std.Io.net.Stream) void {
 /// accept useful work, so expose it as degraded readiness.
 fn readinessBody(buf: []u8, in_flight: u32, limit: u32) []const u8 {
     const saturated = in_flight >= limit;
-    return std.fmt.bufPrint(buf, "{{\"ok\":{s},\"status\":\"{s}\",\"in_flight\":{d},\"connection_limit\":{d}}}", .{
+    return std.mem.print(buf, "{{\"ok\":{s},\"status\":\"{s}\",\"in_flight\":{d},\"connection_limit\":{d}}}", .{
         if (saturated) "false" else "true",
         if (saturated) "saturated" else "ready",
         in_flight,
@@ -10752,7 +10746,7 @@ fn handleAgentCard(gpa: std.mem.Allocator, cfg: *const config.Config, port: u16,
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const url = std.fmt.allocPrint(arena, "http://127.0.0.1:{d}", .{port}) catch return;
+    const url = arena.print("http://127.0.0.1:{d}", .{port}) catch return;
     var buf: [1 << 20]u8 = undefined;
     var w: std.Io.Writer = .fixed(&buf);
     var s = std.json.Stringify{ .writer = &w, .options = .{ .emit_null_optional_fields = false } };
@@ -10826,7 +10820,7 @@ fn handleA2AMessage(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Confi
 
     const parsed = jsonBody(A2ARequest, arena, body, stream) orelse return;
     if (a2aEnvelopeError(parsed)) |why| {
-        const err = std.fmt.allocPrint(arena, "{{\"ok\":false,\"error\":\"{s}\"}}", .{why}) catch return;
+        const err = arena.print("{{\"ok\":false,\"error\":\"{s}\"}}", .{why}) catch return;
         respond(stream, 400, "Bad Request", err);
         return;
     }
@@ -11107,7 +11101,7 @@ const stream_tool_names_cap = 512;
 /// and a newline.
 ///
 /// `extra` is an anonymous struct literal, walked at comptime over
-/// `@typeInfo(T).@"struct".fields` so each field lands under its own name
+/// `@typeInfo(T).@"struct".field_names` so each field lands under its own name
 /// with no mapping table to keep in step: `.message = "..."` becomes
 /// `"message":"..."`. Every value must be a `std.json.Stringify`-able one
 /// (`[]const u8`, an int, a bool, or a slice of either), and a type that is
@@ -11127,9 +11121,9 @@ fn writeStreamEvent(fd: std.posix.fd_t, event_type: []const u8, extra: anytype) 
     s.beginObject() catch return;
     s.objectField("type") catch return;
     s.write(event_type) catch return;
-    inline for (@typeInfo(@TypeOf(extra)).@"struct".fields) |f| {
-        s.objectField(f.name) catch return;
-        s.write(@field(extra, f.name)) catch return;
+    inline for (@typeInfo(@TypeOf(extra)).@"struct".field_names) |field_name| {
+        s.objectField(field_name) catch return;
+        s.write(@field(extra, field_name)) catch return;
     }
     s.endObject() catch return;
     w.writeAll("\n") catch return;
@@ -11224,7 +11218,7 @@ fn runStreamUsage(stats: agent.RunStats) void {
 fn runStreamTodos(todos_json: []const u8) void {
     const fd = run_stream_socket orelse return;
     const gpa = serve_gpa orelse return;
-    const line = std.fmt.allocPrint(gpa, "{s}{{\"type\":\"todos\",\"todos\":{s}}}\n", .{ stream_event_prefix, todos_json }) catch return;
+    const line = gpa.print("{s}{{\"type\":\"todos\",\"todos\":{s}}}\n", .{ stream_event_prefix, todos_json }) catch return;
     defer gpa.free(line);
     raw_http.writeAllFd(fd, line);
 }
@@ -11673,7 +11667,7 @@ fn handleSteer(gpa: std.mem.Allocator, cfg: *const config.Config, stream: std.Io
     switch (outcome.status) {
         .ok => {
             var ok_buf: [48]u8 = undefined;
-            const ok_body = std.fmt.bufPrint(&ok_buf, "{{\"ok\":true,\"delivered\":{d}}}", .{outcome.delivered}) catch "{\"ok\":true}";
+            const ok_body = std.mem.print(&ok_buf, "{{\"ok\":true,\"delivered\":{d}}}", .{outcome.delivered}) catch "{\"ok\":true}";
             respond(stream, 200, "OK", ok_body);
         },
         .no_run => respond(stream, 404, "Not Found", "{\"ok\":false,\"error\":\"no run is currently working that goal or session\"}"),
@@ -11730,7 +11724,7 @@ fn setGoalStatusIf(
     s.write(to) catch return;
     s.endObject() catch return;
     var what_buf: [160]u8 = undefined;
-    const what = std.fmt.bufPrint(&what_buf, "goal '{s}' {s} -> {s}", .{ goal_id, from, to }) catch "goal status";
+    const what = std.mem.print(&what_buf, "goal '{s}' {s} -> {s}", .{ goal_id, from, to }) catch "goal status";
     callGoalUpdate(io, gpa, arena, cfg, environ_map, input.written(), what);
 }
 
@@ -11762,7 +11756,7 @@ fn recordGoalLoopOutcome(
     s.print("{d}", .{outcome.turns}) catch return;
     s.endObject() catch return;
     var what_buf: [96]u8 = undefined;
-    const what = std.fmt.bufPrint(&what_buf, "goal '{s}' loop outcome", .{goal_id}) catch "goal loop outcome";
+    const what = std.mem.print(&what_buf, "goal '{s}' loop outcome", .{goal_id}) catch "goal loop outcome";
     callGoalUpdate(io, gpa, arena, cfg, environ_map, input.written(), what);
     // The status move is conditional and the lifecycle flag is not, so they
     // are two writes. Bundling `running: false` into the compare-and-swap
@@ -11795,7 +11789,7 @@ fn markGoalWorktree(
     s.write(branch) catch return;
     s.endObject() catch return;
     var what_buf: [96]u8 = undefined;
-    const what = std.fmt.bufPrint(&what_buf, "goal '{s}' worktree {s}", .{ goal_id, branch }) catch "goal worktree";
+    const what = std.mem.print(&what_buf, "goal '{s}' worktree {s}", .{ goal_id, branch }) catch "goal worktree";
     callGoalUpdate(io, gpa, arena, cfg, environ_map, input.written(), what);
 }
 
@@ -12054,8 +12048,7 @@ test "steer key match: every key the caller named must match" {
 /// Distinct from a missing guest `.wasm`, which still wants `zig build tools`.
 fn webuiMissingRegistryError(allocator: std.mem.Allocator, tools_dirs: []const []const u8) ![]const u8 {
     const tools_dir = try config.toolsDirDisplay(allocator, tools_dirs);
-    const detail = try std.fmt.allocPrint(
-        allocator,
+    const detail = try allocator.print(
         "webui tool not found in registry (tools_dir={s}). Check agent.tools_dir points at the *.tool.json manifests directory.",
         .{tools_dir},
     );
@@ -12192,7 +12185,7 @@ fn renderWebui(
 
     // The path is one of this server's own route literals, never anything a
     // request supplied, so it needs no escaping to sit inside this JSON.
-    const req = std.fmt.allocPrint(arena, "{{\"path\":\"{s}\"}}", .{path}) catch {
+    const req = arena.print("{{\"path\":\"{s}\"}}", .{path}) catch {
         respond(stream, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"out of memory\"}");
         return null;
     };
@@ -12434,7 +12427,7 @@ fn webuiAssetTag(
     inline for (vendor_assets) |entry| {
         mixed ^= std.hash.Crc32.hash(entry.body);
     }
-    _ = std.fmt.bufPrint(&webui_asset_tag_buf, "{x:0>8}", .{mixed}) catch {
+    _ = std.mem.print(&webui_asset_tag_buf, "{x:0>8}", .{mixed}) catch {
         webui_asset_tag_state.store(.failed, .release);
         return null;
     };
@@ -12457,9 +12450,8 @@ fn webuiAssetTag(
 fn withWebuiCacheUrls(arena: std.mem.Allocator, html: []const u8, tag: []const u8, map_json: []const u8) ![]const u8 {
     const needle = "/webui/";
     const already = "/webui/~";
-    const replacement = try std.fmt.allocPrint(arena, "/webui/~{s}/", .{tag});
-    const map = try std.fmt.allocPrint(
-        arena,
+    const replacement = try arena.print("/webui/~{s}/", .{tag});
+    const map = try arena.print(
         \\<script type="importmap">{s}</script>
     ,
         .{map_json},
@@ -12533,7 +12525,7 @@ fn webuiDocumentCsp(buf: []u8, map_json: []const u8) []const u8 {
     std.crypto.hash.sha2.Sha256.hash(map_json, &digest, .{});
     var b64_buf: [std.base64.standard.Encoder.calcSize(digest.len)]u8 = undefined;
     const b64 = std.base64.standard.Encoder.encode(&b64_buf, &digest);
-    return std.fmt.bufPrint(
+    return std.mem.print(
         buf,
         "{s} 'sha256-{s}'{s}",
         .{ webui_csp[0 .. at + anchor.len], b64, webui_csp[at + anchor.len ..] },
@@ -12578,7 +12570,7 @@ fn handleWebuiAsset(
     if (ifNoneMatchHits(headers_raw, etag)) {
         request_status = 304;
         var hbuf: [256]u8 = undefined;
-        const hdr = std.fmt.bufPrint(&hbuf, "HTTP/1.1 304 Not Modified\r\nETag: {s}\r\nVary: Accept-Encoding\r\nCache-Control: {s}\r\n{s}\r\n", .{ etag, webuiAssetCacheControl("no-cache"), connHeader() }) catch return;
+        const hdr = std.mem.print(&hbuf, "HTTP/1.1 304 Not Modified\r\nETag: {s}\r\nVary: Accept-Encoding\r\nCache-Control: {s}\r\n{s}\r\n", .{ etag, webuiAssetCacheControl("no-cache"), connHeader() }) catch return;
         raw_http.writeAllFd(stream.socket.handle, hdr);
         return;
     }
@@ -12589,7 +12581,7 @@ fn handleWebuiAsset(
     request_status = 200;
     const encoding: []const u8 = if (gzipped != null) "Content-Encoding: gzip\r\n" else "";
     var hbuf: [512]u8 = undefined;
-    const hdr = std.fmt.bufPrint(&hbuf, "HTTP/1.1 200 OK\r\nContent-Type: {s}\r\nContent-Length: {d}\r\n{s}ETag: {s}\r\nVary: Accept-Encoding\r\nCache-Control: {s}\r\nX-Content-Type-Options: nosniff\r\n{s}\r\n", .{ content_type, out.len, encoding, etag, webuiAssetCacheControl("no-cache"), connHeader() }) catch return;
+    const hdr = std.mem.print(&hbuf, "HTTP/1.1 200 OK\r\nContent-Type: {s}\r\nContent-Length: {d}\r\n{s}ETag: {s}\r\nVary: Accept-Encoding\r\nCache-Control: {s}\r\nX-Content-Type-Options: nosniff\r\n{s}\r\n", .{ content_type, out.len, encoding, etag, webuiAssetCacheControl("no-cache"), connHeader() }) catch return;
     raw_http.writeAllFd(stream.socket.handle, hdr);
     // HEAD carries the same headers and length as GET but no body (RFC 9110
     // §9.3.2). Without the guard the full gzipped asset went down the wire on
@@ -12668,7 +12660,7 @@ fn renderTaggedPublish(gpa: std.mem.Allocator, tagged: []const u8) []const u8 {
 /// again to `/webui/~tag/core/core/utils.js` and 404'd. The whole UI then
 /// painted the rail chrome and never ran app.js.
 fn webuiImportMapJson(buf: []u8, tag: []const u8) ![]const u8 {
-    return std.fmt.bufPrint(buf, "{{\"imports\":{{\"/webui/vendor/\":\"/webui/~{s}/vendor/\",\"/webui/core/\":\"/webui/~{s}/core/\",\"/webui/lib/\":\"/webui/~{s}/lib/\",\"/webui/features/\":\"/webui/~{s}/features/\",\"/webui/app.js\":\"/webui/~{s}/app.js\",\"/webui/tailwind.css\":\"/webui/~{s}/tailwind.css\",\"/webui/preact-boot.js\":\"/webui/~{s}/preact-boot.js\"}}}}", .{ tag, tag, tag, tag, tag, tag, tag });
+    return std.mem.print(buf, "{{\"imports\":{{\"/webui/vendor/\":\"/webui/~{s}/vendor/\",\"/webui/core/\":\"/webui/~{s}/core/\",\"/webui/lib/\":\"/webui/~{s}/lib/\",\"/webui/features/\":\"/webui/~{s}/features/\",\"/webui/app.js\":\"/webui/~{s}/app.js\",\"/webui/tailwind.css\":\"/webui/~{s}/tailwind.css\",\"/webui/preact-boot.js\":\"/webui/~{s}/preact-boot.js\"}}}}", .{ tag, tag, tag, tag, tag, tag, tag });
 }
 
 /// `GET /api/runs` lists recorded runs; `GET /api/runs/<id>` returns one whole
@@ -12711,7 +12703,7 @@ fn handleRuns(
                 return;
             }
         }
-        args = std.fmt.allocPrint(arena, "json {s}", .{id}) catch {
+        args = arena.print("json {s}", .{id}) catch {
             respond(stream, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"out of memory\"}");
             return;
         };
@@ -12782,7 +12774,7 @@ fn handleSessionSearch(
         // rather than in the guest, because a too-short catalog call is a
         // refusal and a too-short HTTP box is an empty result.
         var buf: [128]u8 = undefined;
-        const body = std.fmt.bufPrint(
+        const body = std.mem.print(
             &buf,
             "{{\"ok\":true,\"query\":\"\",\"hits\":[],\"truncated\":false,\"min_len\":{d}}}",
             .{session_search_min_len},
@@ -12861,10 +12853,10 @@ fn compactSession(
 test "compactSession keeps whole messages and the last exchange" {
     // Exercised through the pure part: the trimming rule, not the file I/O.
     const msgs = [_]types.Message{
-        .{ .role = .user, .content = "a" ** 100 },
-        .{ .role = .assistant, .content = "b" ** 100 },
-        .{ .role = .user, .content = "c" ** 100 },
-        .{ .role = .assistant, .content = "d" ** 100 },
+        .{ .role = .user, .content = &@as([100]u8, @splat('a')) },
+        .{ .role = .assistant, .content = &@as([100]u8, @splat('b')) },
+        .{ .role = .user, .content = &@as([100]u8, @splat('c')) },
+        .{ .role = .assistant, .content = &@as([100]u8, @splat('d')) },
     };
     try std.testing.expectEqual(@as(usize, 400), transcriptBytes(&msgs));
     try std.testing.expectEqual(@as(usize, 200), transcriptBytes(msgs[2..]));
@@ -12873,9 +12865,9 @@ test "compactSession keeps whole messages and the last exchange" {
 test "transcriptBytes counts tool call arguments, like the session listing" {
     // A turn that called a tool carries most of its weight in the arguments;
     // ignoring them made Compact aim at a number nobody was shown.
-    const calls = [_]types.ToolCall{.{ .id = "1", .name = "read_file", .arguments = "x" ** 500 }};
+    const calls = [_]types.ToolCall{.{ .id = "1", .name = "read_file", .arguments = &@as([500]u8, @splat('x')) }};
     const msgs = [_]types.Message{
-        .{ .role = .user, .content = "a" ** 10 },
+        .{ .role = .user, .content = &@as([10]u8, @splat('a')) },
         .{ .role = .assistant, .content = null, .tool_calls = &calls },
     };
     try std.testing.expectEqual(@as(usize, 510), transcriptBytes(&msgs));
@@ -13310,7 +13302,7 @@ fn handleConfigRawSet(io: std.Io, gpa: std.mem.Allocator, body: []const u8, stre
                 respond(stream, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"the other config file could not be read, so the pair cannot be validated\"}");
                 return;
             };
-        const scratch_path = std.fmt.allocPrint(arena, "{s}/{s}", .{ check_dir_path, name }) catch return;
+        const scratch_path = arena.print("{s}/{s}", .{ check_dir_path, name }) catch return;
         atomic_write.writeFile(io, cwd, scratch_path, bytes) catch {
             respond(stream, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"could not stage the candidate config\"}");
             return;
@@ -13406,7 +13398,7 @@ fn handleConfigTableRemove(io: std.Io, gpa: std.mem.Allocator, body: []const u8,
         respond(stream, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"config.local.toml could not be read, so the removal would have replaced it\"}");
         return;
     };
-    const header_line = std.fmt.allocPrint(arena, "[{s}]", .{req.header}) catch return;
+    const header_line = arena.print("[{s}]", .{req.header}) catch return;
     const next = toml_edit.removeTable(arena, current, header_line) catch {
         respond(stream, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"could not edit config.local.toml\"}");
         return;
@@ -13549,7 +13541,7 @@ fn handleConfigDefault(io: std.Io, gpa: std.mem.Allocator, body: []const u8, str
         respond(stream, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"out of memory\"}");
         return;
     };
-    const written = std.fmt.allocPrint(arena, "{s}{s}", .{ provider_line, model_line }) catch {
+    const written = arena.print("{s}{s}", .{ provider_line, model_line }) catch {
         respond(stream, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"out of memory\"}");
         return;
     };
@@ -13578,36 +13570,36 @@ fn renderModelConfigBlock(arena: std.mem.Allocator, provider_name: []const u8, n
     var fields: std.ArrayList([]const u8) = .empty;
     if (obj.get("enabled")) |v| if (v == .bool and !v.bool)
         try fields.append(arena, "enabled = false");
-    if (json_util.strFieldOrNull(obj, "id")) |sku| try fields.append(arena, try std.fmt.allocPrint(arena, "id = {s}", .{try tomlQuoted(arena, sku)}));
+    if (json_util.strFieldOrNull(obj, "id")) |sku| try fields.append(arena, try arena.print("id = {s}", .{try tomlQuoted(arena, sku)}));
     // Numeric fields arrive from the browser's edit form; a value whose
     // integer part does not fit an i64 drops the field rather than trapping.
     if (models_dev.jsonNum(obj, "rpm")) |v| if (config.intFromFloatChecked(v)) |n| {
-        try fields.append(arena, try std.fmt.allocPrint(arena, "rpm = {d}", .{n}));
+        try fields.append(arena, try arena.print("rpm = {d}", .{n}));
     };
     if (models_dev.jsonNum(obj, "context_window")) |v| if (config.intFromFloatChecked(v)) |n| {
-        try fields.append(arena, try std.fmt.allocPrint(arena, "context_window = {d}", .{n}));
+        try fields.append(arena, try arena.print("context_window = {d}", .{n}));
     };
     if (models_dev.jsonNum(obj, "max_tokens")) |v| if (config.intFromFloatChecked(v)) |n| {
-        try fields.append(arena, try std.fmt.allocPrint(arena, "max_tokens = {d}", .{n}));
+        try fields.append(arena, try arena.print("max_tokens = {d}", .{n}));
     };
-    if (models_dev.jsonNum(obj, "temperature")) |v| try fields.append(arena, try std.fmt.allocPrint(arena, "temperature = {d}", .{v}));
-    if (models_dev.jsonNum(obj, "top_p")) |v| try fields.append(arena, try std.fmt.allocPrint(arena, "top_p = {d}", .{v}));
-    if (json_util.strFieldOrNull(obj, "reasoning_effort")) |re| try fields.append(arena, try std.fmt.allocPrint(arena, "reasoning_effort = {s}", .{try tomlQuoted(arena, re)}));
-    if (json_util.strFieldOrNull(obj, "display")) |disp| try fields.append(arena, try std.fmt.allocPrint(arena, "display = {s}", .{try tomlQuoted(arena, disp)}));
-    if (models_dev.jsonNum(obj, "cost_per_1m_input")) |v| try fields.append(arena, try std.fmt.allocPrint(arena, "cost_per_1m_input = {d}", .{v}));
-    if (models_dev.jsonNum(obj, "cost_per_1m_output")) |v| try fields.append(arena, try std.fmt.allocPrint(arena, "cost_per_1m_output = {d}", .{v}));
-    if (json_util.strFieldOrNull(obj, "category")) |cat| try fields.append(arena, try std.fmt.allocPrint(arena, "category = {s}", .{try tomlQuoted(arena, cat)}));
+    if (models_dev.jsonNum(obj, "temperature")) |v| try fields.append(arena, try arena.print("temperature = {d}", .{v}));
+    if (models_dev.jsonNum(obj, "top_p")) |v| try fields.append(arena, try arena.print("top_p = {d}", .{v}));
+    if (json_util.strFieldOrNull(obj, "reasoning_effort")) |re| try fields.append(arena, try arena.print("reasoning_effort = {s}", .{try tomlQuoted(arena, re)}));
+    if (json_util.strFieldOrNull(obj, "display")) |disp| try fields.append(arena, try arena.print("display = {s}", .{try tomlQuoted(arena, disp)}));
+    if (models_dev.jsonNum(obj, "cost_per_1m_input")) |v| try fields.append(arena, try arena.print("cost_per_1m_input = {d}", .{v}));
+    if (models_dev.jsonNum(obj, "cost_per_1m_output")) |v| try fields.append(arena, try arena.print("cost_per_1m_output = {d}", .{v}));
+    if (json_util.strFieldOrNull(obj, "category")) |cat| try fields.append(arena, try arena.print("category = {s}", .{try tomlQuoted(arena, cat)}));
     if (obj.get("capabilities")) |caps_v| if (caps_v == .array) {
         var quoted: std.ArrayList([]const u8) = .empty;
         for (caps_v.array.items) |c| if (c == .string) try quoted.append(arena, try tomlQuoted(arena, c.string));
         if (quoted.items.len > 0) {
             const joined = try std.mem.join(arena, ", ", quoted.items);
-            try fields.append(arena, try std.fmt.allocPrint(arena, "capabilities = [{s}]", .{joined}));
+            try fields.append(arena, try arena.print("capabilities = [{s}]", .{joined}));
         }
     };
 
     var w: std.Io.Writer.Allocating = .init(arena);
-    const table_key = try tomlQuoted(arena, try std.fmt.allocPrint(arena, "{s}/{s}", .{ provider_name, name }));
+    const table_key = try tomlQuoted(arena, try arena.print("{s}/{s}", .{ provider_name, name }));
     const provider_q = try tomlQuoted(arena, provider_name);
     try w.writer.print("[models.{s}]\nprovider = {s}\n", .{ table_key, provider_q });
     for (fields.items) |f| {
@@ -13652,9 +13644,9 @@ fn handleConfigModelRemove(io: std.Io, gpa: std.mem.Allocator, body: []const u8,
     const provider = req.provider;
     const model = req.model;
     const header = blk: {
-        const key = std.fmt.allocPrint(arena, "{s}/{s}", .{ provider, model }) catch break :blk null;
+        const key = arena.print("{s}/{s}", .{ provider, model }) catch break :blk null;
         const quoted = tomlQuoted(arena, key) catch break :blk null;
-        break :blk std.fmt.allocPrint(arena, "[models.{s}]", .{quoted}) catch null;
+        break :blk arena.print("[models.{s}]", .{quoted}) catch null;
     } orelse {
         respond(stream, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"out of memory\"}");
         return;
@@ -13702,13 +13694,13 @@ fn handleProviderModels(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.C
         respond(stream, 404, "Not Found", "{\"ok\":false,\"error\":\"no such provider\"}");
         return;
     };
-    const url = std.fmt.allocPrint(arena, "{s}/models", .{std.mem.trimEnd(u8, provider.base_url, "/")}) catch return;
+    const url = arena.print("{s}/models", .{std.mem.trimEnd(u8, provider.base_url, "/")}) catch return;
     const bearer = if (provider.api_key_env) |env_name| blk: {
         // Present but empty is "no key", not the empty key: see the same
         // guard on the CLI's `clanker providers models` fetch.
         const key = environ_map.get(env_name) orelse break :blk null;
         if (key.len == 0) break :blk null;
-        break :blk std.fmt.allocPrint(arena, "Bearer {s}", .{key}) catch null;
+        break :blk arena.print("Bearer {s}", .{key}) catch null;
     } else null;
     // Bounded like `writeLiveModels`, off the same knob and for the same
     // reason: this is a serve worker calling a host config points it at, and an
@@ -13962,13 +13954,13 @@ fn writeLiveModels(
 ) void {
     const base = std.mem.trimEnd(u8, provider.base_url, "/");
     if (base.len == 0) return;
-    const url = std.fmt.allocPrint(arena, "{s}/models", .{base}) catch return;
+    const url = arena.print("{s}/models", .{base}) catch return;
     const bearer = if (provider.api_key_env) |env_name| blk: {
         // Present but empty is "no key", not the empty key: see the same
         // guard on the CLI's `clanker providers models` fetch.
         const key = environ_map.get(env_name) orelse break :blk null;
         if (key.len == 0) break :blk null;
-        break :blk std.fmt.allocPrint(arena, "Bearer {s}", .{key}) catch null;
+        break :blk arena.print("Bearer {s}", .{key}) catch null;
     } else null;
     const body = httpGetWithTimeout(io, gpa, arena, url, bearer, budget_ms) orelse return;
     writeListingModels(arena, body, provider, s);
@@ -14024,7 +14016,7 @@ test validPluginName {
     try std.testing.expect(!validPluginName("a/b"));
     try std.testing.expect(!validPluginName("a.b"));
     try std.testing.expect(!validPluginName(""));
-    try std.testing.expect(!validPluginName("x" ** 65));
+    try std.testing.expect(!validPluginName(&@as([65]u8, @splat('x'))));
 }
 
 /// Only these files are served from a plugin directory. Anything else it
@@ -14186,7 +14178,7 @@ fn handleWebuiPluginAsset(io: std.Io, gpa: std.mem.Allocator, cfg: *const config
         return;
     }
 
-    const path = std.fmt.allocPrint(arena, "{s}/{s}/{s}", .{ webui_plugins_dir, name, file }) catch {
+    const path = arena.print("{s}/{s}/{s}", .{ webui_plugins_dir, name, file }) catch {
         respond(stream, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"out of memory\"}");
         return;
     };
@@ -14208,7 +14200,7 @@ fn handleWebuiPluginAsset(io: std.Io, gpa: std.mem.Allocator, cfg: *const config
     if (ifNoneMatchHits(headers_raw, etag)) {
         request_status = 304;
         var hbuf304: [256]u8 = undefined;
-        const hdr304 = std.fmt.bufPrint(&hbuf304, "HTTP/1.1 304 Not Modified\r\nETag: {s}\r\nVary: Accept-Encoding\r\nCache-Control: {s}\r\n{s}\r\n", .{ etag, cache_control, connHeader() }) catch return;
+        const hdr304 = std.mem.print(&hbuf304, "HTTP/1.1 304 Not Modified\r\nETag: {s}\r\nVary: Accept-Encoding\r\nCache-Control: {s}\r\n{s}\r\n", .{ etag, cache_control, connHeader() }) catch return;
         raw_http.writeAllFd(stream.socket.handle, hdr304);
         return;
     }
@@ -14225,7 +14217,7 @@ fn handleWebuiPluginAsset(io: std.Io, gpa: std.mem.Allocator, cfg: *const config
     const encoding: []const u8 = if (gzipped != null) "Content-Encoding: gzip\r\n" else "";
     var hbuf: [512]u8 = undefined;
     request_status = 200;
-    const hdr = std.fmt.bufPrint(&hbuf, "HTTP/1.1 200 OK\r\nContent-Type: {s}\r\nContent-Length: {d}\r\n{s}ETag: {s}\r\nVary: Accept-Encoding\r\nCache-Control: {s}\r\nX-Content-Type-Options: nosniff\r\n{s}\r\n", .{ content_type, out.len, encoding, etag, cache_control, connHeader() }) catch return;
+    const hdr = std.mem.print(&hbuf, "HTTP/1.1 200 OK\r\nContent-Type: {s}\r\nContent-Length: {d}\r\n{s}ETag: {s}\r\nVary: Accept-Encoding\r\nCache-Control: {s}\r\nX-Content-Type-Options: nosniff\r\n{s}\r\n", .{ content_type, out.len, encoding, etag, cache_control, connHeader() }) catch return;
     raw_http.writeAllFd(stream.socket.handle, hdr);
     if (!request_head) raw_http.writeAllFd(stream.socket.handle, out);
 }
@@ -14324,7 +14316,7 @@ fn collectThemeEntries(io: std.Io, dir: std.Io.Dir, arena: std.mem.Allocator) ![
         const tokens = parsed.object.get("tokens") orelse continue;
         if (tokens != .object) continue;
         const scheme = if (parsed.object.get("scheme")) |s| (if (s == .string) s.string else "dark") else "dark";
-        const css_file = std.fmt.allocPrint(arena, "{s}.css", .{stem}) catch continue;
+        const css_file = arena.print("{s}.css", .{stem}) catch continue;
         const ships_css = if (opened.statFile(io, css_file, .{ .follow_symlinks = false })) |stat| stat.kind == .file else |_| false;
         try list.append(arena, .{
             .id = try arena.dupe(u8, stem),
@@ -14422,7 +14414,7 @@ fn handleWebuiThemeAsset(io: std.Io, gpa: std.mem.Allocator, target: []const u8,
 
     const rest = target["/webui/themes/".len..];
     if (themeCssRestName(rest)) |name| {
-        const path = std.fmt.allocPrint(arena, "{s}/{s}.css", .{ webui_themes_dir, name }) catch {
+        const path = arena.print("{s}/{s}.css", .{ webui_themes_dir, name }) catch {
             respond(stream, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"out of memory\"}");
             return;
         };
@@ -14434,7 +14426,7 @@ fn handleWebuiThemeAsset(io: std.Io, gpa: std.mem.Allocator, target: []const u8,
         return;
     }
     if (themeRestName(rest)) |name| {
-        const path = std.fmt.allocPrint(arena, "{s}/{s}.json", .{ webui_themes_dir, name }) catch {
+        const path = arena.print("{s}/{s}.json", .{ webui_themes_dir, name }) catch {
             respond(stream, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"out of memory\"}");
             return;
         };
@@ -14474,7 +14466,7 @@ fn handleWebuiCommandAsset(io: std.Io, gpa: std.mem.Allocator, target: []const u
         respond(stream, 404, "Not Found", "{\"ok\":false,\"error\":\"no such command catalog\"}");
         return;
     };
-    const path = std.fmt.allocPrint(arena, "{s}/{s}.json", .{ webui_commands_dir, name }) catch {
+    const path = arena.print("{s}/{s}.json", .{ webui_commands_dir, name }) catch {
         respond(stream, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"out of memory\"}");
         return;
     };
@@ -14788,11 +14780,11 @@ fn forgetSessionArtifacts(
     id: []const u8,
 ) void {
     var spill_buf: [256]u8 = undefined;
-    const spill_input = std.fmt.bufPrint(&spill_buf, "{{\"forget\":{{\"session\":{f}}}}}", .{std.json.fmt(id, .{})}) catch return;
+    const spill_input = std.mem.print(&spill_buf, "{{\"forget\":{{\"session\":{f}}}}}", .{std.json.fmt(id, .{})}) catch return;
     forgetVia(io, gpa, arena, cfg, environ_map, "spill", spill_input, id, "spilled tool results");
 
     var export_buf: [256]u8 = undefined;
-    const export_input = std.fmt.bufPrint(&export_buf, "{{\"id\":{f},\"forget\":true}}", .{std.json.fmt(id, .{})}) catch return;
+    const export_input = std.mem.print(&export_buf, "{{\"id\":{f},\"forget\":true}}", .{std.json.fmt(id, .{})}) catch return;
     forgetVia(io, gpa, arena, cfg, environ_map, "session_export", export_input, id, "exported HTML transcript");
 
     // state/runs/<run-id>.json holds the task verbatim, plus tool arguments,
@@ -14800,7 +14792,7 @@ fn forgetSessionArtifacts(
     // different name. Runs stamp the session they belong to, so the graphs go
     // with the transcript.
     var graph_buf: [256]u8 = undefined;
-    const graph_input = std.fmt.bufPrint(&graph_buf, "{{\"forget\":{{\"session\":{f}}}}}", .{std.json.fmt(id, .{})}) catch return;
+    const graph_input = std.mem.print(&graph_buf, "{{\"forget\":{{\"session\":{f}}}}}", .{std.json.fmt(id, .{})}) catch return;
     forgetVia(io, gpa, arena, cfg, environ_map, "graph", graph_input, id, "run graphs");
 
     // state/reasoning.jsonl is one shared file, not a per-session store, so no
@@ -14943,7 +14935,7 @@ fn handleSessionEventsPost(
     switch (result) {
         .accepted => |last| {
             var buf: [64]u8 = undefined;
-            respond(stream, 200, "OK", std.fmt.bufPrint(&buf, "{{\"ok\":true,\"last_seq\":{d}}}", .{last}) catch return);
+            respond(stream, 200, "OK", std.mem.print(&buf, "{{\"ok\":true,\"last_seq\":{d}}}", .{last}) catch return);
         },
         .gap => |have| {
             // `error` alongside `gap`/`have`/`need`, not instead of them: every
@@ -14953,7 +14945,7 @@ fn handleSessionEventsPost(
             // are what the replica needs to backfill; the string is what a
             // human reading a log sees.
             var buf: [160]u8 = undefined;
-            respond(stream, 409, "Conflict", std.fmt.bufPrint(&buf, "{{\"ok\":false,\"error\":\"event gap: resync from seq {d}\",\"gap\":true,\"have\":{d},\"need\":{d}}}", .{ have + 1, have, have + 1 }) catch return);
+            respond(stream, 409, "Conflict", std.mem.print(&buf, "{{\"ok\":false,\"error\":\"event gap: resync from seq {d}\",\"gap\":true,\"have\":{d},\"need\":{d}}}", .{ have + 1, have, have + 1 }) catch return);
         },
     }
 }
@@ -15045,7 +15037,7 @@ fn handleSessions(
                     },
                 };
                 var branch_buf: [256]u8 = undefined;
-                const branch_body = std.fmt.bufPrint(&branch_buf, "{{\"ok\":true,\"id\":\"{s}\"}}", .{new_id}) catch return;
+                const branch_body = std.mem.print(&branch_buf, "{{\"ok\":true,\"id\":\"{s}\"}}", .{new_id}) catch return;
                 respond(stream, 200, "OK", branch_body);
                 return;
             }
@@ -15074,7 +15066,7 @@ fn handleSessions(
                 },
             };
             var fork_buf: [256]u8 = undefined;
-            const fork_body = std.fmt.bufPrint(&fork_buf, "{{\"ok\":true,\"id\":\"{s}\"}}", .{new_id}) catch return;
+            const fork_body = std.mem.print(&fork_buf, "{{\"ok\":true,\"id\":\"{s}\"}}", .{new_id}) catch return;
             respond(stream, 200, "OK", fork_body);
             return;
         }
@@ -15102,7 +15094,7 @@ fn handleSessions(
                 },
             };
             var cbuf: [128]u8 = undefined;
-            const cbody = std.fmt.bufPrint(&cbuf, "{{\"ok\":true,\"bytes\":{d}}}", .{bytes}) catch return;
+            const cbody = std.mem.print(&cbuf, "{{\"ok\":true,\"bytes\":{d}}}", .{bytes}) catch return;
             respond(stream, 200, "OK", cbody);
             return;
         }
@@ -15220,7 +15212,7 @@ fn handleSessions(
                 return;
             };
             var ibuf: [256]u8 = undefined;
-            const ibody = std.fmt.bufPrint(&ibuf, "{{\"ok\":true,\"id\":\"{s}\"}}", .{new_id}) catch return;
+            const ibody = std.mem.print(&ibuf, "{{\"ok\":true,\"id\":\"{s}\"}}", .{new_id}) catch return;
             respond(stream, 200, "OK", ibody);
             return;
         }
@@ -15326,7 +15318,7 @@ const dir_listing_cap: usize = 2000;
 /// dotenv rule cannot name these, because the class is the mode, not the
 /// filename.
 fn isOwnerOnlyFile(st: std.Io.File.Stat) bool {
-    return (@as(u32, @intFromEnum(st.permissions)) & 0o077) == 0;
+    return (@as(u32, @backingInt(st.permissions)) & 0o077) == 0;
 }
 
 /// `GET /api/files?path=<rel>`, list one directory inside the current
@@ -15795,8 +15787,8 @@ const RecordStore = enum {
 };
 
 fn recordStoreForPath(path: []const u8) ?RecordStore {
-    inline for (@typeInfo(RecordStore).@"enum".fields) |field| {
-        if (std.mem.eql(u8, path, "/api/" ++ field.name)) return @field(RecordStore, field.name);
+    inline for (std.enums.values(RecordStore)) |store| {
+        if (std.mem.eql(u8, path, "/api/" ++ @tagName(store))) return store;
     }
     return null;
 }
@@ -15822,8 +15814,7 @@ fn recordWrongMethod(
 ) RecordRoute {
     const method = if (is_read) "GET" else "POST";
     const other = if (is_read) "POST" else "GET";
-    const msg = std.fmt.allocPrint(
-        arena,
+    const msg = arena.print(
         "'{s}' is not available on {s} /api/{s}; {s} accepts {s} — use {s} for {s}",
         .{
             action,
@@ -15943,8 +15934,7 @@ fn recordsPostToToolInput(arena: std.mem.Allocator, store: RecordStore, body: []
 }
 
 fn recordMissingAction(arena: std.mem.Allocator, store: RecordStore) RecordRoute {
-    const msg = std.fmt.allocPrint(
-        arena,
+    const msg = arena.print(
         "POST /api/{s} needs an action: {s}",
         .{ store.toolName(), joinActions(arena, store.writeActions()) },
     ) catch "request body needs an action";
@@ -15961,8 +15951,7 @@ fn unknownRecordAction(
     is_read: bool,
     action: []const u8,
 ) RecordRoute {
-    const msg = std.fmt.allocPrint(
-        arena,
+    const msg = arena.print(
         "'{s}' is not an action {s} /api/{s} offers; it accepts {s}",
         .{
             action,
@@ -16011,8 +16000,7 @@ fn handleRecords(
     };
 
     const raw = toolJson(io, gpa, arena, cfg, environ_map, store.toolName(), input) catch {
-        const msg = std.fmt.allocPrint(
-            arena,
+        const msg = arena.print(
             "{{\"ok\":false,\"error\":\"{s} tool unavailable\"}}",
             .{store.toolName()},
         ) catch "{\"ok\":false,\"error\":\"record tool unavailable\"}";
@@ -16134,7 +16122,7 @@ test "forkSession mints an id that still passes validSessionId" {
 
     const arena = env.arena();
 
-    const sdir = try std.fmt.allocPrint(arena, ".zig-cache/tmp/{s}", .{&env.tmp.sub_path});
+    const sdir = try arena.print(".zig-cache/tmp/{s}", .{&env.tmp.sub_path});
     try session.saveSession(io, arena, sdir, .{
         .id = "sess-1",
         .title = "t",
@@ -16216,7 +16204,7 @@ fn handlePlugins(
             respond(stream, 400, "Bad Request", "{\"ok\":false,\"error\":\"bad plugin name\"}");
             return;
         }
-        const args = std.fmt.allocPrint(arena, "{s} {s}", .{ if (req.on) "on" else "off", name }) catch {
+        const args = arena.print("{s} {s}", .{ if (req.on) "on" else "off", name }) catch {
             respond(stream, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"out of memory\"}");
             return;
         };
@@ -16309,7 +16297,7 @@ test validWorkspace {
     try std.testing.expect(!validWorkspace("a\\b"));
     try std.testing.expect(!validWorkspace("a:b"));
     try std.testing.expect(!validWorkspace("a\nb"));
-    try std.testing.expect(!validWorkspace("x" ** 65));
+    try std.testing.expect(!validWorkspace(&@as([65]u8, @splat('x'))));
 }
 
 /// The effective instance id: `[instance] id` when set, else `[instance] name`
@@ -16806,7 +16794,7 @@ fn handleKnowledgeSync(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Alloca
     defer kb.close();
 
     // What the collection holds now, so files upsert instead of duplicating.
-    const get_input = std.fmt.allocPrint(arena, "{{\"action\":\"get\",\"id\":\"{s}\"}}", .{col_id}) catch return;
+    const get_input = arena.print("{{\"action\":\"get\",\"id\":\"{s}\"}}", .{col_id}) catch return;
     const col_raw = kb.call(get_input) catch {
         respond(stream, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"knowledge tool unavailable\"}");
         return;
@@ -16909,7 +16897,7 @@ fn handleKnowledgeSync(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Alloca
     if (req.prune) {
         for (col.docs) |d| {
             if (!knowledgeDocIsOrphaned(listing_complete, d.name, &synced_exts, folder_names.items)) continue;
-            const del = std.fmt.allocPrint(arena, "{{\"action\":\"delete_doc\",\"collection_id\":\"{s}\",\"doc_id\":\"{s}\"}}", .{ col_id, d.id }) catch return;
+            const del = arena.print("{{\"action\":\"delete_doc\",\"collection_id\":\"{s}\",\"doc_id\":\"{s}\"}}", .{ col_id, d.id }) catch return;
             _ = kb.call(del) catch continue;
             removed += 1;
         }
@@ -18056,7 +18044,7 @@ fn enrichRunError(arena: std.mem.Allocator, provider_name: []const u8, had_image
         // (`tui/error_hint.zig`), so a 429 names one repair everywhere it
         // surfaces rather than one per surface.
         error_hint.suffix(error_hint.Kind.classify(detail), .cli);
-    return std.fmt.allocPrint(arena, "{s}: {s}{s}", .{ provider_name, detail, suffix }) catch detail;
+    return arena.print("{s}: {s}{s}", .{ provider_name, detail, suffix }) catch detail;
 }
 
 /// Applies a per-run temperature/top_p override to `provider`, which is a
@@ -18138,7 +18126,7 @@ fn handleRun(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config, envi
     // headless /goal POST has a card even without the web mirror.
     const raw_goal_condition = goalSlashIntent(req.task);
     if (raw_goal_condition) |cond| {
-        if (std.fmt.allocPrint(arena, "{{\"objective\":{f}}}", .{std.json.fmt(cond, .{})}) catch null) |inp| {
+        if (arena.print("{{\"objective\":{f}}}", .{std.json.fmt(cond, .{})}) catch null) |inp| {
             if (toolJson(io, gpa, arena, cfg, environ_map, "goal_add", inp) catch null) |raw| {
                 if (std.json.parseFromSliceLeaky(std.json.Value, arena, raw, .{ .ignore_unknown_fields = true }) catch null) |parsed| {
                     if (parsed == .object) {
@@ -18146,7 +18134,7 @@ fn handleRun(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config, envi
                             if (parsed.object.get("goal")) |g| if (g == .object) {
                                 if (g.object.get("id")) |id| if (id == .string) {
                                     const title = utf8.cap(cond, 512);
-                                    const bi = std.fmt.allocPrint(arena, "{{\"op\":\"create\",\"title\":{f},\"column\":\"ready\",\"goal\":{f}}}", .{ std.json.fmt(title, .{}), std.json.fmt(id.string, .{}) }) catch null;
+                                    const bi = arena.print("{{\"op\":\"create\",\"title\":{f},\"column\":\"ready\",\"goal\":{f}}}", .{ std.json.fmt(title, .{}), std.json.fmt(id.string, .{}) }) catch null;
                                     if (bi) |bin| _ = toolJson(io, gpa, arena, cfg, environ_map, "kanban", bin) catch null;
                                 };
                             };
@@ -18220,7 +18208,7 @@ fn handleRun(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config, envi
                 if (!(std.ascii.isAlphanumeric(c) or c == '-' or c == '_')) break false;
             } else true;
             if (!slug_ok) continue;
-            const col_path = std.fmt.allocPrint(arena, "state/knowledge/{s}.json", .{cid}) catch continue;
+            const col_path = arena.print("state/knowledge/{s}.json", .{cid}) catch continue;
             const col_raw = std.Io.Dir.cwd().readFileAlloc(io, col_path, arena, .limited(4 << 20)) catch continue;
             // The guest owns the store, so the record is the guest's
             // declaration rather than a copy: a field added there has to
@@ -18230,7 +18218,7 @@ fn handleRun(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config, envi
             for (col.docs) |d| {
                 if (kb_buf.items.len > 100_000) break;
                 if (kb_buf.items.len > knowledge_prefix_len) kb_buf.appendSlice(arena, "\n\n") catch continue;
-                const header = std.fmt.allocPrint(arena, "[Knowledge: {s} / {s}]\n", .{
+                const header = arena.print("[Knowledge: {s} / {s}]\n", .{
                     prompt_fence.neutralize(arena, col.title),
                     prompt_fence.neutralize(arena, d.name),
                 }) catch continue;
@@ -18352,7 +18340,7 @@ fn handleRun(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config, envi
             return;
         };
         var tag_buf: [48]u8 = undefined;
-        const wt_id = std.fmt.allocPrint(gpa, "webui-{d}-{s}", .{ std.Io.Timestamp.now(io, .real).nanoseconds, worktree_mod.branchInstanceTag(&tag_buf, selfInstanceId(cfg)) }) catch {
+        const wt_id = gpa.print("webui-{d}-{s}", .{ std.Io.Timestamp.now(io, .real).nanoseconds, worktree_mod.branchInstanceTag(&tag_buf, selfInstanceId(cfg)) }) catch {
             respond(stream, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"out of memory\"}");
             return;
         };
@@ -18377,7 +18365,7 @@ fn handleRun(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config, envi
             .created = @intCast(@divTrunc(std.Io.Timestamp.now(io, .real).nanoseconds, 1_000_000_000)),
         });
         if (resolved.goal_id) |gid| markGoalWorktree(io, gpa, arena, cfg, environ_map, gid, created.branch);
-        final_task = std.fmt.allocPrint(arena,
+        final_task = arena.print(
             \\You are on a worktree run: this run lives in a separate git worktree on branch "{s}" (path {s}, based on "{s}"), isolated from the shared checkout. Make your edits, test, and commit here.
             \\
             \\{s}
@@ -18415,7 +18403,7 @@ fn handleRun(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config, envi
     // names no provider keeps the configured default and its fallback chain.
     if (req.provider.len > 0 and run_cfg.agent.backend.len == 0) {
         if (providers.unusableReason(arena, environ_map, provider, io)) |reason| {
-            const err_body = std.fmt.allocPrint(arena, "{{\"ok\":false,\"error\":\"provider '{s}' is not callable from this server: {s}\"}}", .{ provider.name, reason }) catch
+            const err_body = arena.print("{{\"ok\":false,\"error\":\"provider '{s}' is not callable from this server: {s}\"}}", .{ provider.name, reason }) catch
                 "{\"ok\":false,\"error\":\"provider is not callable from this server\"}";
             respond(stream, 400, "Bad Request", err_body);
             return;
@@ -18519,13 +18507,12 @@ fn handleRun(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config, envi
         // 400d a perfectly serviceable backend run whenever the configured LLM
         // happened to be text-only, which is the default here.
         if (run_cfg.agent.backend.len == 0 and !imageAttachmentsSupported(provider.activeModel())) {
-            const reason = std.fmt.allocPrint(
-                arena,
+            const reason = arena.print(
                 "the selected model {s}/{s} does not declare vision support (the image_in capability); attach the image to a vision-capable model, or add image_in to that model's capabilities in config if it does accept images",
                 .{ provider.name, provider.default_model },
             ) catch null;
             const err_body = if (reason) |r|
-                std.fmt.allocPrint(arena, "{{\"ok\":false,\"error\":\"{s}\"}}", .{r}) catch null
+                arena.print("{{\"ok\":false,\"error\":\"{s}\"}}", .{r}) catch null
             else
                 null;
             respond(stream, 400, "Bad Request", err_body orelse "{\"ok\":false,\"error\":\"the selected model does not support image attachments\"}");
@@ -18690,7 +18677,7 @@ fn handleRun(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config, envi
         // routed to a fallback provider, say so, the user asked for model X
         // and is getting model Y, and should not have to guess why.
         if (used_fallback) |fb| {
-            writeStreamEvent(stream.socket.handle, "status", .{ .message = std.fmt.allocPrint(arena, "The selected provider cannot take the image; using '{s}' instead.", .{fb}) catch "Using a fallback provider for the image." });
+            writeStreamEvent(stream.socket.handle, "status", .{ .message = arena.print("The selected provider cannot take the image; using '{s}' instead.", .{fb}) catch "Using a fallback provider for the image." });
         }
         // Tells the client which goal (explicit or auto-steered) is behind
         // this turn, if any, the client has no other way to know an
@@ -18729,7 +18716,7 @@ fn handleRun(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config, envi
                 return;
             };
             loop_outcome = outcome;
-            writeStreamEvent(stream.socket.handle, "status", .{ .message = std.fmt.allocPrint(arena, "Goal loop {s} after {d} turn(s): {s}", .{ @tagName(outcome.verdict), outcome.turns, outcome.reason }) catch "Goal loop finished." });
+            writeStreamEvent(stream.socket.handle, "status", .{ .message = arena.print("Goal loop {s} after {d} turn(s): {s}", .{ @tagName(outcome.verdict), outcome.turns, outcome.reason }) catch "Goal loop finished." });
             break :blk answers.items;
         } else if (run_cfg.agent.backend.len > 0) blk: {
             const answer = runCodingBackendCtx(io, gpa, arena, environ_map, &run_cfg, &reg, final_task, backend_images) catch |err| {
@@ -18782,7 +18769,7 @@ fn handleRun(io: std.Io, gpa: std.mem.Allocator, cfg: *const config.Config, envi
         // say so on the stream: the run must not finish looking like the
         // provider that never answered.
         if (!std.mem.eql(u8, a.provider.name, provider.name)) {
-            writeStreamEvent(stream.socket.handle, "status", .{ .message = std.fmt.allocPrint(arena, "Served by fallback provider '{s}' — '{s}' did not answer.", .{ a.provider.name, provider.name }) catch "Served by a fallback provider." });
+            writeStreamEvent(stream.socket.handle, "status", .{ .message = arena.print("Served by fallback provider '{s}' — '{s}' did not answer.", .{ a.provider.name, provider.name }) catch "Served by a fallback provider." });
         }
         // Otherwise the answer was already streamed via runStreamDelta; a
         // structured "done" event carries the turn's stats, then the
@@ -18974,12 +18961,12 @@ fn respond(stream: std.Io.net.Stream, status: u16, reason: []const u8, body: []c
     const allow_hdr = if (!allow_safe)
         ""
     else
-        std.fmt.bufPrint(&abuf, "Allow: {s}\r\n", .{response_allow}) catch "";
+        std.mem.print(&abuf, "Allow: {s}\r\n", .{response_allow}) catch "";
     response_allow = "";
     const hdr = if (request_id.len > 0)
-        std.fmt.bufPrint(&hbuf, "HTTP/1.1 {d} {s}\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nX-Content-Type-Options: nosniff\r\n{s}X-Request-ID: {s}\r\n{s}\r\n", .{ status, reason, body.len, allow_hdr, request_id, connHeader() }) catch return
+        std.mem.print(&hbuf, "HTTP/1.1 {d} {s}\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nX-Content-Type-Options: nosniff\r\n{s}X-Request-ID: {s}\r\n{s}\r\n", .{ status, reason, body.len, allow_hdr, request_id, connHeader() }) catch return
     else
-        std.fmt.bufPrint(&hbuf, "HTTP/1.1 {d} {s}\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nX-Content-Type-Options: nosniff\r\n{s}{s}\r\n", .{ status, reason, body.len, allow_hdr, connHeader() }) catch return;
+        std.mem.print(&hbuf, "HTTP/1.1 {d} {s}\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nX-Content-Type-Options: nosniff\r\n{s}{s}\r\n", .{ status, reason, body.len, allow_hdr, connHeader() }) catch return;
     raw_http.writeAllFd(stream.socket.handle, hdr);
     // RFC 9110 9.3.2: a HEAD response carries the headers the GET would carry,
     // Content-Length included, and none of the content. This used to write the
@@ -19218,7 +19205,7 @@ fn respondHtmlGz(gpa: std.mem.Allocator, stream: std.Io.net.Stream, body: []cons
     if (ifNoneMatchHits(headers_raw, etag)) {
         request_status = 304;
         var hbuf: [256]u8 = undefined;
-        const hdr = std.fmt.bufPrint(&hbuf, "HTTP/1.1 304 Not Modified\r\nETag: {s}\r\nVary: Accept-Encoding\r\nCache-Control: no-cache\r\n{s}\r\n", .{ etag, connHeader() }) catch return;
+        const hdr = std.mem.print(&hbuf, "HTTP/1.1 304 Not Modified\r\nETag: {s}\r\nVary: Accept-Encoding\r\nCache-Control: no-cache\r\n{s}\r\n", .{ etag, connHeader() }) catch return;
         raw_http.writeAllFd(stream.socket.handle, hdr);
         return;
     }
@@ -19227,7 +19214,7 @@ fn respondHtmlGz(gpa: std.mem.Allocator, stream: std.Io.net.Stream, body: []cons
     request_status = 200;
     const encoding: []const u8 = if (gzipped != null) "Content-Encoding: gzip\r\n" else "";
     var hbuf: [4096]u8 = undefined;
-    const hdr = std.fmt.bufPrint(&hbuf, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {d}\r\n{s}ETag: {s}\r\nVary: Accept-Encoding\r\nContent-Security-Policy: {s}\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-cache\r\n{s}\r\n", .{ out.len, encoding, etag, csp, connHeader() }) catch return;
+    const hdr = std.mem.print(&hbuf, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {d}\r\n{s}ETag: {s}\r\nVary: Accept-Encoding\r\nContent-Security-Policy: {s}\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-cache\r\n{s}\r\n", .{ out.len, encoding, etag, csp, connHeader() }) catch return;
     raw_http.writeAllFd(stream.socket.handle, hdr);
     if (!request_head) raw_http.writeAllFd(stream.socket.handle, out);
 }
@@ -19254,7 +19241,7 @@ fn respondCompressible(arena: std.mem.Allocator, stream: std.Io.net.Stream, acce
     const out = gzipped orelse body;
     const encoding: []const u8 = if (gzipped != null) "Content-Encoding: gzip\r\n" else "";
     var hbuf: [4096]u8 = undefined;
-    const hdr = std.fmt.bufPrint(&hbuf, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {d}\r\n{s}Vary: Accept-Encoding\r\nX-Content-Type-Options: nosniff\r\n{s}\r\n", .{ out.len, encoding, connHeader() }) catch return;
+    const hdr = std.mem.print(&hbuf, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {d}\r\n{s}Vary: Accept-Encoding\r\nX-Content-Type-Options: nosniff\r\n{s}\r\n", .{ out.len, encoding, connHeader() }) catch return;
     raw_http.writeAllFd(stream.socket.handle, hdr);
     if (!request_head) raw_http.writeAllFd(stream.socket.handle, out);
 }
@@ -19280,7 +19267,7 @@ fn respondRevalidatable(arena: std.mem.Allocator, stream: std.Io.net.Stream, hea
     if (ifNoneMatchHits(headers_raw, etag)) {
         request_status = 304;
         var hbuf304: [256]u8 = undefined;
-        const hdr304 = std.fmt.bufPrint(&hbuf304, "HTTP/1.1 304 Not Modified\r\nETag: {s}\r\nVary: Accept-Encoding\r\nCache-Control: no-cache\r\n{s}\r\n", .{ etag, connHeader() }) catch return;
+        const hdr304 = std.mem.print(&hbuf304, "HTTP/1.1 304 Not Modified\r\nETag: {s}\r\nVary: Accept-Encoding\r\nCache-Control: no-cache\r\n{s}\r\n", .{ etag, connHeader() }) catch return;
         raw_http.writeAllFd(stream.socket.handle, hdr304);
         return;
     }
@@ -19293,7 +19280,7 @@ fn respondRevalidatable(arena: std.mem.Allocator, stream: std.Io.net.Stream, hea
     const encoding: []const u8 = if (gzipped != null) "Content-Encoding: gzip\r\n" else "";
     var hbuf: [512]u8 = undefined;
     request_status = 200;
-    const hdr = std.fmt.bufPrint(&hbuf, "HTTP/1.1 200 OK\r\nContent-Type: {s}\r\nContent-Length: {d}\r\n{s}ETag: {s}\r\nVary: Accept-Encoding\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\n{s}\r\n", .{ content_type, out.len, encoding, etag, connHeader() }) catch return;
+    const hdr = std.mem.print(&hbuf, "HTTP/1.1 200 OK\r\nContent-Type: {s}\r\nContent-Length: {d}\r\n{s}ETag: {s}\r\nVary: Accept-Encoding\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\n{s}\r\n", .{ content_type, out.len, encoding, etag, connHeader() }) catch return;
     raw_http.writeAllFd(stream.socket.handle, hdr);
     if (!request_head) raw_http.writeAllFd(stream.socket.handle, out);
 }
@@ -19319,7 +19306,7 @@ fn respondStatic(gpa: std.mem.Allocator, stream: std.Io.net.Stream, body: []cons
     if (ifNoneMatchHits(headers_raw, etag)) {
         request_status = 304;
         var hbuf: [256]u8 = undefined;
-        const hdr = std.fmt.bufPrint(&hbuf, "HTTP/1.1 304 Not Modified\r\nETag: {s}\r\nVary: Accept-Encoding\r\nCache-Control: {s}\r\n{s}\r\n", .{ etag, cache_control, connHeader() }) catch return;
+        const hdr = std.mem.print(&hbuf, "HTTP/1.1 304 Not Modified\r\nETag: {s}\r\nVary: Accept-Encoding\r\nCache-Control: {s}\r\n{s}\r\n", .{ etag, cache_control, connHeader() }) catch return;
         raw_http.writeAllFd(stream.socket.handle, hdr);
         return;
     }
@@ -19328,7 +19315,7 @@ fn respondStatic(gpa: std.mem.Allocator, stream: std.Io.net.Stream, body: []cons
     const out = gzipped orelse body;
     request_status = 200;
     const encoding = if (gzipped != null) "Content-Encoding: gzip\r\n" else "";
-    const hdr = std.fmt.bufPrint(&hbuf, "HTTP/1.1 200 OK\r\nContent-Type: {s}\r\nContent-Length: {d}\r\n{s}ETag: {s}\r\nVary: Accept-Encoding\r\nCache-Control: {s}\r\nX-Content-Type-Options: nosniff\r\n{s}\r\n", .{ content_type, out.len, encoding, etag, cache_control, connHeader() }) catch return;
+    const hdr = std.mem.print(&hbuf, "HTTP/1.1 200 OK\r\nContent-Type: {s}\r\nContent-Length: {d}\r\n{s}ETag: {s}\r\nVary: Accept-Encoding\r\nCache-Control: {s}\r\nX-Content-Type-Options: nosniff\r\n{s}\r\n", .{ content_type, out.len, encoding, etag, cache_control, connHeader() }) catch return;
     raw_http.writeAllFd(stream.socket.handle, hdr);
     if (!request_head) raw_http.writeAllFd(stream.socket.handle, out);
 }
@@ -19470,7 +19457,7 @@ test "a task the shell split is an extra argument, not a broken flag" {
     // and used to be replaced wholesale by "error: invalid command line" -
     // which names neither the argument nor the mistake, so the flags right
     // before it look like the culprits.
-    const tail = "iterations list under the spec.\n" ** 40;
+    const tail = std.mem.asBytes(&@as([40]["iterations list under the spec.\n".len]u8, @splat("iterations list under the spec.\n".*)));
     var diag: []const u8 = "";
     try std.testing.expectError(error.ExtraTask, parse(&.{ "clanker", "run", "--worktree", "--goal", "g1", "take care of this: ", tail }, &diag));
     try std.testing.expectEqualStrings(tail, diag);
@@ -19497,7 +19484,7 @@ test "a rejected argument is quoted back in one readable line" {
     // A long line is cut on a codepoint boundary: these prompts are full of
     // em dashes and arrows, and half a sequence renders as a replacement
     // character right where the caller is trying to recognize their own text.
-    const straddling = ("x" ** (elide_limit - 1)) ++ "—tail";
+    const straddling = (&@as([elide_limit - 1]u8, @splat('x'))) ++ "—tail";
     const cut = elideArg(&buf, straddling);
     try std.testing.expect(std.unicode.utf8ValidateSlice(cut));
     try std.testing.expect(std.mem.endsWith(u8, cut, "…"));
@@ -19509,7 +19496,7 @@ test "an oversized usage message is truncated, never blanked" {
     // values now, but a message that outgrows the buffer must still say what
     // it can. Anything is more use than "invalid command line".
     var buf: [64]u8 = undefined;
-    const line = renderUsageError(&buf, "unrecognized argument '{s}'", .{"y" ** 200});
+    const line = renderUsageError(&buf, "unrecognized argument '{s}'", .{&@as([200]u8, @splat('y'))});
     try std.testing.expect(std.mem.startsWith(u8, line, "error: unrecognized argument 'yyy"));
     try std.testing.expect(std.mem.endsWith(u8, line, "…\n"));
     try std.testing.expect(line.len <= buf.len);
@@ -19746,7 +19733,7 @@ test "a rebuild is recognised by this platform's own executable header" {
     const elf = "\x7fELF";
     const macho64 = "\xcf\xfa\xed\xfe";
     const fat = "\xca\xfe\xba\xbe";
-    switch (builtin.os.tag) {
+    switch (builtin.target.os.tag) {
         .macos, .ios, .tvos, .watchos, .visionos => {
             try std.testing.expect(looksLikeExecutable(macho64));
             try std.testing.expect(looksLikeExecutable(fat));
@@ -19791,7 +19778,7 @@ test "the hot-reload watcher runs on this platform instead of killing the proces
     // HotReload stats through Dir.cwd(), so it needs a path relative to the
     // same cwd that std.testing.tmpDir already resolved .zig-cache against,
     // not one relative to the tmp dir handle.
-    const exe_path = try std.fmt.allocPrint(arena, ".zig-cache/tmp/{s}/pretend-clanker", .{tmp.sub_path});
+    const exe_path = try arena.print(".zig-cache/tmp/{s}/pretend-clanker", .{tmp.sub_path});
 
     const hr = HotReload.start(arena, io, std.heap.page_allocator, exe_path, &.{"serve"}) orelse
         return error.WatcherThreadDidNotStart;
@@ -20113,7 +20100,7 @@ test "every option can render its own help" {
         const prefix = "usage: clanker ";
         const usage_line = help[prefix.len..std.mem.findScalar(u8, help, '\n').?];
         var expected_buf: [64]u8 = undefined;
-        const expected = try std.fmt.bufPrint(&expected_buf, "{s} -h", .{primaryFlagName(flag)});
+        const expected = try std.mem.print(&expected_buf, "{s} -h", .{primaryFlagName(flag)});
         try std.testing.expectEqualStrings(expected, usage_line);
         var lines = std.mem.splitScalar(u8, help, '\n');
         while (lines.next()) |line| try std.testing.expect(line.len <= 80);
@@ -21196,11 +21183,11 @@ test "provider list marks a dead loopback endpoint not usable" {
     var addr = try std.Io.net.IpAddress.parseIp4("127.0.0.1", 0);
     var server = try std.Io.net.IpAddress.listen(&addr, io, .{});
     const port = server.socket.address.getPort();
-    const url = try std.fmt.allocPrint(arena, "http://127.0.0.1:{d}/v1", .{port});
+    const url = try arena.print("http://127.0.0.1:{d}/v1", .{port});
 
     var cfg = config.Config{};
     try cfg.providers.put(arena, "vllm-local", try config.Provider.single(arena, "vllm-local", url, .openai_compat, "m", .{}));
-    const raw = try std.fmt.allocPrint(arena,
+    const raw = try arena.print(
         \\{{"ok":true,"default":"vllm-local","providers":[{{"name":"vllm-local","base_url":"{s}","models":[{{"name":"m"}}]}}]}}
     , .{url});
 
@@ -21221,7 +21208,7 @@ test "overlayCodingBackends lists PATH-installed CLIs in their own group" {
     defer env.deinit();
     const file = try tenv.tmp.dir.createFile(io, "grok", .{});
     file.close(io);
-    const dir_path = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}", .{tenv.tmp.sub_path});
+    const dir_path = try std.testing.allocator.print(".zig-cache/tmp/{s}", .{tenv.tmp.sub_path});
     defer std.testing.allocator.free(dir_path);
     try env.put("PATH", dir_path);
 
@@ -21336,7 +21323,7 @@ test "a provider that never answers costs the sweep its budget, not the OS conne
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const base_url = try std.fmt.allocPrint(arena, "http://127.0.0.1:{d}", .{port});
+    const base_url = try arena.print("http://127.0.0.1:{d}", .{port});
     const provider = try config.Provider.single(arena, "silent", base_url, .openai_compat, "model-x", .{});
     // The ping's own allocations are abandoned when it is canceled mid-request,
     // so it gets an arena rather than the testing allocator: a canceled HTTP
@@ -21383,7 +21370,7 @@ test "httpGetDeadline gives up on a silent host and names the timeout" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const url = try std.fmt.allocPrint(arena, "http://127.0.0.1:{d}/api.json", .{port});
+    const url = try arena.print("http://127.0.0.1:{d}/api.json", .{port});
     const t0 = std.Io.Timestamp.now(io, .awake);
     const res = httpGetDeadline(io, arena, arena, url, null, 1000);
     const spent = elapsed.sinceSigned(io, t0);
@@ -21666,7 +21653,7 @@ test "webuiAssetTag publishes one tag under concurrent first requests" {
         \\{ "name": "webui", "description": "tag fixture", "wasm": "fixture.wasm" }
     });
     try tmp.dir.writeFile(io, .{ .sub_path = "tools/manifests/fixture.wasm", .data = "\x00asm fixture bytes for the tag" });
-    const dir_path = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}/tools/manifests", .{tmp.sub_path});
+    const dir_path = try std.testing.allocator.print(".zig-cache/tmp/{s}/tools/manifests", .{tmp.sub_path});
     defer std.testing.allocator.free(dir_path);
 
     var cfg = config.Config{};
@@ -22051,7 +22038,7 @@ fn cmdWorkflow(init: std.process.Init, opts: Options) !void {
         if (list.len == 0) {
             try writeStdOut(io, "no workflows found");
             var buf: [512]u8 = undefined;
-            const msg = std.fmt.bufPrint(&buf, " in {s}/ (add markdown files there)\n", .{cfg.agent.workflows_dir}) catch ".\n";
+            const msg = std.mem.print(&buf, " in {s}/ (add markdown files there)\n", .{cfg.agent.workflows_dir}) catch ".\n";
             try writeStdOut(io, msg);
             return;
         }
@@ -22062,9 +22049,9 @@ fn cmdWorkflow(init: std.process.Init, opts: Options) !void {
             const desc = json_util.strFieldOrEmpty(item.object, "description");
             var buf: [1024]u8 = undefined;
             const line = if (hint.len > 0)
-                std.fmt.bufPrint(&buf, "{s} {s}: {s}\n", .{ name, hint, desc }) catch continue
+                std.mem.print(&buf, "{s} {s}: {s}\n", .{ name, hint, desc }) catch continue
             else
-                std.fmt.bufPrint(&buf, "{s}: {s}\n", .{ name, desc }) catch continue;
+                std.mem.print(&buf, "{s}: {s}\n", .{ name, desc }) catch continue;
             try writeStdOut(io, line);
         }
         return;
@@ -22139,7 +22126,7 @@ test "every webui asset except app.js has its own cache kind" {
     try std.testing.expect(webuiRenderCache(.slash) != webuiRenderCache(.js));
     try std.testing.expect(webuiGzipCache(.slash) != webuiGzipCache(.js));
 
-    var seen = [_]bool{false} ** std.enums.values(WebuiAssetKind).len;
+    var seen: [std.enums.values(WebuiAssetKind).len]bool = @splat(false);
     for (webui_asset_paths) |p| {
         const k = webuiAssetKind(p);
         if (std.mem.eql(u8, p, "/webui/app.js")) {
@@ -22147,7 +22134,7 @@ test "every webui asset except app.js has its own cache kind" {
             continue;
         }
         try std.testing.expect(k != .js);
-        const idx = @intFromEnum(k);
+        const idx = @backingInt(k);
         if (seen[idx]) {
             std.debug.print("webui asset {s} shares cache kind {s}\n", .{ p, @tagName(k) });
             return error.AliasedWebuiCache;
@@ -22180,7 +22167,7 @@ test "no vendored JS file exists that the vendor routes have never heard of" {
 
     for (vendor_assets) |asset| {
         var path_buf: [64]u8 = undefined;
-        const rel = try std.fmt.bufPrint(&path_buf, "ui/vendor/{s}", .{asset.name});
+        const rel = try std.mem.print(&path_buf, "ui/vendor/{s}", .{asset.name});
         var f = std.Io.Dir.cwd().openFile(io, rel, .{}) catch {
             std.debug.print("ui/vendor/{s} is listed but missing on disk\n", .{asset.name});
             return error.MissingVendorFile;
@@ -22315,7 +22302,7 @@ fn routeCapture(buf: []u8, request: []const u8) ![]const u8 {
 }
 
 fn testRequest(buf: []u8, method: []const u8, target: []const u8) ![]const u8 {
-    return std.fmt.bufPrint(buf, "{s} {s} HTTP/1.1\r\nHost: 127.0.0.1:{d}\r\n\r\n", .{ method, target, test_route_port });
+    return std.mem.print(buf, "{s} {s} HTTP/1.1\r\nHost: 127.0.0.1:{d}\r\n\r\n", .{ method, target, test_route_port });
 }
 
 test "respond omits a header-unsafe correlation id instead of splitting the response" {
@@ -22433,7 +22420,7 @@ test "HEAD reaches an /api route and answers what the GET would, minus the body"
     const get_body = get_out[get_sep + 4 ..];
     try std.testing.expect(get_body.len > 0);
     var len_buf: [48]u8 = undefined;
-    const declared = try std.fmt.bufPrint(&len_buf, "Content-Length: {d}\r\n", .{get_body.len});
+    const declared = try std.mem.print(&len_buf, "Content-Length: {d}\r\n", .{get_body.len});
     try std.testing.expect(std.mem.find(u8, head_out, declared) != null);
 
     // Not one route special-cased: the rewrite sits ahead of the whole chain,
@@ -22568,7 +22555,7 @@ test "the saturation 503 is counted, logged, and does not inherit the last reque
     const body = out[sep + 4 ..];
     try std.testing.expectEqualStrings("{\"ok\":false,\"error\":\"too many concurrent connections\"}", body);
     var len_buf: [48]u8 = undefined;
-    const declared = try std.fmt.bufPrint(&len_buf, "Content-Length: {d}\r\n", .{body.len});
+    const declared = try std.mem.print(&len_buf, "Content-Length: {d}\r\n", .{body.len});
     try std.testing.expect(std.mem.find(u8, out, declared) != null);
     // And the stale keep-alive flag must not promise reuse of a socket
     // `serveConnection` closes on the very next line.
@@ -22685,7 +22672,7 @@ test "the document CSP carries the import map's own hash" {
     std.crypto.hash.sha2.Sha256.hash(map_json, &digest, .{});
     var b64_buf: [64]u8 = undefined;
     const b64 = std.base64.standard.Encoder.encode(&b64_buf, &digest);
-    const want = try std.fmt.allocPrint(std.testing.allocator, "'sha256-{s}'", .{b64});
+    const want = try std.testing.allocator.print("'sha256-{s}'", .{b64});
     defer std.testing.allocator.free(want);
     try std.testing.expect(std.mem.find(u8, csp, want) != null);
     // The rest of the policy survives untouched around the inserted hash.
@@ -22706,12 +22693,12 @@ test "every vendored file is reachable at the path it is served from" {
     // and leave those bytes unserved and untagged).
     for (vendor_assets, 0..) |asset, i| {
         var buf: [96]u8 = undefined;
-        const at = try std.fmt.bufPrint(&buf, "{s}{s}", .{ vendor_path_prefix, asset.name });
+        const at = try std.mem.print(&buf, "{s}{s}", .{ vendor_path_prefix, asset.name });
         try std.testing.expect(vendorAssetByName(asset.name).? == vendorAsset(at).?);
         for (vendor_assets[0..i]) |earlier| {
             try std.testing.expect(!std.mem.eql(u8, earlier.name, asset.name));
         }
-        try std.testing.expect(vendorAsset(try std.fmt.bufPrint(&buf, "/webui/vendor/nope-{s}", .{asset.name})) == null);
+        try std.testing.expect(vendorAsset(try std.mem.print(&buf, "/webui/vendor/nope-{s}", .{asset.name})) == null);
     }
 }
 
@@ -22738,7 +22725,7 @@ test "no webui module file exists that the asset route has never heard of" {
             if (entry.kind != .file) continue;
             if (!std.mem.endsWith(u8, entry.name, ".js")) continue;
             var buf: [128]u8 = undefined;
-            const path = try std.fmt.bufPrint(&buf, "/webui/{s}/{s}", .{ sub, entry.name });
+            const path = try std.mem.print(&buf, "/webui/{s}/{s}", .{ sub, entry.name });
             if (!isWebuiAssetPath(path)) {
                 std.debug.print("webui module {s} is not in webui_asset_paths; it will 404\n", .{path});
                 return error.UnroutedWebuiModule;
@@ -23006,7 +22993,7 @@ test "reports --help states the caps the reports tool enforces" {
 
     for ([_][]const u8{ "title", "summary", "note", "query" }) |field| {
         var needle_buf: [64]u8 = undefined;
-        const needle = try std.fmt.bufPrint(&needle_buf, "{s} is too long (maximum ", .{field});
+        const needle = try std.mem.print(&needle_buf, "{s} is too long (maximum ", .{field});
         const at = std.mem.find(u8, guest, needle) orelse return error.CapNotEnforced;
         const rest = guest[at + needle.len ..];
         const end = std.mem.findScalar(u8, rest, ' ') orelse return error.CapNotEnforced;

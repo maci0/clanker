@@ -137,7 +137,7 @@ fn waitKey(io: std.Io, gpa: std.mem.Allocator, key: []const u8, rpm: u32) !void 
 /// both `id = "grok-4.6"`) draws from the same budget — the upstream limit
 /// is on the SKU, whatever the config calls it locally.
 fn modelKey(buf: []u8, provider: *const config.Provider) ![]const u8 {
-    return std.fmt.bufPrint(buf, "m:{s}/{s}", .{ provider.name, provider.wireModelName() }) catch
+    return std.mem.print(buf, "m:{s}/{s}", .{ provider.name, provider.wireModelName() }) catch
         error.RateLimitKeyTooLong;
 }
 
@@ -157,7 +157,7 @@ pub fn waitFor(io: std.Io, gpa: std.mem.Allocator, provider: *const config.Provi
     if (provider.rpm) |r| {
         if (r > 0) {
             var buf: [256]u8 = undefined;
-            const key = std.fmt.bufPrint(&buf, "p:{s}", .{provider.name}) catch
+            const key = std.mem.print(&buf, "p:{s}", .{provider.name}) catch
                 return error.RateLimitKeyTooLong;
             try waitKey(io, gpa, key, r);
         }

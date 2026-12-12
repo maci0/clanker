@@ -331,7 +331,7 @@ test "blindOrder is a permutation, stable per seed and not the input order" {
     var slots: [4]usize = undefined;
     blindOrder(&slots, seedFrom("compare-1", "why is the sky blue"));
 
-    var seen = [_]bool{false} ** 4;
+    var seen: [4]bool = @splat(false);
     for (slots) |s| {
         try std.testing.expect(s < 4);
         try std.testing.expect(!seen[s]);
@@ -361,7 +361,7 @@ test "blindOrder is a permutation, stable per seed and not the input order" {
     try std.testing.expect(seedFrom("compare-1", "why is the sky blue") != seedFrom("compare-1", "what is the sky blue"));
     try std.testing.expectEqualSlices(usize, &.{ 1, 3, 2, 0 }, &other);
     try std.testing.expect(!std.mem.eql(usize, &slots, &other));
-    var seen_other = [_]bool{false} ** 4;
+    var seen_other: [4]bool = @splat(false);
     for (other) |s| {
         try std.testing.expect(s < 4);
         try std.testing.expect(!seen_other[s]);

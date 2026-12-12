@@ -5,11 +5,8 @@
 #
 # patches/README.md documents patches applied BY HAND to packages under the
 # dependency cache (zig-pkg/, gitignored). A fresh `zig build` fetches
-# pristine upstream tarballs, so none of the patches are active until this
-# script re-applies them: without the vaxis SIGWINCH self-pipe patch,
-# resizing the terminal in `clanker repl` aborts the process (the bug report
-# in docs/reports/), and without the sixel patch the e2e pty journeys fail
-# because the repl never sends the sixel geometry query they answer.
+# pristine upstream tarballs. The patches preserve terminal capabilities
+# and panic recovery, and give zwasm the correct musl worker stack bounds.
 #
 # Idempotent: a patch that is already applied is detected (reverse dry-run)
 # and skipped, so re-running after a `zig build` re-extracted a pristine
@@ -43,14 +40,12 @@ if [ -d "${XDG_CACHE_HOME:-${HOME:-}/.cache}/zig" ]; then roots+=("${XDG_CACHE_H
 
 # Apply order. Order matters:
 # vaxis-winch-self-pipe also edits src/main.zig, which the sixel patch
-# touches, so the README's listing order is the apply order. The zwasm
-# patch is independent of the vaxis set (different package), so its place
-# in the list is arbitrary.
+# touches, so the README listing order is the apply order.
 # Kept as a list rather than a directory glob because a glob would sort
 # lexically and apply the winch patch before the sixel one. The list is
 # checked against patches/*.patch below, so a patch that lands without a
 # line here fails loudly instead of being silently skipped.
-order=(vaxis-sixel-graphics vaxis-ss3-keypad-enter vaxis-winch-self-pipe zwasm-lazy-mem-cksum)
+order=(vaxis-sixel-graphics vaxis-ss3-keypad-enter vaxis-winch-self-pipe zwasm-musl-worker-stack)
 
 # patches/<name>.patch -> the dependency it belongs to: everything before the
 # first `-` in its name, the same rule the dep-patches gate applies

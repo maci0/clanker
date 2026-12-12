@@ -157,8 +157,8 @@ pub fn resolve(env: Env, spec: Spec, provider: *const config.Provider) !Credenti
                 // Refresh tokens commonly rotate on use. Serialize across
                 // clanker processes, then reload: another process may have
                 // refreshed while this one waited for the lock.
-                const lock_dir = try std.fmt.allocPrint(oauth_arena, "{s}/oauth", .{env.state_dir});
-                const lock_name = try std.fmt.allocPrint(oauth_arena, "{s}.refresh", .{plugin.name});
+                const lock_dir = try oauth_arena.print("{s}/oauth", .{env.state_dir});
+                const lock_name = try oauth_arena.print("{s}.refresh", .{plugin.name});
                 var guard = file_lock.acquire(env.io, env.state_base, lock_dir, lock_name, env.gpa);
                 defer guard.release();
                 // Re-read the clock inside the lock. `now_ms` was sampled
@@ -182,7 +182,7 @@ pub fn resolve(env: Env, spec: Spec, provider: *const config.Provider) !Credenti
             errdefer if (account_id.len > 0) env.gpa.free(account_id);
             return .{
                 .value = tok,
-                .bearer = try std.fmt.allocPrint(env.gpa, "Bearer {s}", .{tok}),
+                .bearer = try env.gpa.print("Bearer {s}", .{tok}),
                 .strategy = .oauth_refresh,
                 .owns_value = true,
                 .account_id = account_id,
@@ -199,7 +199,7 @@ pub fn resolve(env: Env, spec: Spec, provider: *const config.Provider) !Credenti
         errdefer env.gpa.free(tok);
         return .{
             .value = tok,
-            .bearer = try std.fmt.allocPrint(env.gpa, "Bearer {s}", .{tok}),
+            .bearer = try env.gpa.print("Bearer {s}", .{tok}),
             .strategy = strategy,
             .owns_value = true,
             .quota_project = quotaProject(spec, provider),
@@ -222,7 +222,7 @@ pub fn resolve(env: Env, spec: Spec, provider: *const config.Provider) !Credenti
     };
     if (raw) |k| return .{
         .value = k,
-        .bearer = try std.fmt.allocPrint(env.gpa, "Bearer {s}", .{k}),
+        .bearer = try env.gpa.print("Bearer {s}", .{k}),
         .strategy = strategy,
         .quota_project = quotaProject(spec, provider),
     };

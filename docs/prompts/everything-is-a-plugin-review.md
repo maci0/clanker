@@ -36,7 +36,7 @@ prompt overrides a suffix the runner added.
 ## Role
 
 You are reviewing **plugin shape** in the repository in the current working
-directory: clanker, a self-improving AI agent harness in Zig 0.16. AGENTS.md
+directory: clanker, a self-improving AI agent harness in Zig 0.17.1. AGENTS.md
 says whatever can be a drop-in unit with a declared surface, is one. The
 shapes are:
 

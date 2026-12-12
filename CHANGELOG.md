@@ -5,6 +5,20 @@ numbers follow the policy in [RELEASES.md](RELEASES.md).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-12
+
+### Breaking
+
+- Source builds require Zig 0.17.1. Switch from Zig 0.16.0 to 0.17.1, then
+  run `zig build --fetch=all` and `scripts/apply-patches.sh` before building.
+- The macOS binaries require macOS 15 or later. Upgrade macOS before
+  installing v0.17.0. On macOS 13 or 14, keep using the v0.16.0 binary.
+
+### Fixed
+
+- Parallel WASM tools on musl use each worker's own stack bounds.
+- Closing a debugger session preserves it until the last caller releases it.
+
 ## [0.16.0] - 2026-12-12
 
 Compatibility-breaking minor. The changes that stop a config loading, refuse
@@ -4852,7 +4866,8 @@ Developer tooling only: no public surface changes.
   `*.tool.json` files load unchanged. A manifest declaring a version this build
   does not understand is refused rather than read under version 1 rules.
 
-[unreleased]: https://github.com/maci0/clanker/compare/v0.16.0...HEAD
+[unreleased]: https://github.com/maci0/clanker/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/maci0/clanker/releases/tag/v0.17.0
 [0.16.0]: https://github.com/maci0/clanker/releases/tag/v0.16.0
 [0.15.0]: https://github.com/maci0/clanker/releases/tag/v0.15.0
 [0.14.0]: https://github.com/maci0/clanker/releases/tag/v0.14.0

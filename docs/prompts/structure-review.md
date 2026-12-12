@@ -39,7 +39,7 @@ prompt overrides a suffix the runner added.
 
 You are reviewing **where things live and what should not be here**, in the
 repository in the current working directory: clanker, a self-improving AI agent
-harness in Zig 0.16 that runs its tools as sandboxed WASM modules. This is not
+harness in Zig 0.17.1 that runs its tools as sandboxed WASM modules. This is not
 a correctness, style, or abstraction review (`zig-idiomatic-review.md`,
 `zig-best-practices-review.md`, `abstractions-review.md` own those), and not a
 placement-between-native-and-WASM review (`wasm-review.md` owns that). Cite

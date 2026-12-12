@@ -47,7 +47,7 @@ fn listAll(out: *lib.Out) !void {
             const name = item.string;
             if (name.len == 0 or name[name.len - 1] == '/') continue;
             if (!view.validName(name)) continue;
-            const path = try std.fmt.allocPrint(lib.alloc, "{s}/{s}", .{ logs_dir, name });
+            const path = try lib.alloc.print("{s}/{s}", .{ logs_dir, name });
             const st_raw = lib.fsStat(path) catch continue;
             const st = std.json.parseFromSliceLeaky(std.json.Value, lib.alloc, st_raw, .{}) catch continue;
             const size = statSize(st) orelse continue;
@@ -71,7 +71,7 @@ fn tailOne(out: *lib.Out, name: []const u8) !void {
     // tell a missing or non-file name from a log: listing every name in
     // state/logs/ just to confirm this one exists was a full directory
     // walk on every tail (the web log view).
-    const path = try std.fmt.allocPrint(lib.alloc, "{s}/{s}", .{ logs_dir, name });
+    const path = try lib.alloc.print("{s}/{s}", .{ logs_dir, name });
     const st_raw = lib.fsStat(path) catch |err| switch (err) {
         error.NotFound => return lib.fail(out, "no such log"),
         else => return lib.failErr(out, err, "reading the log"),

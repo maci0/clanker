@@ -1,6 +1,6 @@
-# Agent prompt: Zig idiomatic code review (clanker / Zig 0.16)
+# Agent prompt: Zig idiomatic code review (clanker / Zig 0.17.1)
 
-Your goal is to find code that fights Zig 0.16 idiom: allocator handling, error sets, comptime, slices, and hot-path shape.
+Your goal is to find code that fights Zig 0.17.1 idiom: allocator handling, error sets, comptime, slices, and hot-path shape.
 
 ---
 
@@ -65,7 +65,7 @@ zero real ones.
 
 ## Non-negotiable constraints
 
-- **Zig 0.16+** only. No pre-0.16 shims, no "works on 0.15" patterns.
+- **Zig 0.17.1** only. Use the APIs of the pinned compiler.
 - **No em dashes. No AI attribution** in commits, docs, comments, or PRs.
 - **`std.Io` for I/O**: `std.Io.Dir` / `File` / `Threaded`, `std.mem`,
   `std.fmt`, `std.Thread`. Do not open-code raw `std.posix` loops for
@@ -317,7 +317,7 @@ or error, never `catch unreachable`.
 | Named `const` for sizes/caps | Magic numbers inline (`max_session_tokens`, `parallel_tool_stack_bytes` are the pattern to match) |
 | `[]const u8` for borrowed strings | Owning copies without need |
 
-### 7. Zig 0.16 stdlib abstractions (not OS-specific layers)
+### 7. Zig 0.17.1 stdlib abstractions (not OS-specific layers)
 
 **Principle:** call the **highest stable std abstraction** that does the job.
 Do not drop to `std.posix` because it is "what the kernel wants." clanker
@@ -353,7 +353,7 @@ covers, it's a finding.
 | Domain | Idiomatic (prefer) | Non-idiomatic (avoid in new/touched code) |
 |---|---|---|
 | Files / dirs | `std.Io.Dir` / `File`, `std.Io.Threaded` | Raw `std.posix.open/read/write` for ordinary files |
-| Formatting | `std.fmt.bufPrint` (stack/scratch) or `std.Io.Writer.print` | `allocPrint` in a per-token/per-iteration path |
+| Formatting | `std.mem.print` (stack/scratch) or `std.Io.Writer.print` | Allocator formatting in a per-token/per-iteration path |
 | Mem | `std.mem`, `@memcpy`/`@memset` | Hand-rolled copy that ignores aliasing/overlap |
 | Threads | `std.Thread.spawn` scoped to one bounded batch (as `executeCalls` already does) | Spawning per token or per loop iteration |
 | ArrayList | `.empty` + methods take `allocator` | Pre-0.16 managed-container init styles |
@@ -492,7 +492,7 @@ rg -n 'std\.posix\.' src --type zig
 # Errors
 rg -n 'catch \{\s*\}|catch unreachable' src --type zig
 
-# Zig 0.16 ArrayList style drift
+# Zig 0.17.1 ArrayList style drift
 rg -n 'ArrayList\(' src --type zig
 ```
 
@@ -515,7 +515,7 @@ fn feed(self: *MdStream, w: *std.Io.Writer, chunk: []const u8) void { ... }
 
 ```zig
 fn onToken(delta: []const u8) void {
-    const styled = std.fmt.allocPrint(gpa, "{s}", .{delta}) catch return; // per token!
+    const styled = gpa.print("{s}", .{delta}) catch return; // allocates per token
     ...
 }
 ```

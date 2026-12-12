@@ -142,8 +142,8 @@ fn buildSession(
     var msg: std.ArrayList(u8) = .empty;
     defer msg.deinit(alloc);
 
-    const root_uri = try std.fmt.allocPrint(alloc, "file://{s}", .{cwd});
-    const file_uri = try std.fmt.allocPrint(alloc, "file://{s}/{s}", .{ cwd, file });
+    const root_uri = try alloc.print("file://{s}", .{cwd});
+    const file_uri = try alloc.print("file://{s}/{s}", .{ cwd, file });
 
     msg.clearRetainingCapacity();
     try writeJson(alloc, &msg,
@@ -187,14 +187,14 @@ fn buildSession(
 }
 
 fn writeJson(alloc: std.mem.Allocator, buf: *std.ArrayList(u8), comptime fmt: []const u8, args: anytype) !void {
-    const text = try std.fmt.allocPrint(alloc, fmt, args);
+    const text = try alloc.print(fmt, args);
     defer alloc.free(text);
     try buf.appendSlice(alloc, text);
 }
 
 /// LSP framing: every message carries its byte length.
 fn frame(alloc: std.mem.Allocator, body: *std.ArrayList(u8), payload: []const u8) !void {
-    const header = try std.fmt.allocPrint(alloc, "Content-Length: {d}\r\n\r\n", .{payload.len});
+    const header = try alloc.print("Content-Length: {d}\r\n\r\n", .{payload.len});
     defer alloc.free(header);
     try body.appendSlice(alloc, header);
     try body.appendSlice(alloc, payload);
@@ -219,7 +219,7 @@ fn collectLocations(alloc: std.mem.Allocator, stdout: []const u8, out: *std.Arra
         const char_at = std.mem.find(u8, rest, char_key) orelse continue;
         const character = parseUint(rest[char_at + char_key.len ..]);
 
-        const entry = try std.fmt.allocPrint(alloc, "{s}:{d}:{d}", .{ path, line + 1, character + 1 });
+        const entry = try alloc.print("{s}:{d}:{d}", .{ path, line + 1, character + 1 });
         try out.append(alloc, entry);
         if (out.items.len >= 50) break;
     }
@@ -237,7 +237,7 @@ fn collectSymbols(alloc: std.mem.Allocator, stdout: []const u8, out: *std.ArrayL
         const line_at = std.mem.find(u8, rest, line_key) orelse break;
         const start_line = parseUint(rest[line_at + line_key.len ..]);
 
-        const entry = try std.fmt.allocPrint(alloc, "{s}:{d}", .{ name, start_line + 1 });
+        const entry = try alloc.print("{s}:{d}", .{ name, start_line + 1 });
         try out.append(alloc, entry);
         if (out.items.len >= 50) break;
     }

@@ -154,8 +154,8 @@ pub fn clampBudget(n: u32) u32 {
 /// The project's default (`#general`) room name for a workspace (RFC 0001).
 /// Empty workspace keeps the legacy `board` room so today's log does not move.
 pub fn generalRoomName(arena: std.mem.Allocator, workspace_id: []const u8) ![]const u8 {
-    if (workspace_id.len == 0) return std.fmt.allocPrint(arena, "board", .{});
-    return std.fmt.allocPrint(arena, "ws:{s}", .{workspace_id});
+    if (workspace_id.len == 0) return arena.print("board", .{});
+    return arena.print("ws:{s}", .{workspace_id});
 }
 
 /// The project's per-goal output room name (RFC 0001): a goal's model output
@@ -163,8 +163,8 @@ pub fn generalRoomName(arena: std.mem.Allocator, workspace_id: []const u8) ![]co
 /// transcript; this room is a lossy feed, never a store. For the default
 /// workspace there is no project prefix, so the room is `goal:<goal-id>`.
 pub fn goalRoomName(arena: std.mem.Allocator, workspace_id: []const u8, goal_id: []const u8) ![]const u8 {
-    if (workspace_id.len == 0) return std.fmt.allocPrint(arena, "goal:{s}", .{goal_id});
-    return std.fmt.allocPrint(arena, "ws:{s}:goal:{s}", .{ workspace_id, goal_id });
+    if (workspace_id.len == 0) return arena.print("goal:{s}", .{goal_id});
+    return arena.print("ws:{s}:goal:{s}", .{ workspace_id, goal_id });
 }
 
 /// Applies `patch` to a copy of `goals`. Missing id is an error; a status

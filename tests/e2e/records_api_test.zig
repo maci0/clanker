@@ -7,7 +7,7 @@ const std = @import("std");
 const harness = @import("harness.zig");
 
 fn url(buf: []u8, port: u16, path: []const u8) ![]const u8 {
-    return std.fmt.bufPrint(buf, "http://127.0.0.1:{d}{s}", .{ port, path });
+    return std.mem.print(buf, "http://127.0.0.1:{d}{s}", .{ port, path });
 }
 
 /// A serve on a temp checkout with the record stores scaffolded but empty.

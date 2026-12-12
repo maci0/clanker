@@ -14,7 +14,7 @@ const harness = @import("harness.zig");
 const mock_llm = @import("mock_llm.zig");
 
 fn url(buf: []u8, port: u16, path: []const u8) ![]const u8 {
-    return std.fmt.bufPrint(buf, "http://127.0.0.1:{d}{s}", .{ port, path });
+    return std.mem.print(buf, "http://127.0.0.1:{d}{s}", .{ port, path });
 }
 
 /// The `\x01`-prefixed control line whose `type` is `needle`, without the

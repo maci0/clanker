@@ -38,7 +38,7 @@ pub fn isoDate(unix_seconds: i64, buf: []u8) []const u8 {
     // Formatted through an unsigned year: a signed integer prints a leading
     // `+` under a width specifier, which would put a `+` in every date.
     const year: u32 = if (c.year < 0) 0 else @intCast(c.year);
-    return std.fmt.bufPrint(buf, "{d:0>4}-{d:0>2}-{d:0>2}", .{ year, c.month, c.day }) catch buf[0..0];
+    return std.mem.print(buf, "{d:0>4}-{d:0>2}-{d:0>2}", .{ year, c.month, c.day }) catch buf[0..0];
 }
 
 // ---------------------------------------------------------------- slugs
@@ -95,8 +95,7 @@ pub fn slugDateWarning(
     slug_date: []const u8,
     stamped: []const u8,
 ) ![]const u8 {
-    return std.fmt.allocPrint(
-        alloc,
+    return alloc.print(
         "the slug is dated {s} but the store's UTC date is {s}: records are dated in UTC " ++
             "and the slug is not, so this record contradicts itself. It was created anyway; " ++
             "rename it if the slug is the wrong half.",
@@ -557,7 +556,7 @@ const TldrField = struct { value_start: usize, line_end: usize };
 fn findTldrField(text: []const u8, field: []const u8) ?TldrField {
     const sec = findSection(text, "## TL;DR") orelse return null;
     var marker_buf: [64]u8 = undefined;
-    const marker = std.fmt.bufPrint(&marker_buf, "- **{s}:**", .{field}) catch return null;
+    const marker = std.mem.print(&marker_buf, "- **{s}:**", .{field}) catch return null;
 
     var scan = sec.body_start;
     while (scan < sec.body_end) {
@@ -1104,7 +1103,7 @@ pub fn intersectHits(alloc: std.mem.Allocator, per_term: []const std.json.Value)
                 .integer => |n| n,
                 else => 0,
             };
-            const key = try std.fmt.allocPrint(alloc, "{s}:{d}", .{ f, line });
+            const key = try alloc.print("{s}:{d}", .{ f, line });
             if (seen.contains(key)) continue;
             try seen.put(alloc, key, {});
             try out.append(hit);
@@ -1289,7 +1288,7 @@ test "labelFrom and statusFrom agree on one vocabulary" {
     for ([_][]const u8{ "draft", "in_progress", "shipped" }) |wanted| {
         const label = labelFrom(wanted, &vocabulary).?;
         var buf: [64]u8 = undefined;
-        const text = std.fmt.bufPrint(&buf, "## Status\n\n{s}. Written by the status action.\n", .{label}) catch unreachable;
+        const text = std.mem.print(&buf, "## Status\n\n{s}. Written by the status action.\n", .{label}) catch unreachable;
         try std.testing.expectEqualStrings(label, statusFrom(text, &vocabulary));
     }
 }
@@ -1935,7 +1934,7 @@ pub const missing_tool_marker = "missing-clanker-tool-";
 pub fn markMissingToolSlug(alloc: std.mem.Allocator, slug: []const u8) ![]const u8 {
     const rest = slug[11..];
     if (std.mem.startsWith(u8, rest, missing_tool_marker)) return slug;
-    return std.fmt.allocPrint(alloc, "{s}" ++ missing_tool_marker ++ "{s}", .{ slug[0..11], rest });
+    return alloc.print("{s}" ++ missing_tool_marker ++ "{s}", .{ slug[0..11], rest });
 }
 
 test "markMissingToolSlug enforces the marker exactly once, after the date" {
@@ -2034,7 +2033,7 @@ test "a header-length prefix answers title and status for a template-shaped reco
     // only sound while the `# ` line and the `## Status` section stay inside
     // it, which is what a template-shaped record puts there and what this
     // pins.
-    const body = "Body paragraph that runs well past the header window.\n" ** 400;
+    const body = std.mem.asBytes(&@as([400]["Body paragraph that runs well past the header window.\n".len]u8, @splat("Body paragraph that runs well past the header window.\n".*)));
     const full = "# 0001: A decision\n\n## Status\n\nAccepted — 2026-08-18.\n\n## Context\n\n" ++ body;
     try std.testing.expect(full.len > header_read_bytes);
 

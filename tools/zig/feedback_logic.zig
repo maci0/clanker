@@ -197,7 +197,7 @@ test "the log is trimmed to max_bytes on a line boundary" {
     defer existing.deinit(alloc);
     var i: usize = 0;
     while (existing.items.len <= 4096) : (i += 1) {
-        const line = try std.fmt.allocPrint(alloc, "{{\"ts\":{d},\"session\":\"s\",\"turn\":{d},\"rating\":\"up\"}}\n", .{ i, i });
+        const line = try alloc.print("{{\"ts\":{d},\"session\":\"s\",\"turn\":{d},\"rating\":\"up\"}}\n", .{ i, i });
         defer alloc.free(line);
         try existing.appendSlice(alloc, line);
     }

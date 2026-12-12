@@ -413,7 +413,7 @@ pub fn search(data: Dataset, opts: SearchOpts) SearchResult {
         pop[n] = .{ .t = t, .mse = mseOf(&t, data), .c = complexityOf(&t) };
     }
 
-    var hall: [max_nodes + 1]?Scored = .{null} ** (max_nodes + 1);
+    var hall: [max_nodes + 1]?Scored = @splat(null);
     var g: u16 = 0;
     while (g < gens) : (g += 1) {
         for (pop[0..n]) |s| consider(&hall, s);

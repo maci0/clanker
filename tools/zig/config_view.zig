@@ -119,7 +119,7 @@ fn getKey(parsed: std.json.Value, out: *lib.Out) !void {
     if (!logic.keyValid(key)) return lib.fail(out, "a key is dotted bare segments, like agent.reasoning_effort");
     const merged = mergedConfig() catch return lib.fail(out, "could not parse the merged harness config");
     const v = logic.lookup(merged, key) orelse
-        return lib.fail(out, try std.fmt.allocPrint(lib.alloc, "no key '{s}' in the merged config", .{key}));
+        return lib.fail(out, try lib.alloc.print("no key '{s}' in the merged config", .{key}));
     return lib.okText(out, try valueText(v));
 }
 
@@ -140,23 +140,23 @@ fn setKey(parsed: std.json.Value, out: *lib.Out) !void {
     // here was chosen by the model, and these keys would let one run weaken
     // the sandbox every later run inherits.
     if (logic.forbiddenReason(key)) |k|
-        return lib.fail(out, try std.fmt.allocPrint(lib.alloc, "set refuses '{s}': it changes sandbox or safety policy; the operator edits config.local.toml by hand", .{k}));
+        return lib.fail(out, try lib.alloc.print("set refuses '{s}': it changes sandbox or safety policy; the operator edits config.local.toml by hand", .{k}));
 
     // Carried in the merged JSON because the host serializes the struct, but
     // no file key: writing one would be an assignment the loader warns about
     // and drops, reported here as a pin that took effect.
     if (logic.runtimeOnlyReason(key)) |k|
-        return lib.fail(out, try std.fmt.allocPrint(lib.alloc, "set refuses '{s}': it is a run-time field, not a config key; there is nothing for config.local.toml to set", .{k}));
+        return lib.fail(out, try lib.alloc.print("set refuses '{s}': it is a run-time field, not a config key; there is nothing for config.local.toml to set", .{k}));
 
     const merged = mergedConfig() catch return lib.fail(out, "could not parse the merged harness config");
     // The merged config is struct-serialized, defaults included, so a key
     // it does not carry is not in the loader's schema: a typo, refused
     // here where a stray TOML key would be silently ignored.
     const existing = logic.lookup(merged, key) orelse
-        return lib.fail(out, try std.fmt.allocPrint(lib.alloc, "no key '{s}' in the config schema; dump its section to see the valid keys", .{key}));
+        return lib.fail(out, try lib.alloc.print("no key '{s}' in the config schema; dump its section to see the valid keys", .{key}));
     const rendered = logic.renderValue(lib.alloc, existing, value) catch |err| switch (err) {
-        error.NotScalar => return lib.fail(out, try std.fmt.allocPrint(lib.alloc, "'{s}' is a table, not a single value; set one of its keys instead", .{key})),
-        error.TypeMismatch => return lib.fail(out, try std.fmt.allocPrint(lib.alloc, "'{s}' expects {s}, and '{s}' does not parse as one", .{ key, logic.typeName(existing), value })),
+        error.NotScalar => return lib.fail(out, try lib.alloc.print("'{s}' is a table, not a single value; set one of its keys instead", .{key})),
+        error.TypeMismatch => return lib.fail(out, try lib.alloc.print("'{s}' expects {s}, and '{s}' does not parse as one", .{ key, logic.typeName(existing), value })),
         error.OutOfMemory => return error.OutOfMemory,
     };
 
@@ -172,7 +172,7 @@ fn setKey(parsed: std.json.Value, out: *lib.Out) !void {
     const new_text = try logic.setKey(lib.alloc, original, logic.fileKey(key), rendered);
     lib.fsWrite("config.local.toml", new_text) catch |err| return lib.failErr(out, err, "writing config.local.toml");
 
-    const msg = try std.fmt.allocPrint(lib.alloc, "set {s} = {s} in config.local.toml (was {s}); applies from the next command", .{ key, rendered, try valueText(existing) });
+    const msg = try lib.alloc.print("set {s} = {s} in config.local.toml (was {s}); applies from the next command", .{ key, rendered, try valueText(existing) });
     return lib.okText(out, msg);
 }
 

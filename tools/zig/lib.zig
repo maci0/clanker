@@ -181,13 +181,13 @@ pub fn json(w: *std.Io.Writer) std.json.Stringify {
 pub fn failErr(out: *Out, err: anyerror, what: []const u8) !void {
     var buf: [512]u8 = undefined;
     const msg = switch (err) {
-        error.SandboxDenied => std.fmt.bufPrint(&buf, "{s}: refused by this tool's sandbox policy — its manifest has to allow the path (fs_prefixes), the command (exec_allow) or the host (network_allow)", .{what}),
-        error.NotFound => std.fmt.bufPrint(&buf, "{s}: not found", .{what}),
-        error.TooLarge => std.fmt.bufPrint(&buf, "{s}: too large for one call — ask for a smaller range or narrow the query", .{what}),
-        error.NetworkError => std.fmt.bufPrint(&buf, "{s}: the request did not complete", .{what}),
-        error.InvalidArg => std.fmt.bufPrint(&buf, "{s}: the arguments were rejected", .{what}),
-        error.OutOfMemory => std.fmt.bufPrint(&buf, "{s}: out of memory in the sandbox", .{what}),
-        else => std.fmt.bufPrint(&buf, "{s}: {s}", .{ what, @errorName(err) }),
+        error.SandboxDenied => std.mem.print(&buf, "{s}: refused by this tool's sandbox policy — its manifest has to allow the path (fs_prefixes), the command (exec_allow) or the host (network_allow)", .{what}),
+        error.NotFound => std.mem.print(&buf, "{s}: not found", .{what}),
+        error.TooLarge => std.mem.print(&buf, "{s}: too large for one call — ask for a smaller range or narrow the query", .{what}),
+        error.NetworkError => std.mem.print(&buf, "{s}: the request did not complete", .{what}),
+        error.InvalidArg => std.mem.print(&buf, "{s}: the arguments were rejected", .{what}),
+        error.OutOfMemory => std.mem.print(&buf, "{s}: out of memory in the sandbox", .{what}),
+        else => std.mem.print(&buf, "{s}: {s}", .{ what, @errorName(err) }),
     } catch what;
     return fail(out, msg);
 }
@@ -335,7 +335,7 @@ pub fn logInfo(msg: []const u8) void {
 /// the omission, and `log(2, @errorName(err))` is the fallback a caller can
 /// always afford.
 pub fn logFmt(comptime level: u32, comptime fmt: []const u8, args: anytype) void {
-    const msg = std.fmt.allocPrint(alloc, fmt, args) catch return;
+    const msg = alloc.print(fmt, args) catch return;
     log(level, msg);
 }
 
@@ -924,10 +924,10 @@ pub fn fsDeleteTree(a: std.mem.Allocator, path: []const u8) void {
             const name = item.string;
             if (name.len == 0) continue;
             if (name[name.len - 1] == '/') {
-                const dir_path = std.fmt.allocPrint(a, "{s}/{s}", .{ path, name[0 .. name.len - 1] }) catch continue;
+                const dir_path = a.print("{s}/{s}", .{ path, name[0 .. name.len - 1] }) catch continue;
                 fsDeleteTree(a, dir_path);
             } else {
-                const sub = std.fmt.allocPrint(a, "{s}/{s}", .{ path, name }) catch continue;
+                const sub = a.print("{s}/{s}", .{ path, name }) catch continue;
                 fsDelete(sub) catch {};
             }
         }
@@ -1238,7 +1238,7 @@ pub fn prefixedId(prefix: []const u8, seed_text: []const u8) ![]const u8 {
     const secs: u64 = num.clampInt(u64, nowSeconds(), 0, std.math.maxInt(u64));
     var hasher = std.hash.Wyhash.init(secs);
     hasher.update(seed_text);
-    return std.fmt.allocPrint(alloc, "{s}-{d}-{x}", .{ prefix, secs, hasher.final() & 0xffff_ffff });
+    return alloc.print("{s}-{d}-{x}", .{ prefix, secs, hasher.final() & 0xffff_ffff });
 }
 
 pub fn parseHarnessConfig() HarnessConfig {

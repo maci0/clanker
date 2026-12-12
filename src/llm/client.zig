@@ -289,7 +289,7 @@ pub fn chat(
             // `Retry-After: 0` "retry now" makes a brief rate limit look like
             // a stall and stretches every retry storm.
             const delay = outcome.retry_after_ns orelse retryDelayNs(attempt, provider.name);
-            log.log(.warn, "HTTP {d} from '{s}', retrying in {d}ms (attempt {d}/{d})", .{ @intFromEnum(outcome.status), provider.name, delay / std.time.ns_per_ms, attempt, max_attempts });
+            log.log(.warn, "HTTP {d} from '{s}', retrying in {d}ms (attempt {d}/{d})", .{ @backingInt(outcome.status), provider.name, delay / std.time.ns_per_ms, attempt, max_attempts });
             ctx.gpa.free(outcome.body);
             // A cancellation during the backoff sleep must abort the retry,
             // not fall through and hammer the provider immediately with no
@@ -301,18 +301,18 @@ pub fn chat(
     }
     defer ctx.gpa.free(outcome.body);
 
-    if (@intFromEnum(outcome.status) >= 400) {
+    if (@backingInt(outcome.status) >= 400) {
         if (err_detail.* == null) {
-            err_detail.* = try std.fmt.allocPrint(arena, "HTTP {d}", .{@intFromEnum(outcome.status)});
+            err_detail.* = try arena.print("HTTP {d}", .{@backingInt(outcome.status)});
         }
         var log_detail_buf: [redact.max_log_detail_len]u8 = undefined;
         const log_detail = redact.forLog(&log_detail_buf, err_detail.* orelse "ApiError");
         log.log(.error_, "provider '{s}' returned HTTP {d} after {d} attempt(s): {s}", .{
-            provider.name, @intFromEnum(outcome.status), attempt, log_detail,
+            provider.name, @backingInt(outcome.status), attempt, log_detail,
         });
         noteError();
         var stats_detail_buf: [redact.max_log_detail_len]u8 = undefined;
-        recordFailure(ctx, arena, provider, @intFromEnum(outcome.status), redact.forStats(&stats_detail_buf, err_detail.* orelse "ApiError"), elapsed.since(ctx.io, llm_t0));
+        recordFailure(ctx, arena, provider, @backingInt(outcome.status), redact.forStats(&stats_detail_buf, err_detail.* orelse "ApiError"), elapsed.since(ctx.io, llm_t0));
         return error.ApiError;
     }
 
@@ -331,7 +331,7 @@ pub fn chat(
         });
         noteError();
         var stats_detail_buf: [redact.max_log_detail_len]u8 = undefined;
-        recordFailure(ctx, arena, provider, @intFromEnum(outcome.status), redact.forStats(&stats_detail_buf, err_detail.* orelse @errorName(err)), elapsed.since(ctx.io, llm_t0));
+        recordFailure(ctx, arena, provider, @backingInt(outcome.status), redact.forStats(&stats_detail_buf, err_detail.* orelse @errorName(err)), elapsed.since(ctx.io, llm_t0));
         return err;
     };
     const ms = elapsed.since(ctx.io, llm_t0);
@@ -934,7 +934,7 @@ fn httpErrorDetail(
 ) ![]const u8 {
     if (impl.parseErrorDetail(arena, body)) |msg| {
         const capped = redact.forCaller(arena, msg) catch utf8.cap(msg, redact.max_caller_detail_len);
-        return std.fmt.allocPrint(arena, "HTTP {d}: {s}", .{ status_code, capped });
+        return arena.print("HTTP {d}: {s}", .{ status_code, capped });
     }
     const trimmed = std.mem.trim(u8, body, " \t\r\n");
     // Valid UTF-8 only: a compressed or binary body capped mid-byte would put
@@ -945,7 +945,7 @@ fn httpErrorDetail(
             provider_name, status_code, body.len, redact.forLog(&snippet_buf, trimmed),
         });
     }
-    return std.fmt.allocPrint(arena, "HTTP {d}", .{status_code});
+    return arena.print("HTTP {d}", .{status_code});
 }
 
 test "httpErrorDetail keeps the parsed message and never the raw body" {
@@ -1009,20 +1009,20 @@ fn doFetch(
         .headers = headers,
         .extra_headers = extra[0..extra_len],
     }) catch |err| {
-        err_detail.* = std.fmt.allocPrint(arena, "couldn't reach '{s}' ({s})", .{ provider.name, @errorName(err) }) catch null;
+        err_detail.* = arena.print("couldn't reach '{s}' ({s})", .{ provider.name, @errorName(err) }) catch null;
         return err;
     };
     defer req.deinit();
 
     req.transfer_encoding = .{ .content_length = body.len };
     sendStreamBody(&req, body) catch |err| {
-        err_detail.* = std.fmt.allocPrint(arena, "couldn't reach '{s}' ({s})", .{ provider.name, @errorName(err) }) catch null;
+        err_detail.* = arena.print("couldn't reach '{s}' ({s})", .{ provider.name, @errorName(err) }) catch null;
         return err;
     };
 
     var redirect_buffer: [http_scratch_buf_bytes]u8 = undefined;
     var response = req.receiveHead(&redirect_buffer) catch |err| {
-        err_detail.* = std.fmt.allocPrint(arena, "couldn't reach '{s}' ({s})", .{ provider.name, @errorName(err) }) catch null;
+        err_detail.* = arena.print("couldn't reach '{s}' ({s})", .{ provider.name, @errorName(err) }) catch null;
         return err;
     };
 
@@ -1050,8 +1050,8 @@ fn doFetch(
         else => |e| return e,
     };
 
-    if (@intFromEnum(status) >= 400) {
-        err_detail.* = try httpErrorDetail(arena, impl, provider.name, @intFromEnum(status), resp_buf[0..w.end]);
+    if (@backingInt(status) >= 400) {
+        err_detail.* = try httpErrorDetail(arena, impl, provider.name, @backingInt(status), resp_buf[0..w.end]);
         var log_detail_buf: [redact.max_log_detail_len]u8 = undefined;
         log.log(.debug, "provider '{s}' returned {s}", .{ provider.name, redact.forLog(&log_detail_buf, err_detail.*.?) });
     }
@@ -1162,7 +1162,7 @@ pub fn chatStream(
             noteRetry();
             const delay = retryDelayForHead(attempt, response.head, provider.name);
             log.log(.warn, "HTTP {d} from '{s}', retrying in {d}ms (attempt {d}/{d})", .{
-                @intFromEnum(response.head.status), provider.name, delay / std.time.ns_per_ms, attempt, max_attempts,
+                @backingInt(response.head.status), provider.name, delay / std.time.ns_per_ms, attempt, max_attempts,
             });
             try std.Io.sleep(ctx.io, .{ .nanoseconds = @intCast(delay) }, .awake);
             continue;
@@ -1170,7 +1170,7 @@ pub fn chatStream(
         break;
     }
 
-    if (@intFromEnum(response.head.status) >= 400) {
+    if (@backingInt(response.head.status) >= 400) {
         // The client advertises gzip, and providers compress error bodies too:
         // the raw reader hands back binary, so the one line that says what is
         // wrong with the request arrives as garbage. Decompress it like the
@@ -1193,12 +1193,12 @@ pub fn chatStream(
         // Provider error bodies can echo prompts or upstream credentials.
         // Extract only the provider's documented error message, matching the
         // non-streaming path, and never surface the complete raw body.
-        err_detail.* = try httpErrorDetail(arena, impl, provider.name, @intFromEnum(response.head.status), err_body.items);
+        err_detail.* = try httpErrorDetail(arena, impl, provider.name, @backingInt(response.head.status), err_body.items);
         var log_detail_buf: [redact.max_log_detail_len]u8 = undefined;
         log.log(.error_, "provider '{s}' stream returned {s}", .{ provider.name, redact.forLog(&log_detail_buf, err_detail.*.?) });
         noteError();
         var stats_detail_buf: [redact.max_log_detail_len]u8 = undefined;
-        recordFailure(ctx, arena, provider, @intFromEnum(response.head.status), redact.forStats(&stats_detail_buf, err_detail.*.?), elapsed.since(ctx.io, llm_t0));
+        recordFailure(ctx, arena, provider, @backingInt(response.head.status), redact.forStats(&stats_detail_buf, err_detail.*.?), elapsed.since(ctx.io, llm_t0));
         return error.ApiError;
     }
 
@@ -1750,7 +1750,7 @@ test "streaming chat assembles SSE deltas" {
     defer env.deinit();
     try env.put("MOCK_API_KEY", "test-key");
 
-    const base_url = try std.fmt.allocPrint(std.testing.allocator, "http://127.0.0.1:{d}", .{mock.port});
+    const base_url = try std.testing.allocator.print("http://127.0.0.1:{d}", .{mock.port});
     defer std.testing.allocator.free(base_url);
     var arena_for_provider = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_for_provider.deinit();
@@ -1798,7 +1798,7 @@ test "chatStream retries a 429 then streams the next response" {
     defer env.deinit();
     try env.put("MOCK_API_KEY", "test-key");
 
-    const base_url = try std.fmt.allocPrint(std.testing.allocator, "http://127.0.0.1:{d}", .{mock.port});
+    const base_url = try std.testing.allocator.print("http://127.0.0.1:{d}", .{mock.port});
     defer std.testing.allocator.free(base_url);
     var arena_for_provider = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_for_provider.deinit();
@@ -1834,7 +1834,7 @@ test "bounded chat aborts a provider that never sends a response" {
     defer env.deinit();
     try env.put("MOCK_API_KEY", "test-key");
 
-    const base_url = try std.fmt.allocPrint(std.testing.allocator, "http://127.0.0.1:{d}", .{mock.port});
+    const base_url = try std.testing.allocator.print("http://127.0.0.1:{d}", .{mock.port});
     defer std.testing.allocator.free(base_url);
     var provider_arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer provider_arena.deinit();
@@ -1887,7 +1887,7 @@ test "bounded stream aborts a provider that sends nothing at all" {
     defer env.deinit();
     try env.put("MOCK_API_KEY", "test-key");
 
-    const base_url = try std.fmt.allocPrint(std.testing.allocator, "http://127.0.0.1:{d}", .{mock.port});
+    const base_url = try std.testing.allocator.print("http://127.0.0.1:{d}", .{mock.port});
     defer std.testing.allocator.free(base_url);
     var provider_arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer provider_arena.deinit();
@@ -1928,7 +1928,7 @@ test "bounded stream abandons a stream that starts and then goes quiet" {
     defer env.deinit();
     try env.put("MOCK_API_KEY", "test-key");
 
-    const base_url = try std.fmt.allocPrint(std.testing.allocator, "http://127.0.0.1:{d}", .{mock.port});
+    const base_url = try std.testing.allocator.print("http://127.0.0.1:{d}", .{mock.port});
     defer std.testing.allocator.free(base_url);
     var provider_arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer provider_arena.deinit();
@@ -1981,7 +1981,7 @@ test "a deadlined non-streaming call keeps the request on the calling thread" {
     defer env.deinit();
     try env.put("MOCK_API_KEY", "test-key");
 
-    const base_url = try std.fmt.allocPrint(std.testing.allocator, "http://127.0.0.1:{d}", .{mock.port});
+    const base_url = try std.testing.allocator.print("http://127.0.0.1:{d}", .{mock.port});
     defer std.testing.allocator.free(base_url);
     var provider_arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer provider_arena.deinit();
@@ -2018,7 +2018,7 @@ test "vertex stream: no-arg tool call and a frame with no trailing blank line" {
     defer env.deinit();
     try env.put("MOCK_VERTEX_TOKEN", "test-token");
 
-    const base_url = try std.fmt.allocPrint(std.testing.allocator, "http://127.0.0.1:{d}", .{mock.port});
+    const base_url = try std.testing.allocator.print("http://127.0.0.1:{d}", .{mock.port});
     defer std.testing.allocator.free(base_url);
     var arena_for_provider = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_for_provider.deinit();
@@ -2078,7 +2078,7 @@ test "vertex non-stream chat hits rawPredict, not streamRawPredict" {
     defer env.deinit();
     try env.put("MOCK_VERTEX_TOKEN", "test-token");
 
-    const base_url = try std.fmt.allocPrint(std.testing.allocator, "http://127.0.0.1:{d}", .{mock.port});
+    const base_url = try std.testing.allocator.print("http://127.0.0.1:{d}", .{mock.port});
     defer std.testing.allocator.free(base_url);
     var arena_for_provider = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_for_provider.deinit();
@@ -2137,7 +2137,7 @@ fn capturedAnthropicHeaders(gpa: std.mem.Allocator, key: []const u8, out: []u8) 
     defer env.deinit();
     try env.put("MOCK_ANTHROPIC_KEY", key);
 
-    const base_url = try std.fmt.allocPrint(gpa, "http://127.0.0.1:{d}", .{mock.port});
+    const base_url = try gpa.print("http://127.0.0.1:{d}", .{mock.port});
     defer gpa.free(base_url);
     var arena_for_provider = std.heap.ArenaAllocator.init(gpa);
     defer arena_for_provider.deinit();
@@ -2225,7 +2225,7 @@ test "chat retries a 503 and gives up after its same-provider attempts" {
     defer env.deinit();
     try env.put("MOCK_API_KEY", "test-key");
 
-    const base_url = try std.fmt.allocPrint(std.testing.allocator, "http://127.0.0.1:{d}", .{mock.port});
+    const base_url = try std.testing.allocator.print("http://127.0.0.1:{d}", .{mock.port});
     defer std.testing.allocator.free(base_url);
     var arena_for_provider = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_for_provider.deinit();
@@ -2264,7 +2264,7 @@ test "chat honors Retry-After on a 429 and retries immediately" {
     defer env.deinit();
     try env.put("MOCK_API_KEY", "test-key");
 
-    const base_url = try std.fmt.allocPrint(std.testing.allocator, "http://127.0.0.1:{d}", .{mock.port});
+    const base_url = try std.testing.allocator.print("http://127.0.0.1:{d}", .{mock.port});
     defer std.testing.allocator.free(base_url);
     var arena_for_provider = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_for_provider.deinit();

@@ -157,7 +157,7 @@ test "review sends advisor.model, not the provider's default model" {
     var arena_state = std.heap.ArenaAllocator.init(gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const base_url = try std.fmt.allocPrint(arena, "http://127.0.0.1:{d}", .{mock.port});
+    const base_url = try arena.print("http://127.0.0.1:{d}", .{mock.port});
 
     var p = try config.Provider.single(arena, "critic", base_url, .anthropic, "expensive-main", .{ .max_tokens = 256 });
     p.api_key_env = "MOCK_ADVISOR_KEY";

@@ -145,7 +145,7 @@ fn appendRow(
     const total = try compactCount(alloc, stat.total_tokens);
     // Cells are pre-padded so the numeric columns stay put no matter how
     // wide a provider or model name grows the leading columns.
-    const line = try std.fmt.allocPrint(alloc, "{s} {s}{d:>5} {s:>7} {s:>7} {s:>7} {d:>5.1} {d:>7.1} {d:>8.2} {d:>5}\n", .{
+    const line = try alloc.print("{s} {s}{d:>5} {s:>7} {s:>7} {s:>7} {d:>5.1} {d:>7.1} {d:>8.2} {d:>5}\n", .{
         try padRight(alloc, provider, provider_w),
         try padRight(alloc, model, model_w),
         stat.calls,
@@ -164,17 +164,17 @@ fn appendRow(
 /// already fills the column, so no allocation happens in the common case.
 fn padRight(alloc: std.mem.Allocator, s: []const u8, width: usize) ![]const u8 {
     if (s.len >= width) return s;
-    return std.fmt.allocPrint(alloc, "{s: <[1]}", .{ s, width });
+    return alloc.print("{s: <[1]}", .{ s, width });
 }
 
 /// Human tables optimize for comparison; the JSON path above preserves exact
 /// counts for scripts. One decimal keeps nearby values distinct without making
 /// eight-digit totals visually merge into the next column.
 fn compactCount(alloc: std.mem.Allocator, value: u64) ![]const u8 {
-    if (value < 1_000) return std.fmt.allocPrint(alloc, "{d}", .{value});
-    if (value < 1_000_000) return std.fmt.allocPrint(alloc, "{d:.1}K", .{@as(f64, @floatFromInt(value)) / 1_000.0});
-    if (value < 1_000_000_000) return std.fmt.allocPrint(alloc, "{d:.1}M", .{@as(f64, @floatFromInt(value)) / 1_000_000.0});
-    return std.fmt.allocPrint(alloc, "{d:.1}B", .{@as(f64, @floatFromInt(value)) / 1_000_000_000.0});
+    if (value < 1_000) return alloc.print("{d}", .{value});
+    if (value < 1_000_000) return alloc.print("{d:.1}K", .{@as(f64, @floatFromInt(value)) / 1_000.0});
+    if (value < 1_000_000_000) return alloc.print("{d:.1}M", .{@as(f64, @floatFromInt(value)) / 1_000_000.0});
+    return alloc.print("{d:.1}B", .{@as(f64, @floatFromInt(value)) / 1_000_000_000.0});
 }
 
 // ------------------------------------------------------------------- tests --

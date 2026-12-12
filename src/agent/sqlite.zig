@@ -291,7 +291,7 @@ pub const Transaction = struct {
 };
 
 fn chmodOwnerOnly(path: [*:0]const u8) void {
-    _ = std.posix.system.chmod(path, @intFromEnum(atomic_write.private_file));
+    _ = std.posix.system.chmod(path, @backingInt(atomic_write.private_file));
 }
 
 /// Owner-only on `path` and the SQLite journal sidecars, at
@@ -316,7 +316,7 @@ const test_env = @import("../util/test_env.zig");
 
 fn expectOwnerOnly(io: std.Io, path: []const u8) !void {
     const st = try std.Io.Dir.cwd().statFile(io, path, .{});
-    try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @intFromEnum(st.permissions)) & 0o777);
+    try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @backingInt(st.permissions)) & 0o777);
 }
 
 test "open tightens the database and WAL sidecars to owner-only" {
@@ -324,24 +324,24 @@ test "open tightens the database and WAL sidecars to owner-only" {
     defer env.deinit();
     const io = env.io();
     const arena = env.arena();
-    const path = try std.fmt.allocPrint(arena, ".zig-cache/tmp/{s}/conv.db", .{&env.tmp.sub_path});
-    const pathz = try arena.dupeZ(u8, path);
+    const path = try arena.print(".zig-cache/tmp/{s}/conv.db", .{&env.tmp.sub_path});
+    const pathz = try arena.dupeSentinel(u8, path, 0);
 
     var conn: Connection = .{};
     try conn.open(pathz);
     defer conn.close();
 
     try expectOwnerOnly(io, path);
-    try expectOwnerOnly(io, try std.fmt.allocPrint(arena, "{s}-wal", .{path}));
-    try expectOwnerOnly(io, try std.fmt.allocPrint(arena, "{s}-shm", .{path}));
+    try expectOwnerOnly(io, try arena.print("{s}-wal", .{path}));
+    try expectOwnerOnly(io, try arena.print("{s}-shm", .{path}));
 }
 
 test "reset clears the bindings a previous row left behind" {
     var env: test_env.Env = .init();
     defer env.deinit();
     const arena = env.arena();
-    const path = try std.fmt.allocPrint(arena, ".zig-cache/tmp/{s}/reset.db", .{&env.tmp.sub_path});
-    const pathz = try arena.dupeZ(u8, path);
+    const path = try arena.print(".zig-cache/tmp/{s}/reset.db", .{&env.tmp.sub_path});
+    const pathz = try arena.dupeSentinel(u8, path, 0);
 
     var conn: Connection = .{};
     try conn.open(pathz);
@@ -370,8 +370,8 @@ test "a failed step names the constraint that refused the row" {
     var env: test_env.Env = .init();
     defer env.deinit();
     const arena = env.arena();
-    const path = try std.fmt.allocPrint(arena, ".zig-cache/tmp/{s}/err.db", .{&env.tmp.sub_path});
-    const pathz = try arena.dupeZ(u8, path);
+    const path = try arena.print(".zig-cache/tmp/{s}/err.db", .{&env.tmp.sub_path});
+    const pathz = try arena.dupeSentinel(u8, path, 0);
 
     var conn: Connection = .{};
     try conn.open(pathz);
@@ -393,8 +393,8 @@ test "a read-only open reads rows and mints no file on a missing path" {
     defer env.deinit();
     const io = env.io();
     const arena = env.arena();
-    const path = try std.fmt.allocPrint(arena, ".zig-cache/tmp/{s}/ro.db", .{&env.tmp.sub_path});
-    const pathz = try arena.dupeZ(u8, path);
+    const path = try arena.print(".zig-cache/tmp/{s}/ro.db", .{&env.tmp.sub_path});
+    const pathz = try arena.dupeSentinel(u8, path, 0);
 
     // A missing file is an error, never a fresh empty database: the listing
     // reaches this with ids a search named, and minting one would litter the
@@ -426,7 +426,7 @@ test "a read-only open reads rows and mints no file on a missing path" {
     // and skipping it is the whole point of the read-only path.
     {
         const st = try std.Io.Dir.cwd().statFile(io, path, .{});
-        try std.testing.expectEqual(@as(std.posix.mode_t, 0o644), @as(std.posix.mode_t, @intFromEnum(st.permissions)) & 0o777);
+        try std.testing.expectEqual(@as(std.posix.mode_t, 0o644), @as(std.posix.mode_t, @backingInt(st.permissions)) & 0o777);
     }
 }
 
@@ -435,8 +435,8 @@ test "open re-tightens a database that was created world-readable" {
     defer env.deinit();
     const io = env.io();
     const arena = env.arena();
-    const path = try std.fmt.allocPrint(arena, ".zig-cache/tmp/{s}/old.db", .{&env.tmp.sub_path});
-    const pathz = try arena.dupeZ(u8, path);
+    const path = try arena.print(".zig-cache/tmp/{s}/old.db", .{&env.tmp.sub_path});
+    const pathz = try arena.dupeSentinel(u8, path, 0);
 
     {
         var conn: Connection = .{};
@@ -448,7 +448,7 @@ test "open re-tightens a database that was created world-readable" {
     _ = std.posix.system.chmod(pathz.ptr, 0o644);
     {
         const st = try std.Io.Dir.cwd().statFile(io, path, .{});
-        try std.testing.expectEqual(@as(std.posix.mode_t, 0o644), @as(std.posix.mode_t, @intFromEnum(st.permissions)) & 0o777);
+        try std.testing.expectEqual(@as(std.posix.mode_t, 0o644), @as(std.posix.mode_t, @backingInt(st.permissions)) & 0o777);
     }
 
     var conn: Connection = .{};

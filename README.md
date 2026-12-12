@@ -11,7 +11,7 @@
   <strong><em>embrace the jank.</em></strong>
 </p>
 
-clanker is a self-improving AI agent harness written in Zig 0.16. It runs its tools as sandboxed WebAssembly modules via zwasm, and improves its own source code through a gated loop: the agent proposes an exact-match patch, applies it to a staging copy, verifies it with `zig build`, `zig build test`, `zig build tools`, `zig fmt`, and lint, and promotes it to the live tree only if all gates pass.
+clanker is a self-improving AI agent harness written in Zig 0.17.1. It runs its tools as sandboxed WebAssembly modules via zwasm, and improves its own source code through a gated loop: the agent proposes an exact-match patch, applies it to a staging copy, verifies it with `zig build`, `zig build test`, `zig build tools`, `zig fmt`, and lint, and promotes it to the live tree only if all gates pass.
 
 ## Everything is a plugin
 
@@ -43,7 +43,7 @@ plugin's reach.
 
 ## Release status
 
-`0.16.0` is the newest published release, and `main` carries the next one. A
+`0.17.0` is the current release line. A
 version in `build.zig.zon` is the version a build reports, not a published
 release: a release exists when an immutable `vMAJOR.MINOR.PATCH` tag carries
 binaries and a matching dated entry in [CHANGELOG.md](CHANGELOG.md). (`v0.2.0`
@@ -62,10 +62,10 @@ To run a published release, download the binary for your platform from the
 `sbom.cdx.json`) and run it:
 
 ```sh
-./clanker-v0.16.0-x86_64-linux-musl --version   # clanker 0.16.0
+./clanker-v0.17.0-x86_64-linux-musl --version   # clanker 0.17.0
 ```
 
-To build from source, the requirements are **Zig 0.16.0**, **Git**, **Bash**,
+To build from source, the requirements are **Zig 0.17.1**, **Git**, **Bash**,
 and **patch**; the test suite also requires **Bun** and **Python 3**. The Zig
 release is pinned in
 `build.zig.zon`'s `minimum_zig_version`, and the pin is exact: `zig build`
@@ -75,6 +75,9 @@ release from the same field. `zig build` and `zig build tools` need no bun:
 `tools/ts/dist/` is committed, so a checkout without a JS toolchain still
 builds and runs every tool. The test step drives its JS suites with
 `bun test`.
+
+The Zig 0.17 standard library requires macOS 15 or later. The release
+matrix still includes both Intel and Apple Silicon.
 
 From a fresh clone, one command checks the toolchain, extracts the pinned
 dependencies, applies the dependency patches, builds the binary and its

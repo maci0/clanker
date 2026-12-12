@@ -384,7 +384,7 @@ pub fn startExec(
     const now_ns: u64 = @intCast(@max(std.Io.Timestamp.now(io, .awake).nanoseconds, 0));
     const id = makeId(now_ns, &id_buf);
     var kind_buf: [24]u8 = undefined;
-    const kind = try std.fmt.bufPrint(&kind_buf, "job-{s}", .{id});
+    const kind = try std.mem.print(&kind_buf, "job-{s}", .{id});
     var child = std.process.spawn(io, .{
         .argv = argv,
         .cwd = if (root_dir.len > 0 and !std.mem.eql(u8, root_dir, "."))
@@ -523,16 +523,16 @@ pub fn waitExec(io: std.Io, arena: std.mem.Allocator, session_id: []const u8, id
     if (job.term) |term| {
         const fields = termFields(term);
         if (fields.exit) |code| {
-            return std.fmt.allocPrint(arena, "{{\"ok\":true,\"id\":{f},\"done\":true,\"exit\":{d}}}", .{
+            return arena.print("{{\"ok\":true,\"id\":{f},\"done\":true,\"exit\":{d}}}", .{
                 std.json.fmt(id, .{}),
                 code,
             });
         }
-        return std.fmt.allocPrint(arena, "{{\"ok\":true,\"id\":{f},\"done\":true,\"signaled\":true}}", .{
+        return arena.print("{{\"ok\":true,\"id\":{f},\"done\":true,\"signaled\":true}}", .{
             std.json.fmt(id, .{}),
         });
     }
-    return std.fmt.allocPrint(arena, "{{\"ok\":false,\"id\":{f},\"error\":\"wait failed\"}}", .{
+    return arena.print("{{\"ok\":false,\"id\":{f},\"error\":\"wait failed\"}}", .{
         std.json.fmt(id, .{}),
     });
 }
@@ -710,13 +710,13 @@ pub fn waitSub(io: std.Io, arena: std.mem.Allocator, session_id: []const u8, id:
     if (thread) |th| th.join();
     awaitJobDone(io, job);
     if (job.err_name) |e| {
-        return std.fmt.allocPrint(arena, "{{\"ok\":false,\"job\":{f},\"error\":{f}}}", .{
+        return arena.print("{{\"ok\":false,\"job\":{f},\"error\":{f}}}", .{
             std.json.fmt(id, .{}),
             std.json.fmt(e, .{}),
         });
     }
     const text = job.result orelse "";
-    return std.fmt.allocPrint(arena, "{{\"ok\":true,\"job\":{f},\"text\":{f}}}", .{
+    return arena.print("{{\"ok\":true,\"job\":{f},\"text\":{f}}}", .{
         std.json.fmt(id, .{}),
         std.json.fmt(text, .{}),
     });
@@ -1044,7 +1044,7 @@ test "Origin.capture copies the starter's log context and bounds it" {
     try std.testing.expectEqualStrings("http-42", Origin.capture().slice());
 
     // A context longer than the inline buffer is truncated, never overflowed.
-    const long = "run-" ++ ("9" ** 64);
+    const long = "run-" ++ (&@as([64]u8, @splat('9')));
     log.setContext(long);
     const capped = Origin.capture();
     try std.testing.expectEqual(@as(usize, 32), capped.slice().len);

@@ -1,6 +1,5 @@
 const std = @import("std");
 const harness = @import("harness.zig");
-const options = @import("e2e_options");
 
 test "release-check manifests mode verifies the tag with no binary to run" {
     const gpa = std.testing.allocator;
@@ -14,17 +13,17 @@ test "release-check manifests mode verifies the tag with no binary to run" {
     defer identity.deinit(gpa);
     try std.testing.expect(identity.ok());
     const version = std.mem.trim(u8, identity.stdout[8..], "\r\n");
-    const tag = try std.fmt.allocPrint(gpa, "v{s}", .{version});
+    const tag = try gpa.print("v{s}", .{version});
     defer gpa.free(tag);
-    const manifest = try std.fmt.allocPrint(gpa, ".{{\n    .version = \"{s}\",\n}}\n", .{version});
+    const manifest = try gpa.print(".{{\n    .version = \"{s}\",\n}}\n", .{version});
     defer gpa.free(manifest);
-    const changelog = try std.fmt.allocPrint(gpa, "## [{s}] - 2026-09-18\n", .{version});
+    const changelog = try gpa.print("## [{s}] - 2026-09-18\n", .{version});
     defer gpa.free(changelog);
     try tmp.dir.writeFile(io, .{ .sub_path = "build.zig.zon", .data = manifest });
     try tmp.dir.writeFile(io, .{ .sub_path = "CHANGELOG.md", .data = changelog });
     // No executable in this tree: this is the shape a publish job holds for a
     // cross-compiled target, and the whole reason the `manifests` mode exists.
-    const script = try std.fs.path.resolve(gpa, &.{ options.docs_dir, "../scripts/release-check.sh" });
+    const script = try std.fs.path.resolve(gpa, &.{ harness.docs_dir, "../scripts/release-check.sh" });
     defer gpa.free(script);
 
     const ok_run = try std.process.run(gpa, io, .{
@@ -41,7 +40,7 @@ test "release-check manifests mode verifies the tag with no binary to run" {
     };
     if (ok_code != 0) std.debug.print("{s}", .{ok_run.stderr});
     try std.testing.expectEqual(@as(u8, 0), ok_code);
-    const expected = try std.fmt.allocPrint(gpa, "release contract verified for {s}\n", .{tag});
+    const expected = try gpa.print("release contract verified for {s}\n", .{tag});
     defer gpa.free(expected);
     try std.testing.expectEqualStrings(expected, ok_run.stdout);
 
@@ -76,17 +75,17 @@ test "release-check accepts spaces in binary paths and rejects mismatched versio
     try std.testing.expect(identity.ok());
     try std.testing.expect(std.mem.startsWith(u8, identity.stdout, "clanker "));
     const version = std.mem.trim(u8, identity.stdout[8..], "\r\n");
-    const tag = try std.fmt.allocPrint(gpa, "v{s}", .{version});
+    const tag = try gpa.print("v{s}", .{version});
     defer gpa.free(tag);
-    const manifest = try std.fmt.allocPrint(gpa, ".{{\n    .version = \"{s}\",\n}}\n", .{version});
+    const manifest = try gpa.print(".{{\n    .version = \"{s}\",\n}}\n", .{version});
     defer gpa.free(manifest);
-    const changelog = try std.fmt.allocPrint(gpa, "## [{s}] - 2026-09-18\n", .{version});
+    const changelog = try gpa.print("## [{s}] - 2026-09-18\n", .{version});
     defer gpa.free(changelog);
     try tmp.dir.writeFile(io, .{ .sub_path = "build.zig.zon", .data = manifest });
     try tmp.dir.writeFile(io, .{ .sub_path = "CHANGELOG.md", .data = changelog });
     try tmp.dir.createDirPath(io, "release dir");
     try tmp.dir.symLink(io, harness.bin(), "release dir/clanker", .{});
-    const script = try std.fs.path.resolve(gpa, &.{ options.docs_dir, "../scripts/release-check.sh" });
+    const script = try std.fs.path.resolve(gpa, &.{ harness.docs_dir, "../scripts/release-check.sh" });
     defer gpa.free(script);
 
     for ([_][]const u8{ tag, "v999999.0.0" }, 0..) |candidate, index| {
@@ -105,7 +104,7 @@ test "release-check accepts spaces in binary paths and rejects mismatched versio
         if (index == 0) {
             if (code != 0) std.debug.print("{s}", .{result.stderr});
             try std.testing.expectEqual(@as(u8, 0), code);
-            const expected = try std.fmt.allocPrint(gpa, "release contract verified for {s}\n", .{tag});
+            const expected = try gpa.print("release contract verified for {s}\n", .{tag});
             defer gpa.free(expected);
             try std.testing.expectEqualStrings(expected, result.stdout);
         } else {

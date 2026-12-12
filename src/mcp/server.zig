@@ -97,7 +97,7 @@ pub fn serve(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, cfg: 
         // diagnostic value; the byte count still identifies framing issues.
         log.log(.debug, "mcp handling line bytes={d}", .{line.len});
         var mcp_id_buf: [24]u8 = undefined;
-        const mcp_id = std.fmt.bufPrint(&mcp_id_buf, "mcp-{d}", .{mcp_sequence.fetchAdd(1, .monotonic)}) catch "mcp-unknown";
+        const mcp_id = std.mem.print(&mcp_id_buf, "mcp-{d}", .{mcp_sequence.fetchAdd(1, .monotonic)}) catch "mcp-unknown";
         log.setContext(mcp_id);
         defer log.clearContext();
         handleLine(io, gpa, cache_arena, cfg, environ_map, &reg, &module_cache, &llm_ctx, line) catch |err| {
@@ -495,7 +495,7 @@ fn writeToolsPage(s: *json.Stringify, tools: []const *const registry.Tool, page:
         try s.objectField("truncated");
         try s.write(true);
         var cursor_buf: [32]u8 = undefined;
-        const next = std.fmt.bufPrint(&cursor_buf, "{d}", .{end}) catch "0";
+        const next = std.mem.print(&cursor_buf, "{d}", .{end}) catch "0";
         try s.objectField("nextCursor");
         try s.write(next);
     }
@@ -595,7 +595,7 @@ test "extractToolCall parses name and arguments and refuses an overflowing buffe
     // An arguments value that overflows arg_buf is refused wholesale: the
     // truncated JSON prefix is discarded and the tool sees "{}", because a
     // partial object would look like a valid but wrong call.
-    const big = try std.fmt.allocPrint(arena, "{{\"name\":\"x\",\"arguments\":{{\"blob\":\"{s}\"}}}}", .{"y" ** 200});
+    const big = try arena.print("{{\"name\":\"x\",\"arguments\":{{\"blob\":\"{s}\"}}}}", .{&@as([200]u8, @splat('y'))});
     var tiny: [16]u8 = undefined;
     const overflow = extractToolCall(parse(arena, big), &tiny);
     try std.testing.expectEqualStrings("x", overflow.name);

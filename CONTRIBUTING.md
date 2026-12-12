@@ -1,6 +1,6 @@
 # Contributing to clanker
 
-clanker is a self-improving AI agent harness written in Zig 0.16. It improves
+clanker is a self-improving AI agent harness written in Zig 0.17.1. It improves
 its own source through a gated loop, and the same gates guard human changes:
 a change that cannot pass them does not land.
 
@@ -30,8 +30,8 @@ repository hooks:
 git config core.hooksPath .githooks
 ```
 
-Requirements are Zig 0.16.0, the release `build.zig.zon` pins. That pin is
-exact rather than a 0.16.x range: `zig build`, `scripts/setup.sh` and the
+Requirements are Zig 0.17.1, the release `build.zig.zon` pins. That pin is
+exact. `zig build`, `scripts/setup.sh` and the
 pre-commit hook each refuse any other patch release. Git, Bash, and patch are
 required too. Tests also need Bun for the JS suites
 and Python 3 for the process fixtures. Full verification additionally needs

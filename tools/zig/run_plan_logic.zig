@@ -63,10 +63,10 @@ test "validate refuses empty, overflow, and nested plans" {
     // The length ceiling is the clamped max, checked at both edges: exactly
     // max_steps steps pass, one more is TooManySteps, and a plan past the
     // ceiling is refused even when the caller asked for more.
-    const twelve = [_]Step{.{ .tool = "read_file" }} ** 12;
+    const twelve: [12]Step = @splat(.{ .tool = "read_file" });
     try validate(&twelve, 12);
     try std.testing.expectError(error.TooManySteps, validate(&(twelve ++ [_]Step{.{ .tool = "read_file" }}), 12));
-    const sixteen = [_]Step{.{ .tool = "read_file" }} ** 16;
+    const sixteen: [16]Step = @splat(.{ .tool = "read_file" });
     try validate(&sixteen, 99);
     try std.testing.expectError(error.TooManySteps, validate(&(sixteen ++ [_]Step{.{ .tool = "read_file" }}), 99));
     try std.testing.expectEqual(@as(usize, 16), clampMax(99));

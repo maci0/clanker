@@ -51,7 +51,7 @@ const schema: [:0]const u8 =
 /// content, missing or corrupt record — falls back to the full delete +
 /// reinsert rebuild, so the index can drift stale but never wrong.
 fn indexKey(arena: std.mem.Allocator, session_id: []const u8) ?[]const u8 {
-    return std.fmt.allocPrint(arena, "idx:{s}", .{session_id}) catch null;
+    return arena.print("idx:{s}", .{session_id}) catch null;
 }
 
 const IndexState = struct {
@@ -73,7 +73,7 @@ fn readIndexState(conn: *sqlite.Connection, arena: std.mem.Allocator, key: []con
 
 fn writeIndexState(conn: *sqlite.Connection, key: []const u8, st: IndexState) !void {
     var buf: [48]u8 = undefined;
-    const value = try std.fmt.bufPrint(&buf, "{d} {d}", .{ st.count, st.hash });
+    const value = try std.mem.print(&buf, "{d} {d}", .{ st.count, st.hash });
     var stmt = try conn.prepare(
         \\INSERT INTO fts_meta (key, value) VALUES (?1, ?2)
         \\ON CONFLICT(key) DO UPDATE SET value = excluded.value;
@@ -104,7 +104,7 @@ fn hashContents(messages: []const types.Message) u64 {
 
 pub fn open(arena: std.mem.Allocator) !sqlite.Connection {
     var conn: sqlite.Connection = .{};
-    const path = try arena.dupeZ(u8, index_path);
+    const path = try arena.dupeSentinel(u8, index_path, 0);
     try conn.open(path);
     conn.exec(schema) catch |err| {
         conn.close();
@@ -415,8 +415,8 @@ fn quotePhrase(out: *std.ArrayList(u8), arena: std.mem.Allocator, query: []const
 const test_env = @import("../util/test_env.zig");
 
 fn testIndexPath(arena: std.mem.Allocator, env: *test_env.Env) ![:0]const u8 {
-    const rel = try std.fmt.allocPrint(arena, ".zig-cache/tmp/{s}/session_fts.db", .{&env.tmp.sub_path});
-    return arena.dupeZ(u8, rel);
+    const rel = try arena.print(".zig-cache/tmp/{s}/session_fts.db", .{&env.tmp.sub_path});
+    return arena.dupeSentinel(u8, rel, 0);
 }
 
 test "fts candidates find substring matches across sessions" {
@@ -438,7 +438,7 @@ test "fts candidates find substring matches across sessions" {
     try std.testing.expectEqualStrings("sess-a", hits[0]);
 
     const st = try std.Io.Dir.cwd().statFile(io, index_path, .{});
-    try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @intFromEnum(st.permissions)) & 0o777);
+    try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @backingInt(st.permissions)) & 0o777);
 
     // A mid-word substring still matches via the trigram tokenizer.
     const mid = candidates(arena, "needle") orelse return error.FtsUnavailable;
@@ -499,7 +499,7 @@ test "a pre-split index database migrates to external content on open" {
     // tables, `session_id` UNINDEXED so every per-session delete scanned the
     // whole index.
     {
-        const pathz = try arena.dupeZ(u8, index_path);
+        const pathz = try arena.dupeSentinel(u8, index_path, 0);
         var conn: sqlite.Connection = .{};
         try conn.open(pathz);
         defer conn.close();

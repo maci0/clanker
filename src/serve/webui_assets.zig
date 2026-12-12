@@ -353,15 +353,15 @@ pub fn renderAbandon(cache: *RenderCache) void {
 
 const kind_count = std.enums.values(Kind).len;
 
-var render_caches = [_]RenderCache{.{}} ** kind_count;
-var gzip_caches = [_]GzipCache{.{}} ** kind_count;
+var render_caches: [kind_count]RenderCache = @splat(.{});
+var gzip_caches: [kind_count]GzipCache = @splat(.{});
 
 pub fn renderCache(kind: Kind) *RenderCache {
-    return &render_caches[@intFromEnum(kind)];
+    return &render_caches[@backingInt(kind)];
 }
 
 pub fn gzipCache(kind: Kind) *GzipCache {
-    return &gzip_caches[@intFromEnum(kind)];
+    return &gzip_caches[@backingInt(kind)];
 }
 
 /// The key a `GzipCache` slot is published under: the bytes' length and a

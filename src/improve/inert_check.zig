@@ -57,8 +57,7 @@ pub const Class = enum {
     /// before this field existed) reads as `behavior`: an old promotion must
     /// not be counted toward a monoculture streak it was never classified for.
     pub fn fromStr(s: []const u8) Class {
-        inline for (@typeInfo(Class).@"enum".fields) |f| {
-            const c: Class = @enumFromInt(f.value);
+        for (std.enums.values(Class)) |c| {
             if (std.mem.eql(u8, s, c.asStr())) return c;
         }
         return .behavior;
@@ -332,7 +331,7 @@ fn walkZig(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, rel: []const u8,
     defer sub.close(io);
     var it = sub.iterate();
     while (it.next(io) catch null) |entry| {
-        const path = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ rel, entry.name });
+        const path = try gpa.print("{s}/{s}", .{ rel, entry.name });
         switch (entry.kind) {
             .directory => {
                 defer gpa.free(path);
@@ -771,8 +770,7 @@ test "classify reports a documentation-only change as docs_only" {
 }
 
 test "Class round-trips through its own text and defaults to behavior" {
-    inline for (@typeInfo(Class).@"enum".fields) |f| {
-        const c: Class = @enumFromInt(f.value);
+    for (std.enums.values(Class)) |c| {
         try std.testing.expectEqual(c, Class.fromStr(c.asStr()));
     }
     // An entry written before the field existed carries no class at all.

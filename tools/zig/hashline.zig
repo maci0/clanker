@@ -12,7 +12,7 @@ pub fn lineHash(line: []const u8) u16 {
 
 pub fn formatHash(hash: u16) [4]u8 {
     var buf: [4]u8 = undefined;
-    _ = std.fmt.bufPrint(&buf, "{x:0>4}", .{hash}) catch unreachable;
+    _ = std.mem.print(&buf, "{x:0>4}", .{hash}) catch unreachable;
     return buf;
 }
 
@@ -55,7 +55,7 @@ pub fn annotate(alloc: std.mem.Allocator, text: []const u8, start_line: usize) !
         const raw = if (nl) |n| rest[0 .. n + 1] else rest;
         const hex = hashHex(raw);
         var buf: [32]u8 = undefined;
-        const prefix = std.fmt.bufPrint(&buf, "{d:0>4} {s}  ", .{ line_no, hex }) catch unreachable;
+        const prefix = std.mem.print(&buf, "{d:0>4} {s}  ", .{ line_no, hex }) catch unreachable;
         try out.appendSlice(alloc, prefix);
         try out.appendSlice(alloc, raw);
         i += raw.len;
@@ -84,7 +84,7 @@ test "annotate prefixes every line with number and hash" {
     const a = hashHex("alpha");
     const b = hashHex("beta");
     var expect_buf: [64]u8 = undefined;
-    const expect = std.fmt.bufPrint(&expect_buf, "0001 {s}  alpha\n0002 {s}  beta\n", .{ a, b }) catch unreachable;
+    const expect = std.mem.print(&expect_buf, "0001 {s}  alpha\n0002 {s}  beta\n", .{ a, b }) catch unreachable;
     try std.testing.expectEqualStrings(expect, out);
 }
 

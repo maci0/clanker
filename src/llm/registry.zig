@@ -63,19 +63,19 @@ pub fn forKind(kind: config.ProviderKind) *const Provider {
     // compile error rather than a lookup that falls through at runtime.
     const table = comptime blk: {
         var t: [std.enums.values(config.ProviderKind).len]*const Provider = undefined;
-        var seen = [_]bool{false} ** t.len;
+        var seen: [t.len]bool = @splat(false);
         for (&registry) |*p| {
-            const idx = @intFromEnum(p.kind);
+            const idx = @backingInt(p.kind);
             if (seen[idx]) @compileError("two providers registered for kind " ++ @tagName(p.kind));
             seen[idx] = true;
             t[idx] = p;
         }
         for (seen, 0..) |ok, i| {
-            if (!ok) @compileError("no provider registered for kind " ++ @tagName(@as(config.ProviderKind, @enumFromInt(i))));
+            if (!ok) @compileError("no provider registered for kind " ++ @tagName(@as(config.ProviderKind, @fromBackingInt(@intCast(i)))));
         }
         break :blk t;
     };
-    return table[@intFromEnum(kind)];
+    return table[@backingInt(kind)];
 }
 
 /// Why a configured provider cannot possibly answer, decided from config and
@@ -92,12 +92,12 @@ pub fn unconfiguredReason(
 ) ?[]const u8 {
     if (p.base_url.len == 0 and !forKind(p.kind).auth.needs_project_location) return "base_url is empty";
     if (p.base_url.len > 0 and !std.mem.startsWith(u8, p.base_url, "http://") and !std.mem.startsWith(u8, p.base_url, "https://"))
-        return std.fmt.allocPrint(arena, "base_url '{s}' has no http:// or https:// scheme", .{p.base_url}) catch "base_url has no scheme";
+        return arena.print("base_url '{s}' has no http:// or https:// scheme", .{p.base_url}) catch "base_url has no scheme";
     if (p.api_key_env) |env_name| {
         if (environ_map.get(env_name)) |val| {
             if (val.len == 0)
-                return std.fmt.allocPrint(arena, "{s} is set but empty", .{env_name}) catch "api key env is empty";
-        } else if (p.oauth_plugin.len == 0) return std.fmt.allocPrint(arena, "{s} not set", .{env_name}) catch "api key env not set";
+                return arena.print("{s} is set but empty", .{env_name}) catch "api key env is empty";
+        } else if (p.oauth_plugin.len == 0) return arena.print("{s} not set", .{env_name}) catch "api key env not set";
     }
     return null;
 }
@@ -121,7 +121,7 @@ pub fn unusableReason(
     if (io) |the_io| {
         if (loopbackEndpoint(p.base_url)) |lb| {
             if (!loopbackAlive(the_io, lb.port))
-                return std.fmt.allocPrint(arena, "nothing is listening on 127.0.0.1:{d}", .{lb.port}) catch "loopback endpoint is not listening";
+                return arena.print("nothing is listening on 127.0.0.1:{d}", .{lb.port}) catch "loopback endpoint is not listening";
         }
     }
     return null;
@@ -229,7 +229,7 @@ test "unusableReason combines the credential gate with the loopback probe" {
     var addr = try std.Io.net.IpAddress.parseIp4("127.0.0.1", 0);
     var server = try std.Io.net.IpAddress.listen(&addr, io, .{});
     const port = server.socket.address.getPort();
-    const url = try std.fmt.allocPrint(arena, "http://127.0.0.1:{d}/v1", .{port});
+    const url = try arena.print("http://127.0.0.1:{d}/v1", .{port});
     var local = config.Provider{ .name = "local", .base_url = url, .default_model = "m" };
     try std.testing.expectEqual(@as(?[]const u8, null), unusableReason(arena, &env, &local, io));
     server.deinit(io);

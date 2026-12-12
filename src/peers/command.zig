@@ -42,8 +42,8 @@ pub fn controlHost(bind_host: []const u8) []const u8 {
 fn controlUrl(arena: std.mem.Allocator, host: []const u8, port: u16, path: []const u8) ![]const u8 {
     const h = controlHost(host);
     if (std.mem.findScalar(u8, h, ':') != null)
-        return std.fmt.allocPrint(arena, "http://[{s}]:{d}{s}", .{ h, port, path });
-    return std.fmt.allocPrint(arena, "http://{s}:{d}{s}", .{ h, port, path });
+        return arena.print("http://[{s}]:{d}{s}", .{ h, port, path });
+    return arena.print("http://{s}:{d}{s}", .{ h, port, path });
 }
 
 pub fn cmd(init: std.process.Init, opts: Options, host: []const u8, port: u16) !void {
@@ -58,14 +58,14 @@ pub fn cmd(init: std.process.Init, opts: Options, host: []const u8, port: u16) !
             diag.errorLine("mesh join needs a host:port: clanker mesh join 127.0.0.1:7420", .{});
             return Error.MissingArg;
         };
-        const body = try std.fmt.allocPrint(arena, "{{\"address\":{f}}}", .{std.json.fmt(address, .{})});
+        const body = try arena.print("{{\"address\":{f}}}", .{std.json.fmt(address, .{})});
         const out = try call(io, gpa, arena, host, port, .POST, "/api/mesh/join", body);
         try writeOk(io, out, "joined {s}\n", .{address});
         return;
     }
     if (std.mem.eql(u8, sub, "leave")) {
         const body = if (opts.arg1) |id|
-            try std.fmt.allocPrint(arena, "{{\"peer_id\":{f}}}", .{std.json.fmt(id, .{})})
+            try arena.print("{{\"peer_id\":{f}}}", .{std.json.fmt(id, .{})})
         else
             "{}";
         const out = try call(io, gpa, arena, host, port, .POST, "/api/mesh/leave", body);
@@ -83,8 +83,7 @@ pub fn cmd(init: std.process.Init, opts: Options, host: []const u8, port: u16) !
             return Error.MissingArg;
         };
         const allow = std.mem.eql(u8, sub, "admit");
-        const body = try std.fmt.allocPrint(
-            arena,
+        const body = try arena.print(
             "{{\"id\":{f},\"allow\":{}}}",
             .{ std.json.fmt(id, .{}), allow },
         );
@@ -123,7 +122,7 @@ fn writeOk(io: std.Io, raw: []const u8, comptime fmt: []const u8, args: anytype)
         }
     }
     var buf: [512]u8 = undefined;
-    const line = std.fmt.bufPrint(&buf, fmt, args) catch return error.RequestFailed;
+    const line = std.mem.print(&buf, fmt, args) catch return error.RequestFailed;
     try writeStdOut(io, line);
 }
 

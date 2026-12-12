@@ -27,7 +27,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
     try argv.append(alloc, "-g");
     try argv.append(alloc, "*.zig");
     for (kinds) |k| {
-        const e = try std.fmt.allocPrint(alloc, "^[[:space:]]*(pub[[:space:]]+)?{s}[[:space:]]+{s}\\b", .{ k, name });
+        const e = try alloc.print("^[[:space:]]*(pub[[:space:]]+)?{s}[[:space:]]+{s}\\b", .{ k, name });
         try argv.append(alloc, "-e");
         try argv.append(alloc, e);
     }
@@ -73,7 +73,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
     try s.endArray();
     if (matches.items.len == 0) {
         try s.objectField("note");
-        const note = try std.fmt.allocPrint(alloc, "no declarations of '{s}' found under '{s}'; try a broader path (e.g. \".\") or check spelling. This tool matches fn/const/var/struct/enum/union declarations only, not call sites (use repo_search for those).", .{ name, path });
+        const note = try alloc.print("no declarations of '{s}' found under '{s}'; try a broader path (e.g. \".\") or check spelling. This tool matches fn/const/var/struct/enum/union declarations only, not call sites (use repo_search for those).", .{ name, path });
         try s.write(note);
     }
     try s.endObject();

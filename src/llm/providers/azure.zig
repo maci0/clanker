@@ -36,11 +36,10 @@ fn endpointUrl(gpa: std.mem.Allocator, p: *const config.Provider, _: bool) anyer
     if (p.path) |_| {
         const joined = try common.joinBaseAndPath(gpa, p, "/chat/completions");
         defer gpa.free(joined);
-        return std.fmt.allocPrint(gpa, "{s}?api-version={s}", .{ joined, version });
+        return gpa.print("{s}?api-version={s}", .{ joined, version });
     }
     const base = std.mem.trimEnd(u8, p.base_url, "/");
-    return std.fmt.allocPrint(
-        gpa,
+    return gpa.print(
         "{s}/openai/deployments/{s}/chat/completions?api-version={s}",
         .{ base, p.wireModelName(), version },
     );

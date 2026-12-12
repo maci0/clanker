@@ -99,7 +99,7 @@ Status: local-only, and upstreamable as-is. This file is what survives a
 moves. A mirror of the same change is pushed to `github.com/ywy50/libvaxis`
 on the `sixel-graphics` branch, which is where a PR to `rockorager/libvaxis`
 would come from; the branch is derived from this file (apply it to
-`82cec0db`, the commit `build.zig.zon` pins, and commit), never the other
+the commit `build.zig.zon` pins, and commit), never the other
 way around.
 
 ## vaxis-ss3-keypad-enter.patch
@@ -140,79 +140,26 @@ Target: vaxis 0.6.0 (`zig-pkg/vaxis-0.6.0-*`). Apply with `patch -p1` inside
 that directory, after the two patches above — it touches `src/main.zig`, which
 `vaxis-sixel-graphics.patch` also edits.
 
-Unlike the other two, **clanker is broken without this one.** Resizing the
-terminal during `clanker repl` aborts the process and leaves the terminal in
-raw mode with the alt-screen still up and mouse tracking on — no scroll, no
-copy, and the panic message invisible inside the alt-screen that was never
-popped. There is no capability check that compiles the path out, because the
-path is "the operator resized the window". Full mechanism and measurements:
-[the bug report](../docs/reports/bugs/2026-08-17-tui-resize-crash-sigwinch-in-signal-handler.md).
+The pinned libvaxis already dispatches SIGWINCH through a nonblocking
+self-pipe. The local patch coalesces resize notifications and keeps panic
+recovery off `std.Io`. `recover()` writes the terminal reset sequence with
+`write(2)` and restores termios with `tcsetattr`. Clanker's one-shot guard
+in `src/main.zig` prevents repeated recovery if another panic occurs.
 
-Two changes, one per link in the failure:
+The original resize failure and reproduction are recorded in the
+[TUI SIGWINCH bug report](../docs/reports/bugs/2026-08-17-tui-resize-crash-sigwinch-in-signal-handler.md).
 
-- `tty.zig`: SIGWINCH becomes a self-pipe. `handleWinch` used to run the
-  registered winsize callbacks inside the signal handler, and those callbacks
-  are not async-signal-safe — `handler_mutex` and `Loop.winsizeCallback`'s
-  `postEvent -> queue.push` are `std.Io` operations. A `std.Io` call issued
-  from a signal that interrupted an `Io.Threaded` pool thread mid-syscall hits
-  `.blocked => unreachable` in `Syscall.start`, and `Loop.ttyRun` sits in
-  `readv` on the tty for the process's whole life, so it is the thread the
-  signal lands on. Now the handler does one raw `write(2)` onto a static pipe —
-  skipped when a wakeup is already queued, so a resize storm cannot fill the
-  buffer and make the handler block — and a detached plain `std.Thread` reads
-  that pipe and runs the callbacks normally. A plain thread is the whole trick:
-  `Io.Threaded.Thread.current` is null off the pool, so `Syscall.start` returns
-  early instead of inspecting a status that was never set.
-- `main.zig`: `recover()` stops going through `std.Io`. It is documented as
-  panic-context-only, and the panic it most needs to survive is one raised *by*
-  `std.Io` — so the buffered tty writer re-raised the identical panic from
-  inside the panic handler, ~6900 times, until the stack overflowed. It now
-  writes the reset string with raw `write(2)` and restores termios with
-  `tcsetattr`, and no longer calls `Tty.deinit`, whose `close` is also a
-  `std.Io` call. The tty is deliberately left open; the process is exiting.
+## zwasm checksum guard
 
-An uncontended `std.Io.Mutex.lock` is a CAS with no syscall, which is why the
-crash is intermittent rather than immediate: it needs a signal to land while
-the lock is already held. Measured on a pty harness, the unfixed build dies
-between 246 and 1594 resizes; the fixed one survived 5000 twice.
+zwasm 2.9.0 includes the former `zwasm-lazy-mem-cksum.patch` at all six
+interpreter and JIT/WASI call sites. It hashes guest memory for diagnostics
+only when `ZWASM_DEBUG=mem.cksum` enables the trace. `build.zig` checks that
+both the interpreter and JIT/WASI sources have a guard.
+[Upstream fix](https://github.com/zwasm/zwasm/commit/c64f724a)
 
-The matching one-shot guard on clanker's side (`claimTerminalRecovery` in
-`src/main.zig`) is *not* in this patch — it is clanker's own source. Both are
-needed: this patch stops `recover()` raising the second panic, and the guard
-stops any future one recursing.
+## zwasm-musl-worker-stack.patch
 
-Status: local-only, upstreamable as-is. This file is the only durable copy of
-both edits — `zig-pkg/` is gitignored, so a wipe or a re-fetch loses them and
-nothing in `git status` will say so. Verified 2026-08-17 to apply cleanly with
-`patch -p1` and reproduce the two files byte for byte.
-
-## zwasm-lazy-mem-cksum.patch
-
-Target: zwasm 2.5.0 (`zig-pkg/zwasm-2.5.0-*`, the `build.zig.zon` pin).
-Apply with `patch -p1` inside that directory. Originally written against
-2.4.1; re-derived against 2.5.0 (same six call sites, line numbers shifted
-by one) when the pin moved — `scripts/apply-patches.sh` applies it like the
-vaxis set.
-
-zwasm's D-331A diagnostic fingerprints linear memory at every host-call
-boundary: `dbg.print("mem.cksum", ..., .{dbg.fnv1a(rt.memory)})`. Zig
-evaluates arguments eagerly, so the FNV-1a hash of the *entire* linear memory
-(16 MiB for clanker guests) runs on every host call even with `ZWASM_DEBUG`
-unset — `dbg.print`'s own enable-check happens after the argument is built.
-Measured on `clanker tools list` (94 `ck_fs_read` calls): 58% of all cycles
-in `dbg.fnv1a`, ~12 ms per host call, 1.25 s total; with the patch, 102 ms.
-Every WASM tool call in every agent run pays this, not just listing.
-
-The patch guards all six call sites (1 interp, 5 JIT/WASI) with
-`if (dbg.on("mem.cksum"))` — the short-circuit pattern zwasm's own
-`support/call_profile.zig` documents for exactly this reason. Behaviour with
-`ZWASM_DEBUG=mem.cksum` set is unchanged.
-
-Status: local-only. The right fix is an upstream PR to
-`github.com/zwasm/zwasm` (the org the pin in `build.zig.zon` fetches from;
-formerly `clojurewasm/zwasm`, which still redirects) and a version bump here;
-this file and the
-patch exist so the fix survives a `zig-pkg` wipe until then. Related tracked
-change that *is* in the repo: `build.zig` passes `target`/`optimize` through
-to the zwasm dependency, so release builds stop compiling the interpreter at
-zwasm's Debug default.
+The interpreter and JIT check the current native stack before entering a
+WASM call. Linux labels only the main thread's stack in `/proc/self/maps`.
+Use the bundled musl pthread queries for worker threads and keep the
+`RLIMIT_STACK` calculation for the main thread, whose stack can grow.

@@ -90,11 +90,11 @@ pub fn writeInput(arena: std.mem.Allocator, sp: Spill) ![]const u8 {
 /// the write succeeded, so a dangling locator is never left behind.
 pub fn applyLocator(arena: std.mem.Allocator, dst: *types.Message, id: []const u8) !void {
     const pc = dst.content orelse return;
-    dst.content = try std.fmt.allocPrint(arena, "{s}\n{s}", .{ pc, locatorLine(id) });
+    dst.content = try arena.print("{s}\n{s}", .{ pc, locatorLine(id) });
 }
 
 test "collectSpills picks pruned tool results and applyLocator appends the locator" {
-    const original = "HEAD" ++ ("x" ** 80) ++ "TAIL";
+    const original = "HEAD" ++ (&@as([80]u8, @splat('x'))) ++ "TAIL";
     const pruned_body = "HEAD" ++ marker ++ "TAIL";
     var originals = [_]types.Message{.{ .role = .tool, .content = original, .tool_call_id = "1" }};
     var pruned = [_]types.Message{.{ .role = .tool, .content = pruned_body, .tool_call_id = "1" }};

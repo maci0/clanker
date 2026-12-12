@@ -168,12 +168,12 @@ test "loadAll: reads and sorts by final name" {
     const io = threaded.io();
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const dir_name = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const dir_name = try std.testing.allocator.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer std.testing.allocator.free(dir_name);
     try tmp.dir.createDirPath(io, "wf");
     try tmp.dir.writeFile(io, .{ .sub_path = "wf/b.md", .data = "second" });
     try tmp.dir.writeFile(io, .{ .sub_path = "wf/a.md", .data = "first" });
-    const wf_dir = try std.fmt.allocPrint(std.testing.allocator, "{s}/wf", .{dir_name});
+    const wf_dir = try std.testing.allocator.print("{s}/wf", .{dir_name});
     defer std.testing.allocator.free(wf_dir);
     const all = try loadAll(arena, io, wf_dir);
     try std.testing.expectEqual(@as(usize, 2), all.len);

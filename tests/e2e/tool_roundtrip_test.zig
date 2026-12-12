@@ -155,7 +155,7 @@ test "clanker run: the request uses the model max_tokens, not max_tokens_per_tur
     defer gpa.free(base);
     const patched = try std.mem.replaceOwned(u8, gpa, base, "max_tokens = 4096", "max_tokens = 8192");
     defer gpa.free(patched);
-    const with_cap = try std.fmt.allocPrint(gpa,
+    const with_cap = try gpa.print(
         \\{s}
         \\max_tokens_per_turn = 4096
         \\
@@ -226,7 +226,7 @@ test "clanker run --worktree: goal and session state stay in the checkout" {
     try harness.linkZigOut(io, tmp.dir);
     const config_before_hooks = try tmp.dir.readFileAlloc(io, "config.toml", gpa, .limited(1 << 20));
     defer gpa.free(config_before_hooks);
-    const config_with_hooks = try std.fmt.allocPrint(gpa,
+    const config_with_hooks = try gpa.print(
         \\{s}
         \\repl_exec_allow = ["printf"]
         \\ 

@@ -512,7 +512,7 @@ test "cap is UTF-8 safe at the output limit" {
 }
 
 pub fn errorJson(arena: std.mem.Allocator, msg: []const u8) []const u8 {
-    return std.fmt.allocPrint(arena, "{{\"ok\":false,\"error\":{f}}}", .{std.json.fmt(msg, .{})}) catch
+    return arena.print("{{\"ok\":false,\"error\":{f}}}", .{std.json.fmt(msg, .{})}) catch
         "{\"ok\":false,\"error\":\"kernel failed\"}";
 }
 
@@ -537,7 +537,7 @@ pub fn cleanupSessionDirs(
     live: ?*subprocess.Registry,
 ) void {
     var path_buf: [512]u8 = undefined;
-    const kernels_rel = std.fmt.bufPrint(&path_buf, "{s}/kernels", .{state_dir}) catch return;
+    const kernels_rel = std.mem.print(&path_buf, "{s}/kernels", .{state_dir}) catch return;
     var kdir = base.openDir(io, kernels_rel, .{ .iterate = true }) catch return;
     defer kdir.close(io);
     // The named session's directory holds its kernel cwd and capture files;

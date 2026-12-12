@@ -39,7 +39,7 @@ pub const system_prompt =
 /// those same details. A backtick fence is closed by the payload it holds, so
 /// the rewrite it steers was prompt injection from a record a past run wrote.
 pub fn userPrompt(alloc: std.mem.Allocator, observations: []const u8, mechanical: []const u8) ![]const u8 {
-    return std.fmt.allocPrint(alloc,
+    return alloc.print(
         \\{s}
         \\
         \\Raw observations (state/autolearn.jsonl, tail):

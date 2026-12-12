@@ -644,8 +644,7 @@ test "a large tool input is not truncated" {
     // arguments into invalid JSON without an error.
     const big = try arena.alloc(u8, 100 * 1024);
     @memset(big, 'x');
-    const body = try std.fmt.allocPrint(
-        arena,
+    const body = try arena.print(
         "{{\"content\":[{{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"write\",\"input\":{{\"text\":\"{s}\"}}}}]}}",
         .{big},
     );

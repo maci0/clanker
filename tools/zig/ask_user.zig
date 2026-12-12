@@ -106,7 +106,7 @@ fn askPeer(name: []const u8, question: []const u8, options: []const []const u8) 
     s.endObject() catch return error.IoError;
 
     var endpoint_buf: [512]u8 = undefined;
-    const endpoint = std.fmt.bufPrint(&endpoint_buf, "{s}/api/run", .{std.mem.trimEnd(u8, url, "/")}) catch return error.IoError;
+    const endpoint = std.mem.print(&endpoint_buf, "{s}/api/run", .{std.mem.trimEnd(u8, url, "/")}) catch return error.IoError;
 
     const raw = lib.httpPost(endpoint, body_buf[0..bw.end]) catch |err| return switch (err) {
         error.SandboxDenied => error.SandboxDenied,

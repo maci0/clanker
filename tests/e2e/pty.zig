@@ -4,9 +4,9 @@
 //! pty journey does not re-derive the fork/setsid/TIOCSCTTY dance.
 
 const std = @import("std");
-const e2e_options = @import("e2e_options");
+const harness = @import("harness.zig");
 const posix = std.posix;
-const native_os = @import("builtin").os.tag;
+const native_os = @import("builtin").target.os.tag;
 
 /// The two pty ioctls `std.c.T` does not carry on every target. Linux keeps
 /// them per-arch in `std.os.linux.T`, which `posix.T` re-exports; the
@@ -209,7 +209,7 @@ pub fn pump(fd: posix.fd_t, sink: *std.ArrayList(u8), gpa: std.mem.Allocator, ti
 /// `/dev/tty`, which resolves to whatever the process's controlling terminal
 /// is.
 pub fn spawnRepl(pty: *const Pty, cwd: [:0]const u8, extra_args: []const [*:0]const u8) !posix.pid_t {
-    const bin = e2e_options.clanker_bin ++ "\x00";
+    const bin = comptime harness.bin() ++ "\x00";
     const bin_z: [*:0]const u8 = @ptrCast(bin.ptr);
 
     var argv: [8:null]?[*:0]const u8 = @splat(null);
@@ -225,7 +225,7 @@ pub fn spawnRepl(pty: *const Pty, cwd: [:0]const u8, extra_args: []const [*:0]co
     // On the stack, so fork's copy-on-write image is the only lifetime there is
     // between here and the execve below.
     var home_buf: [4200]u8 = undefined;
-    const home_z = std.fmt.bufPrintZ(&home_buf, "HOME={s}", .{cwd}) catch return error.HomePathTooLong;
+    const home_z = std.mem.printSentinel(&home_buf, "HOME={s}", .{cwd}, 0) catch return error.HomePathTooLong;
 
     const envp = [_:null]?[*:0]const u8{ "TERM=xterm-256color", home_z.ptr };
 

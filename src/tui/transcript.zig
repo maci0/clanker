@@ -511,7 +511,7 @@ pub fn cardPreview(gpa: std.mem.Allocator, bytes: []const u8) ![]u8 {
             if (b == '\n') omitted_lines += 1;
         }
         if (omitted_lines > 0) {
-            const marker = try std.fmt.allocPrint(gpa, "\u{2026} ({d} lines omitted)", .{omitted_lines});
+            const marker = try gpa.print("\u{2026} ({d} lines omitted)", .{omitted_lines});
             defer gpa.free(marker);
             try out.appendSlice(gpa, marker);
         } else {
@@ -530,8 +530,8 @@ pub fn cardPreview(gpa: std.mem.Allocator, bytes: []const u8) ![]u8 {
 pub fn toolCardHeader(gpa: std.mem.Allocator, name: []const u8, first: bool) ![]u8 {
     const clean = try cardPreview(gpa, name);
     defer gpa.free(clean);
-    if (first) return std.fmt.allocPrint(gpa, card_open ++ " \u{2699} {s}", .{clean});
-    return std.fmt.allocPrint(gpa, card_bar ++ "  \u{2699} {s}", .{clean});
+    if (first) return gpa.print(card_open ++ " \u{2699} {s}", .{clean});
+    return gpa.print(card_bar ++ "  \u{2699} {s}", .{clean});
 }
 
 /// A card body line for the call's arguments: "│  <preview>". Null when
@@ -544,7 +544,7 @@ pub fn toolCardArgs(gpa: std.mem.Allocator, args: []const u8) !?[]u8 {
         return null;
     }
     defer gpa.free(clean);
-    return try std.fmt.allocPrint(gpa, card_bar ++ "  {s}", .{clean});
+    return try gpa.print(card_bar ++ "  {s}", .{clean});
 }
 
 /// The closing line: "╰─ done in <N>ms", the same wording the plain status
@@ -555,8 +555,8 @@ pub fn toolCardArgs(gpa: std.mem.Allocator, args: []const u8) !?[]u8 {
 /// read as a clean step.
 pub fn toolCardFooter(gpa: std.mem.Allocator, elapsed_ms: u64, outcome: CardOutcome) ![]u8 {
     return switch (outcome) {
-        .ok => std.fmt.allocPrint(gpa, card_close ++ " done in {d}ms", .{elapsed_ms}),
-        .err => std.fmt.allocPrint(gpa, card_close ++ " failed in {d}ms", .{elapsed_ms}),
+        .ok => gpa.print(card_close ++ " done in {d}ms", .{elapsed_ms}),
+        .err => gpa.print(card_close ++ " failed in {d}ms", .{elapsed_ms}),
     };
 }
 
@@ -772,7 +772,7 @@ fn longFenceSrc(allocator: std.mem.Allocator, len: usize) ![]u8 {
     defer allocator.free(line);
     @memset(line, 'x');
     @memcpy(line[0..fence_kw.len], fence_kw);
-    return std.fmt.allocPrint(allocator, fence_head ++ "{s}\nafter\n```\n", .{line});
+    return allocator.print(fence_head ++ "{s}\nafter\n```\n", .{line});
 }
 
 fn xRun(src: []const u8, len: usize) []const u8 {
@@ -812,7 +812,7 @@ test "MdStream does not read a mid-line backtick run as a closing fence" {
     const line = try allocator.alloc(u8, fence_line_cap);
     defer allocator.free(line);
     @memset(line, 'x');
-    const src = try std.fmt.allocPrint(allocator, "```\n{s}```y\nafter\n```\n", .{line});
+    const src = try allocator.print("```\n{s}```y\nafter\n```\n", .{line});
     defer allocator.free(src);
     const out = try mdStreamRender(allocator, &.{src});
     defer allocator.free(out);
@@ -840,7 +840,7 @@ test "cardPreview flattens newline and tab, strips controls, keeps short input" 
 
 test "cardPreview caps at the preview cap and marks the cut" {
     const gpa = std.testing.allocator;
-    const out = try cardPreview(gpa, "x" ** 500);
+    const out = try cardPreview(gpa, &@as([500]u8, @splat('x')));
     defer gpa.free(out);
     try std.testing.expectEqual(card_preview_cap + "\u{2026}".len, out.len);
     try std.testing.expect(std.mem.endsWith(u8, out, "\u{2026}"));
@@ -849,9 +849,9 @@ test "cardPreview caps at the preview cap and marks the cut" {
 test "cardPreview never splits a code point at the cap" {
     const gpa = std.testing.allocator;
     // 399 ASCII bytes, then a 4-byte emoji that cannot fit: dropped whole.
-    const out = try cardPreview(gpa, ("y" ** 399) ++ "\u{1F600}" ++ "z");
+    const out = try cardPreview(gpa, (&@as([399]u8, @splat('y'))) ++ "\u{1F600}" ++ "z");
     defer gpa.free(out);
-    try std.testing.expectEqualStrings(("y" ** 399) ++ "\u{2026}", out);
+    try std.testing.expectEqualStrings((&@as([399]u8, @splat('y'))) ++ "\u{2026}", out);
 }
 
 test "cardPreview strips C1 controls but keeps multi-byte codepoints" {

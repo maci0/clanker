@@ -36,7 +36,7 @@ test "two harnesses writing the same note store one bullet" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    const note_json = try std.fmt.allocPrint(gpa, "{{\"note\":{f}}}", .{std.json.fmt(note, .{})});
+    const note_json = try gpa.print("{{\"note\":{f}}}", .{std.json.fmt(note, .{})});
     defer gpa.free(note_json);
 
     // Each run gets its own scripted model: two harnesses, two turns, one
@@ -73,7 +73,7 @@ test "two harnesses writing the same note store one bullet" {
     try harness.linkZigOut(io, tmp.dir);
     try harness.writeMockConfig(io, tmp_b.dir, gpa, mock_b.port);
     try harness.linkZigOut(io, tmp_b.dir);
-    const abs_a = try std.fmt.allocPrint(gpa, ".zig-cache/tmp/{s}/state", .{tmp.sub_path});
+    const abs_a = try gpa.print(".zig-cache/tmp/{s}/state", .{tmp.sub_path});
     defer gpa.free(abs_a);
     try tmp_b.dir.symLink(io, abs_a, "state", .{});
 
@@ -125,7 +125,7 @@ test "writing the same note twice in one run reports the second as a duplicate" 
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    const note_json = try std.fmt.allocPrint(gpa, "{{\"note\":{f}}}", .{std.json.fmt(note, .{})});
+    const note_json = try gpa.print("{{\"note\":{f}}}", .{std.json.fmt(note, .{})});
     defer gpa.free(note_json);
 
     // load_tools first: tools are not offered up front (see

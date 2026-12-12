@@ -8,11 +8,11 @@ const harness = @import("harness.zig");
 const raw_http = @import("raw_http");
 
 fn liveUrl(buf: []u8, port: u16) ![]const u8 {
-    return std.fmt.bufPrint(buf, "http://127.0.0.1:{d}/health/live", .{port});
+    return std.mem.print(buf, "http://127.0.0.1:{d}/health/live", .{port});
 }
 
 fn metricsUrl(buf: []u8, port: u16) ![]const u8 {
-    return std.fmt.bufPrint(buf, "http://127.0.0.1:{d}/api/metrics", .{port});
+    return std.mem.print(buf, "http://127.0.0.1:{d}/api/metrics", .{port});
 }
 
 /// `{"errors_total":N}` out of the `/api/metrics` `http` object. The `llm`,
@@ -47,7 +47,7 @@ fn openAndCloseSse(io: std.Io, port: u16) !void {
     const conn = try addr.connect(io, .{ .mode = .stream });
     defer conn.close(io);
     var req_buf: [160]u8 = undefined;
-    const req = try std.fmt.bufPrint(&req_buf, "GET /api/events HTTP/1.1\r\nHost: 127.0.0.1:{d}\r\nAccept: text/event-stream\r\n\r\n", .{port});
+    const req = try std.mem.print(&req_buf, "GET /api/events HTTP/1.1\r\nHost: 127.0.0.1:{d}\r\nAccept: text/event-stream\r\n\r\n", .{port});
     try raw_http.writeAll(conn.socket.handle, req);
     const tv: std.posix.timeval = .{ .sec = 5, .usec = 0 };
     // A failed setsockopt would leave the read below unbounded; fail loudly.
@@ -92,7 +92,7 @@ test "a closed /api/events subscription is not counted as an http error" {
     // ping. Publishing gives it something to write, and the second write is
     // the one that fails.
     var pub_buf: [80]u8 = undefined;
-    const live_url = try std.fmt.bufPrint(&pub_buf, "http://127.0.0.1:{d}/api/live", .{webui});
+    const live_url = try std.mem.print(&pub_buf, "http://127.0.0.1:{d}/api/live", .{webui});
     var i: usize = 0;
     while (i < 3) : (i += 1) {
         const ack = try harness.httpPost(io, gpa, live_url, "{\"from\":\"e2e\",\"data\":{\"n\":1}}");

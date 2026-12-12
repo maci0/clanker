@@ -84,7 +84,7 @@ fn tryCreate(io: std.Io, gpa: std.mem.Allocator, dir: std.Io.Dir, path: []const 
     };
     defer file.close(io);
 
-    const text = try std.fmt.allocPrint(gpa, "{d}\n", .{selfPid()});
+    const text = try gpa.print("{d}\n", .{selfPid()});
     defer gpa.free(text);
     var buf: [64]u8 = undefined;
     var w = file.writer(io, &buf);
@@ -141,7 +141,7 @@ fn processExists(pid: u32) bool {
     // (EPERM) means it is alive and owned by another user, and Unexpected is
     // doubt, which the comment at the top promises to treat as held: refusing
     // to start is recoverable, two runs corrupting a tree is not.
-    std.posix.kill(@intCast(pid), @enumFromInt(0)) catch |err| {
+    std.posix.kill(@intCast(pid), @fromBackingInt(@intCast(0))) catch |err| {
         return err != error.ProcessNotFound;
     };
     return true;
@@ -233,7 +233,7 @@ test "a lock being written by a live process is waited for, not stolen" {
     var scratch: [32]u8 = undefined;
     var w = creator.writer(io, &scratch);
     var pid_data: [32]u8 = undefined;
-    try w.interface.writeAll(try std.fmt.bufPrint(&pid_data, "{d}\n", .{selfPid()}));
+    try w.interface.writeAll(try std.mem.print(&pid_data, "{d}\n", .{selfPid()}));
     try w.interface.flush();
     creator.close(io);
 

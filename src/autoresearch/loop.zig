@@ -64,7 +64,7 @@ pub const Loop = struct {
             log.log(.error_, "autoresearch: could not create research directory '{s}': {s}", .{ opts.research_dir, @errorName(err) });
             return err;
         };
-        const lock_path = try std.fmt.allocPrint(gpa, "{s}/run.lock", .{opts.research_dir});
+        const lock_path = try gpa.print("{s}/run.lock", .{opts.research_dir});
         defer gpa.free(lock_path);
         const run_lock = file_lock.createFileRetry(io, std.Io.Dir.cwd(), lock_path, .{
             .truncate = false,
@@ -84,10 +84,10 @@ pub const Loop = struct {
         var seed: [8]u8 = undefined;
         std.Io.random(io, &seed);
         var prng = std.Random.DefaultPrng.init(std.mem.bytesToValue(u64, &seed));
-        const id = std.fmt.bufPrint(&id_buf, "ar-{d}-{x}", .{ @as(i64, @intCast(@divTrunc(std.Io.Timestamp.now(io, .real).nanoseconds, 1_000_000))), prng.random().int(u64) & 0xffff }) catch "ar-fallback";
+        const id = std.mem.print(&id_buf, "ar-{d}-{x}", .{ @as(i64, @intCast(@divTrunc(std.Io.Timestamp.now(io, .real).nanoseconds, 1_000_000))), prng.random().int(u64) & 0xffff }) catch "ar-fallback";
         const owned_id = try gpa.dupe(u8, id);
         defer gpa.free(owned_id);
-        const base = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ opts.research_dir, owned_id });
+        const base = try gpa.print("{s}/{s}", .{ opts.research_dir, owned_id });
         defer gpa.free(base);
         try std.Io.Dir.cwd().createDirPath(io, base);
         var run_dir = try std.Io.Dir.cwd().openDir(io, base, .{});
@@ -195,10 +195,10 @@ pub const Loop = struct {
             try ctx_buf.appendSlice(gpa, " ---\n");
             try ctx_buf.appendSlice(gpa, content);
         }
-        const best_str = if (best.*) |b| try std.fmt.allocPrint(gpa, "{d}", .{b}) else try gpa.dupe(u8, "none");
+        const best_str = if (best.*) |b| try gpa.print("{d}", .{b}) else try gpa.dupe(u8, "none");
         defer gpa.free(best_str);
         const system_prompt = "You are an autoresearch agent. Propose an exact-match patch to improve the target files for the given metric. Respond with JSON: {\"summary\":\"...\",\"rationale\":\"...\",\"changes\":[{\"file\":\"...\",\"old\":\"...\",\"new\":\"...\"}]} Only touch files listed as targets. Keep changes minimal.";
-        const user_prompt = try std.fmt.allocPrint(gpa, "Metric: {s} ({s}), best so far: {s}\nHarness: {s}\nTargets:\n{s}\n\nPropose one improvement.", .{ opts.metric_name, opts.direction, best_str, opts.harness_argv[0], ctx_buf.items });
+        const user_prompt = try gpa.print("Metric: {s} ({s}), best so far: {s}\nHarness: {s}\nTargets:\n{s}\n\nPropose one improvement.", .{ opts.metric_name, opts.direction, best_str, opts.harness_argv[0], ctx_buf.items });
         defer gpa.free(user_prompt);
         const messages = [_]types.Message{ .{ .role = .system, .content = system_prompt }, .{ .role = .user, .content = user_prompt } };
         var err_detail: ?[]const u8 = null;
@@ -223,7 +223,7 @@ pub const Loop = struct {
                 return false;
             }
         }
-        const staging_path = try std.fmt.allocPrint(gpa, "{s}/staging", .{run_dir_path});
+        const staging_path = try gpa.print("{s}/staging", .{run_dir_path});
         defer gpa.free(staging_path);
         try std.Io.Dir.cwd().createDirPath(io, staging_path);
         // Seed staging with the pristine copy of every target so the
@@ -249,7 +249,7 @@ pub const Loop = struct {
                 return false;
             }
             if (orig) |o| {
-                const staged_file = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ staging_path, ch.file });
+                const staged_file = try gpa.print("{s}/{s}", .{ staging_path, ch.file });
                 defer gpa.free(staged_file);
                 // A swallowed mkdir failure here surfaced one line later as a
                 // writeFile error with the real cause (a file in the way, no
@@ -310,7 +310,7 @@ pub const Loop = struct {
             // reported a "best" that was never applied.
             var all_applied = true;
             for (proposal.changes) |ch| {
-                const staged = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ staging_path, ch.file });
+                const staged = try gpa.print("{s}/{s}", .{ staging_path, ch.file });
                 defer gpa.free(staged);
                 const content = std.Io.Dir.cwd().readFileAlloc(io, staged, gpa, .limited(1 << 20)) catch |err| {
                     log.log(.error_, "autoresearch: new best for {s} not applied, staged copy unreadable: {s}", .{ ch.file, @errorName(err) });
@@ -328,7 +328,7 @@ pub const Loop = struct {
                 return false;
             }
             best.* = harness_res.metric;
-            const best_path = try std.fmt.allocPrint(gpa, "{s}/best", .{run_dir_path});
+            const best_path = try gpa.print("{s}/best", .{run_dir_path});
             defer gpa.free(best_path);
             try std.Io.Dir.cwd().createDirPath(io, best_path);
             log.log(.info, "new best {s} = {d} at iter {d}: {s}", .{ opts.metric_name, harness_res.metric.?, iter, proposal.summary });

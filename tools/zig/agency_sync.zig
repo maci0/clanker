@@ -60,23 +60,23 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
     var errors: std.ArrayList([]const u8) = .empty;
     var index_entries: std.ArrayList(agency.IndexEntry) = .empty;
     for (divisions) |division| {
-        const listing_url = try std.fmt.allocPrint(arena, "{s}{s}", .{ api_base, division });
+        const listing_url = try arena.print("{s}{s}", .{ api_base, division });
         const listing_json = lib.httpGetHdr(listing_url, gh_headers) catch |err| {
-            try errors.append(arena, try std.fmt.allocPrint(arena, "{s}: listing failed ({s})", .{ division, @errorName(err) }));
+            try errors.append(arena, try arena.print("{s}: listing failed ({s})", .{ division, @errorName(err) }));
             continue;
         };
         const files = agency.mdFileNames(arena, listing_json) catch &.{};
         for (files) |file| {
-            const raw_url = try std.fmt.allocPrint(arena, "{s}{s}/{s}", .{ raw_base, division, file });
+            const raw_url = try arena.print("{s}{s}/{s}", .{ raw_base, division, file });
             const raw = lib.httpGet(raw_url) catch |err| {
-                try errors.append(arena, try std.fmt.allocPrint(arena, "{s}/{s}: fetch failed ({s})", .{ division, file, @errorName(err) }));
+                try errors.append(arena, try arena.print("{s}/{s}: fetch failed ({s})", .{ division, file, @errorName(err) }));
                 continue;
             };
             const fm = skills_logic.splitFrontmatter(raw);
             const name = agency.extractName(raw);
-            const dest = try std.fmt.allocPrint(arena, "agency/{s}/{s}", .{ division, file });
+            const dest = try arena.print("agency/{s}/{s}", .{ division, file });
             lib.fsWrite(dest, raw) catch |err| {
-                try errors.append(arena, try std.fmt.allocPrint(arena, "{s}: write failed ({s})", .{ dest, @errorName(err) }));
+                try errors.append(arena, try arena.print("{s}: write failed ({s})", .{ dest, @errorName(err) }));
                 continue;
             };
             try index_entries.append(arena, .{
@@ -101,7 +101,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
         try merged.appendSlice(arena, index_entries.items);
         const index_json = try agency.buildIndex(arena, merged.items);
         lib.fsWrite("agency/index.json", index_json) catch |err|
-            try errors.append(arena, try std.fmt.allocPrint(arena, "agency/index.json: write failed ({s})", .{@errorName(err)}));
+            try errors.append(arena, try arena.print("agency/index.json: write failed ({s})", .{@errorName(err)}));
     }
 
     var w = lib.writer(out);

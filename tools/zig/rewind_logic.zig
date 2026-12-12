@@ -48,7 +48,7 @@ pub fn writeRecord(w: *std.Io.Writer, r: Record) !void {
 /// "default" so the log can never be written outside its directory.
 pub fn logPath(session_id: []const u8, buf: []u8) ![]u8 {
     const sid = if (validSessionId(session_id)) session_id else "default";
-    return std.fmt.bufPrint(buf, "state/rewinds/{s}.jsonl", .{sid});
+    return std.mem.print(buf, "state/rewinds/{s}.jsonl", .{sid});
 }
 
 test "isGitHash accepts sha1 and sha256 and rejects noise" {
@@ -63,7 +63,7 @@ test "validSessionId accepts the harness alphabet" {
     try std.testing.expect(validSessionId("abc-123_DEF"));
     try std.testing.expect(!validSessionId(""));
     try std.testing.expect(!validSessionId("a/b"));
-    try std.testing.expect(!validSessionId("x" ** 65));
+    try std.testing.expect(!validSessionId(&@as([65]u8, @splat('x'))));
 }
 
 test "writeRecord is one json object per line" {
@@ -137,6 +137,6 @@ test "logPath maps invalid ids to default and fits the longest valid id" {
     var buf: [96]u8 = undefined;
     try std.testing.expectEqualStrings("state/rewinds/default.jsonl", try logPath("", &buf));
     try std.testing.expectEqualStrings("state/rewinds/default.jsonl", try logPath("bad/id", &buf));
-    const long = try logPath("x" ** 64, &buf);
-    try std.testing.expectEqualStrings("state/rewinds/" ++ ("x" ** 64) ++ ".jsonl", long);
+    const long = try logPath(&@as([64]u8, @splat('x')), &buf);
+    try std.testing.expectEqualStrings("state/rewinds/" ++ (&@as([64]u8, @splat('x'))) ++ ".jsonl", long);
 }

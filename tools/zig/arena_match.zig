@@ -201,7 +201,7 @@ fn parseMoveObject(alloc: std.mem.Allocator, span: []const u8, truncated: bool) 
             const trimmed = std.mem.trim(u8, s, " \t\r\n");
             if (trimmed.len > 0) reply.target = trimmed;
         },
-        .integer => |n| reply.target = std.fmt.allocPrint(alloc, "{d}", .{n}) catch null,
+        .integer => |n| reply.target = alloc.print("{d}", .{n}) catch null,
         else => {},
     };
     return reply;
@@ -680,7 +680,7 @@ fn runnerUp(combatants: []const Combatant, winner: usize) ?usize {
 /// PRD's `aria-live` caption and the CLI's verdict block both need, and the
 /// fallback when the synthesis call itself fails.
 pub fn headline(buf: []u8, combatants: []const Combatant, labels: []const []const u8, v: Verdict) []const u8 {
-    const w = v.winner orelse return std.fmt.bufPrint(buf, "Draw: no position outargued the rest.", .{}) catch "Draw.";
+    const w = v.winner orelse return std.mem.print(buf, "Draw: no position outargued the rest.", .{}) catch "Draw.";
     const win_label = if (w < labels.len) labels[w] else "combatant";
     const detail = switch (v.reason) {
         .knockout => if (combatants.len > pairwise_combatants) "last standing" else "by knockout",
@@ -689,13 +689,13 @@ pub fn headline(buf: []u8, combatants: []const Combatant, labels: []const []cons
         .draw => unreachable,
     };
     const second = runnerUp(combatants, w) orelse
-        return std.fmt.bufPrint(buf, "{s} wins {s}, {d} HP: \"{s}\".", .{ win_label, detail, combatants[w].hp, combatants[w].position }) catch "Match decided.";
+        return std.mem.print(buf, "{s} wins {s}, {d} HP: \"{s}\".", .{ win_label, detail, combatants[w].hp, combatants[w].position }) catch "Match decided.";
     const lose_label = if (second < labels.len) labels[second] else "combatant";
 
     // Above pairwise the count matters: "beat 3 others" is the outcome, and
     // naming only the runner-up would read as though it were the only rival.
     if (combatants.len > pairwise_combatants) {
-        return std.fmt.bufPrint(buf, "{s} wins {s} among {d}, {d} HP: \"{s}\" over {d} others, nearest {s} at {d}.", .{
+        return std.mem.print(buf, "{s} wins {s} among {d}, {d} HP: \"{s}\" over {d} others, nearest {s} at {d}.", .{
             win_label,
             detail,
             combatants.len,
@@ -706,7 +706,7 @@ pub fn headline(buf: []u8, combatants: []const Combatant, labels: []const []cons
             combatants[second].hp,
         }) catch "Match decided.";
     }
-    return std.fmt.bufPrint(buf, "{s} wins {s}, {d} HP to {s}'s {d}: \"{s}\" over \"{s}\".", .{
+    return std.mem.print(buf, "{s} wins {s}, {d} HP to {s}'s {d}: \"{s}\" over \"{s}\".", .{
         win_label,
         detail,
         combatants[w].hp,
@@ -1355,7 +1355,7 @@ test "isSafeId rejects anything that could leave state/arena/" {
     try std.testing.expect(!isSafeId("a/b"));
     try std.testing.expect(!isSafeId("a\\b"));
     try std.testing.expect(!isSafeId("a.json"));
-    try std.testing.expect(!isSafeId("a" ** 65));
+    try std.testing.expect(!isSafeId(&@as([65]u8, @splat('a'))));
 }
 
 test "a whole scripted match resolves the way the protocol describes" {

@@ -100,7 +100,7 @@ fn onPath(io: std.Io, name: []const u8, path_env: []const u8) bool {
     while (it.next()) |dir| {
         if (dir.len == 0) continue;
         var buf: [std.fs.max_path_bytes]u8 = undefined;
-        const joined = std.fmt.bufPrint(&buf, "{s}/{s}", .{ dir, name }) catch continue;
+        const joined = std.mem.print(&buf, "{s}/{s}", .{ dir, name }) catch continue;
         std.Io.Dir.cwd().access(io, joined, .{}) catch continue;
         return true;
     }
@@ -185,7 +185,7 @@ test "installed is PATH presence, not an API key" {
     const file = try env.tmp.dir.createFile(io, "grok", .{});
     file.close(io);
 
-    const dir_path = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}", .{env.tmp.sub_path});
+    const dir_path = try std.testing.allocator.print(".zig-cache/tmp/{s}", .{env.tmp.sub_path});
     defer std.testing.allocator.free(dir_path);
 
     try std.testing.expect(installed(io, .grok, dir_path, ""));
@@ -194,7 +194,7 @@ test "installed is PATH presence, not an API key" {
     try std.testing.expect(!installed(io, .grok, "/no/such/path", ""));
     // A configured command whose argv[0] exists counts as installed even when
     // the vendor CLI name is absent from PATH.
-    const grok_bin = try std.fmt.allocPrint(std.testing.allocator, "{s}/grok", .{dir_path});
+    const grok_bin = try std.testing.allocator.print("{s}/grok", .{dir_path});
     defer std.testing.allocator.free(grok_bin);
     try std.testing.expect(installed(io, .claude, "/no/such/path", grok_bin));
 }

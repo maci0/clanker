@@ -64,8 +64,8 @@ fn resolveSpelling(alloc: std.mem.Allocator, io: std.Io, base: std.Io.Dir, targe
             defer alloc.free(abs);
             const tail = std.mem.trim(u8, dir_part[end..], "/");
             const stem = std.mem.trimEnd(u8, abs, "/");
-            if (tail.len == 0) return std.fmt.allocPrint(alloc, "{s}/{s}", .{ stem, leaf });
-            return std.fmt.allocPrint(alloc, "{s}/{s}/{s}", .{ stem, tail, leaf });
+            if (tail.len == 0) return alloc.print("{s}/{s}", .{ stem, leaf });
+            return alloc.print("{s}/{s}/{s}", .{ stem, tail, leaf });
         } else |_| {
             // Unresolvable all the way up: keep the path as written rather than
             // fail the write. A lock keyed on the raw string is what this
@@ -140,7 +140,7 @@ pub fn lockPath(alloc: std.mem.Allocator, io: std.Io, base: std.Io.Dir, locks_di
     var hasher = std.crypto.hash.sha2.Sha256.init(.{});
     hasher.update(key);
     const name = std.fmt.bytesToHex(hasher.finalResult(), .lower);
-    return std.fmt.allocPrint(alloc, "{s}/{s}.lock", .{ locks_dir, name });
+    return alloc.print("{s}/{s}.lock", .{ locks_dir, name });
 }
 
 /// Takes the exclusive lock guarding writes of `target`, creating `locks_dir`

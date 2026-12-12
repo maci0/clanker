@@ -41,7 +41,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
     if (std.mem.startsWith(u8, req.path, "/") or std.mem.find(u8, req.path, "..") != null)
         return lib.fail(out, "path must be relative and stay inside the project");
 
-    const opts = try std.fmt.allocPrint(alloc, "{f}", .{std.json.fmt(req.options, .{})});
+    const opts = try alloc.print("{f}", .{std.json.fmt(req.options, .{})});
 
     var args: std.ArrayList([]const u8) = .empty;
     // `uv run --with` builds a throwaway env: no host package is touched.

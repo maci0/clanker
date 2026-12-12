@@ -330,8 +330,8 @@ pub fn inventory(
 ) ![]const Entry {
     var entries: std.ArrayList(Entry) = .empty;
 
-    const start_marker = try std.fmt.allocPrint(arena, "<!-- inventory:{s}:start -->", .{kind});
-    const end_marker = try std.fmt.allocPrint(arena, "<!-- inventory:{s}:end -->", .{kind});
+    const start_marker = try arena.print("<!-- inventory:{s}:start -->", .{kind});
+    const end_marker = try arena.print("<!-- inventory:{s}:end -->", .{kind});
     const start = std.mem.find(u8, index_md, start_marker) orelse return entries.items;
     const body_start = start + start_marker.len;
     const rest = index_md[body_start..];
@@ -393,9 +393,9 @@ fn parseEntry(arena: std.mem.Allocator, text: []const u8, base_dir: []const u8) 
     const path = if (std.mem.find(u8, link, "://") != null or std.mem.startsWith(u8, link, "docs/"))
         arena.dupe(u8, link) catch return null
     else if (std.mem.startsWith(u8, link, "./"))
-        std.fmt.allocPrint(arena, "{s}/{s}", .{ base_dir, link[2..] }) catch return null
+        arena.print("{s}/{s}", .{ base_dir, link[2..] }) catch return null
     else
-        std.fmt.allocPrint(arena, "{s}/{s}", .{ base_dir, link }) catch return null;
+        arena.print("{s}/{s}", .{ base_dir, link }) catch return null;
 
     return .{
         .title = arena.dupe(u8, title) catch return null,

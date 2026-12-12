@@ -230,7 +230,7 @@ test "enclosingSymbol line 0 is null" {
 test "enclosingSymbol handles final lines and missing targets" {
     try std.testing.expect(enclosingSymbol("", 1) == null);
     for ([_][]const u8{ "\n", "\r\n" }) |newline| {
-        const source = try std.fmt.allocPrint(std.testing.allocator, "fn foo() void {{{s}    return;{s}", .{ newline, newline });
+        const source = try std.testing.allocator.print("fn foo() void {{{s}    return;{s}", .{ newline, newline });
         defer std.testing.allocator.free(source);
         const sym = enclosingSymbol(source, 2) orelse return error.MissingSymbol;
         try std.testing.expectEqualStrings("foo", sym.name);

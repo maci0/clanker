@@ -43,7 +43,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
     }
 
     var buf: [64]u8 = undefined;
-    const json = std.fmt.bufPrint(&buf, "{{\"ok\":true,\"applied\":{d}}}", .{req.changes.len}) catch
+    const json = std.mem.print(&buf, "{{\"ok\":true,\"applied\":{d}}}", .{req.changes.len}) catch
         "{\"ok\":true}";
     try out.writeAll(json);
 }

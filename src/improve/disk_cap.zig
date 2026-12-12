@@ -31,7 +31,7 @@ pub fn dirSize(io: std.Io, base: std.Io.Dir, gpa: std.mem.Allocator, rel: []cons
     var total: u64 = 0;
     var it = dir.iterate();
     while (it.next(io) catch null) |entry| {
-        const sub = std.fmt.allocPrint(gpa, "{s}/{s}", .{ rel, entry.name }) catch continue;
+        const sub = gpa.print("{s}/{s}", .{ rel, entry.name }) catch continue;
         defer gpa.free(sub);
         switch (entry.kind) {
             .directory => total += dirSize(io, base, gpa, sub),
@@ -112,7 +112,7 @@ pub fn removeTree(gpa: std.mem.Allocator, io: std.Io, base: std.Io.Dir, rel: []c
     var complete = true;
     var it = dir.iterate();
     while (it.next(io) catch null) |entry| {
-        const sub = std.fmt.allocPrint(gpa, "{s}/{s}", .{ rel, entry.name }) catch {
+        const sub = gpa.print("{s}/{s}", .{ rel, entry.name }) catch {
             log.log(.warn, "could not name an entry under '{s}': out of memory", .{rel});
             complete = false;
             continue;

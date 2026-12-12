@@ -23,7 +23,7 @@ pub fn parseState(arena: std.mem.Allocator, raw: []const u8) State {
 }
 
 pub fn buildState(arena: std.mem.Allocator, last: []const u8) ![]const u8 {
-    return std.fmt.allocPrint(arena, "{{\"last\":{f}}}", .{std.json.fmt(last, .{})});
+    return arena.print("{{\"last\":{f}}}", .{std.json.fmt(last, .{})});
 }
 
 /// The next name after `last` in `names` (already sorted), wrapping to the

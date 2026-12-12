@@ -48,20 +48,19 @@ pub fn assertion(
     if (sa.client_email.len == 0 or sa.private_key.len == 0) return error.ServiceAccountIncomplete;
 
     const header = "{\"alg\":\"RS256\",\"typ\":\"JWT\"}";
-    const claims = try std.fmt.allocPrint(
-        arena,
+    const claims = try arena.print(
         "{{\"iss\":\"{s}\",\"scope\":\"{s}\",\"aud\":\"{s}\",\"iat\":{d},\"exp\":{d}}}",
         .{ sa.client_email, scope, sa.token_uri, now_s, now_s + 3600 },
     );
 
-    const signing_input = try std.fmt.allocPrint(arena, "{s}.{s}", .{
+    const signing_input = try arena.print("{s}.{s}", .{
         try b64(arena, header),
         try b64(arena, claims),
     });
 
     const key = try parsePkcs8(arena, sa.private_key);
     const sig = try signPkcs1v15(arena, key, signing_input);
-    return std.fmt.allocPrint(arena, "{s}.{s}", .{ signing_input, try b64(arena, sig) });
+    return arena.print("{s}.{s}", .{ signing_input, try b64(arena, sig) });
 }
 
 fn b64(arena: std.mem.Allocator, data: []const u8) Error![]const u8 {
@@ -186,7 +185,7 @@ test "pkcs1v15 signature verifies against the matching public key" {
     const pk = try std.crypto.Certificate.rsa.PublicKey.fromBytes(&e, key.n);
     var sig_buf: [256]u8 = undefined;
     @memcpy(sig_buf[0..sig.len], sig);
-    try std.crypto.Certificate.rsa.PKCS1v1_5Signature.verify(256, sig_buf, msg, pk, Sha256);
+    try std.crypto.Certificate.rsa.PKCS1v1_5Signature.verify(256, &sig_buf, msg, pk, Sha256);
 }
 
 test "pem parsing rejects garbage" {

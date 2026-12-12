@@ -62,7 +62,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
         try buf.appendSlice(alloc, "\nplugins (harness-side, not callable by the model)\n");
         try writeGrouped(alloc, &buf, plugins.items);
     }
-    const summary = try std.fmt.allocPrint(alloc, "\n{d} tool(s), {d} plugin(s)", .{ tools.items.len, plugins.items.len });
+    const summary = try alloc.print("\n{d} tool(s), {d} plugin(s)", .{ tools.items.len, plugins.items.len });
     defer alloc.free(summary);
     try buf.appendSlice(alloc, summary);
 
@@ -159,7 +159,7 @@ fn removeNamed(comptime T: type, list: *std.ArrayList(T), name: []const u8) void
 
 fn describeAt(tools_dir: []const u8, file_name: []const u8) Meta {
     var path_buf: [512]u8 = undefined;
-    const path = std.fmt.bufPrint(&path_buf, "{s}/{s}", .{ tools_dir, file_name }) catch return .{};
+    const path = std.mem.print(&path_buf, "{s}/{s}", .{ tools_dir, file_name }) catch return .{};
     const raw = lib.fsRead(path) catch return .{};
     // One pass for all four. `category`, `internal` and `transform` all sit
     // after `input_schema` in a manifest, so a scan per field walked the whole

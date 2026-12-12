@@ -103,7 +103,7 @@ fn phonebook(out: *lib.Out, alloc: std.mem.Allocator, peers: []const Peer) !void
     try s.objectField("peers");
     try s.beginArray();
     for (peers) |p| {
-        const url = try std.fmt.allocPrint(alloc, "{s}/.well-known/agent.json", .{std.mem.trimEnd(u8, p.url, "/")});
+        const url = try alloc.print("{s}/.well-known/agent.json", .{std.mem.trimEnd(u8, p.url, "/")});
         try s.beginObject();
         try s.objectField("name");
         try s.write(p.name);
@@ -251,13 +251,13 @@ fn notify(out: *lib.Out, alloc: std.mem.Allocator, peers: []const Peer, req: Req
 fn failWithId(out: *lib.Out, err: anyerror, what: []const u8, id: []const u8) !void {
     var msg_buf: [512]u8 = undefined;
     const msg = switch (err) {
-        error.SandboxDenied => std.fmt.bufPrint(&msg_buf, "{s}: refused by this tool's sandbox policy — its manifest has to allow the path (fs_prefixes), the command (exec_allow) or the host (network_allow)", .{what}),
-        error.NotFound => std.fmt.bufPrint(&msg_buf, "{s}: not found", .{what}),
-        error.TooLarge => std.fmt.bufPrint(&msg_buf, "{s}: too large for one call — ask for a smaller range or narrow the query", .{what}),
-        error.NetworkError => std.fmt.bufPrint(&msg_buf, "{s}: the request did not complete", .{what}),
-        error.InvalidArg => std.fmt.bufPrint(&msg_buf, "{s}: the arguments were rejected", .{what}),
-        error.OutOfMemory => std.fmt.bufPrint(&msg_buf, "{s}: out of memory in the sandbox", .{what}),
-        else => std.fmt.bufPrint(&msg_buf, "{s}: the request could not be completed", .{what}),
+        error.SandboxDenied => std.mem.print(&msg_buf, "{s}: refused by this tool's sandbox policy — its manifest has to allow the path (fs_prefixes), the command (exec_allow) or the host (network_allow)", .{what}),
+        error.NotFound => std.mem.print(&msg_buf, "{s}: not found", .{what}),
+        error.TooLarge => std.mem.print(&msg_buf, "{s}: too large for one call — ask for a smaller range or narrow the query", .{what}),
+        error.NetworkError => std.mem.print(&msg_buf, "{s}: the request did not complete", .{what}),
+        error.InvalidArg => std.mem.print(&msg_buf, "{s}: the arguments were rejected", .{what}),
+        error.OutOfMemory => std.mem.print(&msg_buf, "{s}: out of memory in the sandbox", .{what}),
+        else => std.mem.print(&msg_buf, "{s}: the request could not be completed", .{what}),
     } catch what;
 
     out.reset();
@@ -281,7 +281,7 @@ fn generatedDeliveryId(alloc: std.mem.Allocator, req: Request) ![]const u8 {
     h.update(req.kind);
     h.update(req.topic);
     h.update(req.message);
-    return std.fmt.allocPrint(alloc, "{x}-{x}", .{ bucket, h.final() });
+    return alloc.print("{x}-{x}", .{ bucket, h.final() });
 }
 
 fn sendNotify(alloc: std.mem.Allocator, peer: Peer, req: Request) !void {
@@ -303,7 +303,7 @@ fn sendNotify(alloc: std.mem.Allocator, peer: Peer, req: Request) !void {
     try bs.write(req.id);
     try bs.endObject();
 
-    const url = try std.fmt.allocPrint(alloc, "{s}/api/notify", .{std.mem.trimEnd(u8, peer.url, "/")});
+    const url = try alloc.print("{s}/api/notify", .{std.mem.trimEnd(u8, peer.url, "/")});
     _ = try lib.httpPost(url, body_buf[0..bw.end]);
 }
 
@@ -326,7 +326,7 @@ fn chatFanout(out: *lib.Out, alloc: std.mem.Allocator, peers: []const Peer, req:
         h.update(req.room);
         h.update(req.text);
         const content_hash = h.final();
-        generated_id = try std.fmt.allocPrint(alloc, "{x}-{x}", .{ now_bits, content_hash });
+        generated_id = try alloc.print("{x}-{x}", .{ now_bits, content_hash });
     }
 
     var body_buf: [16 * 1024]u8 = undefined;
@@ -374,7 +374,7 @@ fn chatFanout(out: *lib.Out, alloc: std.mem.Allocator, peers: []const Peer, req:
             }
         }
         if (skip_peer) continue;
-        const url = try std.fmt.allocPrint(alloc, "{s}/api/chat/message", .{std.mem.trimEnd(u8, p.url, "/")});
+        const url = try alloc.print("{s}/api/chat/message", .{std.mem.trimEnd(u8, p.url, "/")});
         const result = lib.httpPost(url, body);
         try s.beginObject();
         try s.objectField("name");

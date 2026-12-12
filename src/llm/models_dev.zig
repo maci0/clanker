@@ -655,8 +655,7 @@ test "value spans survive escapes and structural bytes at every offset" {
     while (pad < 40) : (pad += 1) {
         const filler = try arena.alloc(u8, pad);
         @memset(filler, 'x');
-        const body = try std.fmt.allocPrint(
-            arena,
+        const body = try arena.print(
             "{{\"a\": {{\"note\": \"{s}\\\"}}{{[\\\\\", \"n\": 1}}, \"b\": {{\"api\": \"https://b.test\"}}}}",
             .{filler},
         );
@@ -751,7 +750,7 @@ test "specs ignores non-finite prices and invalid token limits" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     for ([_][]const u8{ "\"NaN\"", "\"Infinity\"", "1e9999", "-1", "0", "0.5", "1.5", "4294967296" }) |value| {
-        const body = try std.fmt.allocPrint(arena, "{{\"limit\":{{\"context\":{s},\"output\":{s}}},\"cost\":{{\"input\":\"NaN\",\"output\":\"Infinity\"}}}}", .{ value, value });
+        const body = try arena.print("{{\"limit\":{{\"context\":{s},\"output\":{s}}},\"cost\":{{\"input\":\"NaN\",\"output\":\"Infinity\"}}}}", .{ value, value });
         const m = try std.json.parseFromSliceLeaky(std.json.Value, arena, body, .{});
         const s = try specs(arena, m);
         try std.testing.expect(s.context_window == null);

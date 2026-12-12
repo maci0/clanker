@@ -65,7 +65,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
     }
     try s.endObject();
 
-    const headers = try std.fmt.allocPrint(lib.alloc,
+    const headers = try lib.alloc.print(
         \\{{"Authorization":"Bearer {s}","Content-Type":"application/json","Accept":"application/json, text/event-stream"}}
     , .{key});
 

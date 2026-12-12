@@ -63,7 +63,7 @@ fn appendEntry(out: *lib.Out, obj: std.json.ObjectMap) !void {
         .stderr_tail = tail.onLineBoundary(jsonString(obj, "stderr"), logic.output_tail_bytes),
     };
     const line = try logic.entryLine(alloc, entry);
-    const path = try std.fmt.allocPrint(alloc, "state/autoresearch/{s}/ledger.jsonl", .{run_id});
+    const path = try alloc.print("state/autoresearch/{s}/ledger.jsonl", .{run_id});
     // The engine loop retries a failed iteration by re-appending, and a
     // crash between the append and the loop's next step replays the same
     // iteration on restart. The ledger is the dedup record: an ok line for
@@ -105,12 +105,12 @@ fn readLedger(out: *lib.Out, obj: std.json.ObjectMap) !void {
         if (obj.get("run")) |v| if (v == .string) break :blk v.string;
         break :blk "";
     };
-    const base: []const u8 = if (run_id.len > 0) try std.fmt.allocPrint(alloc, "state/autoresearch/{s}", .{run_id}) else "state/autoresearch";
+    const base: []const u8 = if (run_id.len > 0) try alloc.print("state/autoresearch/{s}", .{run_id}) else "state/autoresearch";
     if (run_id.len == 0) {
         const listing = lib.fsList(base) catch return lib.fail(out, "no autoresearch runs yet");
         return lib.okText(out, listing);
     }
-    const ledger_path = try std.fmt.allocPrint(alloc, "{s}/ledger.jsonl", .{base});
+    const ledger_path = try alloc.print("{s}/ledger.jsonl", .{base});
     const ledger = lib.fsRead(ledger_path) catch return lib.fail(out, "no ledger for that run");
     var lines: std.ArrayList([]const u8) = .empty;
     defer lines.deinit(alloc);

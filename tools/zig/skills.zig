@@ -68,7 +68,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
             if (item != .string) continue;
             const fname = item.string;
             if (!logic.isSkillFile(fname)) continue;
-            const fpath = std.fmt.allocPrint(lib.alloc, "{s}/{s}", .{ skills_dir, fname }) catch continue;
+            const fpath = lib.alloc.print("{s}/{s}", .{ skills_dir, fname }) catch continue;
             const raw = lib.fsRead(fpath) catch continue;
             const meta = logic.parseMeta(raw) orelse continue;
             catalog.append(lib.alloc, .{
@@ -185,7 +185,7 @@ fn loadDisabled() []const []const u8 {
 
 fn setEnabled(name: []const u8, on: bool, skills_dir: []const u8, out: *lib.Out) !void {
     const fname = resolveExisting(skills_dir, name) orelse return lib.fail(out, "no such skill");
-    const fpath = std.fmt.allocPrint(lib.alloc, "{s}/{s}", .{ skills_dir, fname }) catch
+    const fpath = lib.alloc.print("{s}/{s}", .{ skills_dir, fname }) catch
         return lib.fail(out, "no such skill");
     const raw = lib.fsRead(fpath) catch return lib.fail(out, "no such skill");
     const meta = logic.parseMeta(raw) orelse return lib.fail(out, "no such skill");

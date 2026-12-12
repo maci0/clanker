@@ -82,7 +82,7 @@ pub const Flip = enum {
 
     /// Index into the per-orientation png sets and transmitted-id arrays.
     fn idx(self: Flip) usize {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 };
 
@@ -1494,7 +1494,7 @@ test "drawKitty clips the source in proportion to the hidden columns" {
     const gpa = testing.allocator;
     const surface = try testSurface(gpa, .{ .width = 40, .height = 14 });
     defer gpa.free(surface.buffer);
-    const ids: [frame_count]u32 = [_]u32{7} ** frame_count;
+    const ids: [frame_count]u32 = @splat(7);
 
     // Five of ten columns hidden off the left: half the source pixels are
     // skipped, and the placement is half as wide.

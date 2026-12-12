@@ -12,7 +12,7 @@ const std = @import("std");
 /// module; with the default `.default_file` (0666 & ~umask) they landed on
 /// disk world-readable, so any other local user on a shared machine could
 /// read every saved conversation.
-pub const private_file: std.Io.File.Permissions = @enumFromInt(@as(std.posix.mode_t, 0o600));
+pub const private_file: std.Io.File.Permissions = @fromBackingInt(@intCast(@as(std.posix.mode_t, 0o600)));
 
 /// Writes `data` to `sub_path` under `dir` via a temp file + atomic rename
 /// (`Dir.createFileAtomic`), so a process death mid-write leaves the old
@@ -53,7 +53,7 @@ pub fn writeFilePerms(io: std.Io, dir: std.Io.Dir, sub_path: []const u8, data: [
         // link's own directory, not against `dir`.
         if (link.len > 0 and link[0] == '/') break :blk link;
         const dir_end = std.mem.findScalarLast(u8, sub_path, '/') orelse break :blk link;
-        break :blk std.fmt.bufPrint(&joined_buf, "{s}/{s}", .{ sub_path[0..dir_end], link }) catch break :blk link;
+        break :blk std.mem.print(&joined_buf, "{s}/{s}", .{ sub_path[0..dir_end], link }) catch break :blk link;
     } else |err| switch (err) {
         // Only a path that is provably not a symlink may be replaced
         // directly. Any other readLink failure (permissions, NameTooLong on a
@@ -145,7 +145,7 @@ test "writeFile follows an absolute link target" {
     // path, so it is used as-is rather than joined onto the link's directory.
     var root_buf: [std.fs.max_path_bytes]u8 = undefined;
     const root_len = try tmp.dir.realPath(io, &root_buf);
-    const abs = try std.fmt.allocPrint(allocator, "{s}/real.jsonl", .{root_buf[0..root_len]});
+    const abs = try allocator.print("{s}/real.jsonl", .{root_buf[0..root_len]});
     defer allocator.free(abs);
 
     try tmp.dir.writeFile(io, .{ .sub_path = "real.jsonl", .data = "first\n" });
@@ -211,13 +211,13 @@ test "private_file permissions make the store owner-only and a rewrite keeps the
     const st1 = try tmp.dir.statFile(io, "transcript.json", .{});
     // statFile reports the full st_mode, type bits included; mask to the
     // permission bits before comparing.
-    try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @intFromEnum(st1.permissions)) & 0o777);
+    try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @backingInt(st1.permissions)) & 0o777);
 
     // A whole-file rewrite goes through a fresh temp file + rename, so the
     // requested mode must be re-applied on every write, not just creation.
     try writeFilePerms(io, tmp.dir, "transcript.json", "second, longer than first", private_file);
     const st2 = try tmp.dir.statFile(io, "transcript.json", .{});
-    try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @intFromEnum(st2.permissions)) & 0o777);
+    try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @backingInt(st2.permissions)) & 0o777);
     const got = try tmp.dir.readFileAlloc(io, "transcript.json", allocator, .limited(1 << 10));
     defer allocator.free(got);
     try std.testing.expectEqualStrings("second, longer than first", got);

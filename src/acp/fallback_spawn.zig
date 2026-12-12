@@ -109,7 +109,7 @@ test "spawnArgv does not log a token present in the child environment" {
     const io = tenv.io();
     const arena = tenv.arena();
     const token = "sekrit-token-xyz-headless";
-    const script = try std.fmt.allocPrint(arena,
+    const script = try arena.print(
         \\#!/bin/sh
         \\export SEKRIT_VENDOR_TOKEN={s}
         \\printf %s "$SEKRIT_VENDOR_TOKEN" > "$1"
@@ -117,8 +117,8 @@ test "spawnArgv does not log a token present in the child environment" {
         \\
     , .{token});
     try tenv.tmp.dir.writeFile(io, .{ .sub_path = "wrap.sh", .data = script });
-    const wrap = try std.fmt.allocPrint(arena, ".zig-cache/tmp/{s}/wrap.sh", .{tenv.tmp.sub_path});
-    const probe = try std.fmt.allocPrint(arena, ".zig-cache/tmp/{s}/probe", .{tenv.tmp.sub_path});
+    const wrap = try arena.print(".zig-cache/tmp/{s}/wrap.sh", .{tenv.tmp.sub_path});
+    const probe = try arena.print(".zig-cache/tmp/{s}/probe", .{tenv.tmp.sub_path});
 
     const LogBuf = struct {
         mu: std.atomic.Mutex = .unlocked,
@@ -179,7 +179,7 @@ fn collectChildPids(
         // No kind filter: /proc entries come back DT_UNKNOWN, not .directory.
         const pid = std.fmt.parseInt(i32, entry.name, 10) catch continue;
         var sb: [64]u8 = undefined;
-        const sp = std.fmt.bufPrint(&sb, "{s}/stat", .{entry.name}) catch continue;
+        const sp = std.mem.print(&sb, "{s}/stat", .{entry.name}) catch continue;
         var f = proc.openFile(io, sp, .{}) catch continue;
         defer f.close(io);
         // readFileAlloc is wrong here: /proc files report st_size 0 and it
@@ -204,7 +204,7 @@ fn collectChildPids(
 
 test "spawnArgv reaps the child when copying its output fails" {
     // The no-survivors assertion reads /proc, which is Linux-only.
-    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
     var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
     defer threaded.deinit();
     const io = threaded.io();

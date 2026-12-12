@@ -35,7 +35,7 @@ pub fn replayHint(arena: std.mem.Allocator, res: Result) ![]const u8 {
     if (seed == 0) {
         return "  agent.seed=0: the tool RNG was time-seeded, so this run is not replayable; re-run with --seed <n>\n";
     }
-    return std.fmt.allocPrint(arena, "  replay: clanker eval {s} --seed {d} (agent.seed)\n", .{ res.name, seed });
+    return arena.print("  replay: clanker eval {s} --seed {d} (agent.seed)\n", .{ res.name, seed });
 }
 
 pub const Runner = struct {

@@ -36,11 +36,11 @@ const Header = struct {
 /// fields alone.
 pub fn closeJsonBeforeField(arena: std.mem.Allocator, raw: []const u8, field: []const u8) ?[]const u8 {
     var needle_buf: [32]u8 = undefined;
-    const needle = std.fmt.bufPrint(&needle_buf, ",\"{s}\":", .{field}) catch return null;
+    const needle = std.mem.print(&needle_buf, ",\"{s}\":", .{field}) catch return null;
     const at = std.mem.find(u8, raw, needle) orelse return null;
     const prefix = std.mem.trimEnd(u8, raw[0..at], " \t\r\n");
     if (prefix.len == 0 or prefix[0] != '{') return null;
-    return std.fmt.allocPrint(arena, "{s}}}", .{prefix}) catch null;
+    return arena.print("{s}}}", .{prefix}) catch null;
 }
 
 /// Listing fields from the first kilobytes of a session file. Missing
@@ -204,11 +204,11 @@ pub fn appendAge(buf: *std.ArrayList(u8), alloc: std.mem.Allocator, delta_s: i64
     const d: u64 = @intCast(delta_s);
     var tmp: [32]u8 = undefined;
     const s = if (d < 3600)
-        std.fmt.bufPrint(&tmp, "{d}m ago", .{d / 60}) catch unreachable
+        std.mem.print(&tmp, "{d}m ago", .{d / 60}) catch unreachable
     else if (d < 86400)
-        std.fmt.bufPrint(&tmp, "{d}h ago", .{d / 3600}) catch unreachable
+        std.mem.print(&tmp, "{d}h ago", .{d / 3600}) catch unreachable
     else
-        std.fmt.bufPrint(&tmp, "{d}d ago", .{d / 86400}) catch unreachable;
+        std.mem.print(&tmp, "{d}d ago", .{d / 86400}) catch unreachable;
     try buf.appendSlice(alloc, s);
 }
 

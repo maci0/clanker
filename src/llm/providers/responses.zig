@@ -105,7 +105,7 @@ pub fn buildWithOptions(gpa: std.mem.Allocator, params: api.RequestParams, optio
                 try s.endObject();
             }
             for (images) |image| {
-                const url = try std.fmt.allocPrint(gpa, "data:{s};base64,{s}", .{ image.mime, image.b64 });
+                const url = try gpa.print("data:{s};base64,{s}", .{ image.mime, image.b64 });
                 defer gpa.free(url);
                 try s.beginObject();
                 try s.objectField("type");
@@ -270,7 +270,7 @@ test "a 200 carrying an error body is capped and masked like every other provide
     try std.testing.expect(std.mem.indexOf(u8, out, "[redacted]") != null);
 
     // And it is bounded: an endpoint cannot choose how much clanker prints.
-    const long = "x" ** 4096;
+    const long = &@as([4096]u8, @splat('x'));
     var long_detail: ?[]const u8 = null;
     try std.testing.expectError(error.ApiError, parseResponse(arena, "{\"error\":{\"message\":\"" ++ long ++ "\"}}", &long_detail));
     try std.testing.expect(long_detail.?.len <= redact.max_caller_detail_len);

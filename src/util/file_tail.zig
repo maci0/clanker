@@ -125,7 +125,7 @@ test "joinNewestLines allocates only the retained output" {
     // to the dropped history (40 KiB of line slices plus a full copy) would
     // OOM here. The 256 covers the retained 12 bytes plus the allocator's
     // growth-factor rounding.
-    const raw = "discarded\n" ** 4096 ++ "\nnewest\n\nlast";
+    const raw = std.mem.asBytes(&@as([4096]["discarded\n".len]u8, @splat("discarded\n".*))) ++ "\nnewest\n\nlast";
     var storage: [256]u8 = undefined;
     var allocator = std.heap.FixedBufferAllocator.init(&storage);
     const out = try joinNewestLines(allocator.allocator(), raw, 2);

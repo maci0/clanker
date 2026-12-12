@@ -41,13 +41,13 @@ pub const db_suffix = ".db";
 /// both build the path by hand, and a second spelling of where a session
 /// lives is a file nothing opens.
 pub fn dbPath(arena: std.mem.Allocator, sessions_dir: []const u8, id: []const u8) ![]const u8 {
-    return std.fmt.allocPrint(arena, "{s}/{s}{s}", .{ sessions_dir, id, db_suffix });
+    return arena.print("{s}/{s}{s}", .{ sessions_dir, id, db_suffix });
 }
 
 /// The same path sentinel-terminated, for the stores whose open takes a
 /// `[:0]const u8`.
 pub fn dbPathZ(arena: std.mem.Allocator, sessions_dir: []const u8, id: []const u8) ![:0]const u8 {
-    return arena.dupeZ(u8, try dbPath(arena, sessions_dir, id));
+    return arena.dupeSentinel(u8, try dbPath(arena, sessions_dir, id), 0);
 }
 
 /// The transcript projection's table. The CHECKs are the same invariants
@@ -144,7 +144,7 @@ pub const added_message_guards = [_][:0]const u8{
 fn openDb(arena: std.mem.Allocator, sessions_dir: []const u8, id: []const u8) !sqlite.Connection {
     var conn: sqlite.Connection = .{};
     const path = try dbPath(arena, sessions_dir, id);
-    const pathz = try arena.dupeZ(u8, path);
+    const pathz = try arena.dupeSentinel(u8, path, 0);
     try conn.open(pathz);
     for (schema_parts) |ddl| {
         conn.exec(ddl) catch |err| {
@@ -187,7 +187,7 @@ fn openDb(arena: std.mem.Allocator, sessions_dir: []const u8, id: []const u8) !s
 fn openDbReadOnly(arena: std.mem.Allocator, sessions_dir: []const u8, id: []const u8) !sqlite.Connection {
     var conn: sqlite.Connection = .{};
     const path = try dbPath(arena, sessions_dir, id);
-    const pathz = try arena.dupeZ(u8, path);
+    const pathz = try arena.dupeSentinel(u8, path, 0);
     try conn.openReadOnly(pathz);
     return conn;
 }
@@ -353,8 +353,8 @@ pub fn saveSession(io: std.Io, arena: std.mem.Allocator, sessions_dir: []const u
     try metaSet(&conn, "id", session.id);
     try metaSet(&conn, "title", try utf8.sanitize(arena, session.title));
     var buf: [24]u8 = undefined;
-    try metaSet(&conn, "created", try std.fmt.bufPrint(&buf, "{d}", .{session.created}));
-    try metaSet(&conn, "updated", try std.fmt.bufPrint(&buf, "{d}", .{session.updated}));
+    try metaSet(&conn, "created", try std.mem.print(&buf, "{d}", .{session.created}));
+    try metaSet(&conn, "updated", try std.mem.print(&buf, "{d}", .{session.updated}));
     if (session.workspace.len > 0) try metaSet(&conn, "workspace", session.workspace);
     try metaSet(&conn, "archived", if (session.archived) "true" else "false");
     if (session.system_prompt) |sp| try metaSet(&conn, "system_prompt", try utf8.sanitize(arena, sp));
@@ -420,10 +420,10 @@ pub fn saveSession(io: std.Io, arena: std.mem.Allocator, sessions_dir: []const u
     // (`SELECT COUNT(*), SUM(LENGTH(content))` over a multi-MB transcript on
     // every picker open). Same transaction as the rows, so they can never
     // disagree with what was just written.
-    try metaSet(&conn, "message_count", try std.fmt.bufPrint(&buf, "{d}", .{session.messages.len}));
-    try metaSet(&conn, "message_bytes", try std.fmt.bufPrint(&buf, "{d}", .{stored_bytes}));
+    try metaSet(&conn, "message_count", try std.mem.print(&buf, "{d}", .{session.messages.len}));
+    try metaSet(&conn, "message_bytes", try std.mem.print(&buf, "{d}", .{stored_bytes}));
     var state_buf: [48]u8 = undefined;
-    try metaSet(&conn, msg_state_key, try std.fmt.bufPrint(&state_buf, "{d} {d}", .{
+    try metaSet(&conn, msg_state_key, try std.mem.print(&state_buf, "{d} {d}", .{
         session.messages.len,
         hashMessages(session.messages),
     }));
@@ -585,7 +585,7 @@ pub fn deleteSession(io: std.Io, arena: std.mem.Allocator, sessions_dir: []const
     // call (the main delete already happened -- the propagated error names
     // that partial state, and the HTTP route answers 500, not a clean 200).
     for ([_][]const u8{ "-journal", "-wal", "-shm" }) |side_suffix| {
-        const side = try std.fmt.allocPrint(arena, "{s}{s}", .{ path, side_suffix });
+        const side = try arena.print("{s}{s}", .{ path, side_suffix });
         std.Io.Dir.cwd().deleteFile(io, side) catch |err| switch (err) {
             error.FileNotFound => {},
             else => {
@@ -604,10 +604,10 @@ pub fn forkSession(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator,
     if (!validSessionId(id)) return error.InvalidSessionId;
     const s = try loadSession(io, gpa, arena, sessions_dir, id);
     const now: i64 = @intCast(@divTrunc(std.Io.Timestamp.now(io, .real).nanoseconds, 1_000_000_000));
-    const new_id = try std.fmt.allocPrint(arena, "{s}-fork-{d}", .{ id, std.Io.Timestamp.now(io, .real).nanoseconds });
+    const new_id = try arena.print("{s}-fork-{d}", .{ id, std.Io.Timestamp.now(io, .real).nanoseconds });
     try saveSession(io, arena, sessions_dir, .{
         .id = new_id,
-        .title = try std.fmt.allocPrint(arena, "fork of {s}", .{s.title}),
+        .title = try arena.print("fork of {s}", .{s.title}),
         .workspace = s.workspace,
         .messages = s.messages,
         .created = now,
@@ -652,10 +652,10 @@ pub fn branchSession(
     const now: i64 = @intCast(@divTrunc(std.Io.Timestamp.now(io, .real).nanoseconds, 1_000_000_000));
     // Nanosecond suffix keeps two branches of the same session distinct and
     // stays within the alphanumeric/dash alphabet validSessionId accepts.
-    const new_id = try std.fmt.allocPrint(arena, "{s}-branch-{d}", .{ id, std.Io.Timestamp.now(io, .real).nanoseconds });
+    const new_id = try arena.print("{s}-branch-{d}", .{ id, std.Io.Timestamp.now(io, .real).nanoseconds });
     try saveSession(io, arena, sessions_dir, .{
         .id = new_id,
-        .title = try std.fmt.allocPrint(arena, "branch of {s}", .{s.title}),
+        .title = try arena.print("branch of {s}", .{s.title}),
         .workspace = s.workspace,
         .messages = s.messages[0..cutoff],
         .created = now,
@@ -1211,7 +1211,7 @@ pub fn latestSessionId(io: std.Io, arena: std.mem.Allocator, sessions_dir: []con
 /// sessions distinct and the result stays inside the alphabet
 /// `validSessionId` accepts, since the id becomes a path fragment.
 pub fn mintSessionId(io: std.Io, arena: std.mem.Allocator) ![]const u8 {
-    return try std.fmt.allocPrint(arena, "sess-{d}", .{std.Io.Timestamp.now(io, .real).nanoseconds});
+    return try arena.print("sess-{d}", .{std.Io.Timestamp.now(io, .real).nanoseconds});
 }
 
 pub const max_session_tokens = 128 * 1024;
@@ -1331,7 +1331,7 @@ pub fn importChat(io: std.Io, arena: std.mem.Allocator, sessions_dir: []const u8
 fn importSessionId(arena: std.mem.Allocator, now_ns: i128) ![]const u8 {
     const secs: i64 = @intCast(@divTrunc(now_ns, 1_000_000_000));
     const usecs: u32 = @intCast(@divTrunc(@mod(now_ns, 1_000_000_000), 1_000));
-    return std.fmt.allocPrint(arena, "sess-{d}-{d:0>6}", .{ secs, usecs });
+    return arena.print("sess-{d}-{d:0>6}", .{ secs, usecs });
 }
 
 test "an import id is fixed width, so byte order inside a second is time order" {
@@ -1425,7 +1425,7 @@ pub fn setWorkspace(
 /// The sessions dir for a test: inside the test env's tmp tree, so a failing
 /// test leaves nothing in state/.
 fn testDir(arena: std.mem.Allocator, env: *test_env.Env) ![]const u8 {
-    return std.fmt.allocPrint(arena, ".zig-cache/tmp/{s}", .{&env.tmp.sub_path});
+    return arena.print(".zig-cache/tmp/{s}", .{&env.tmp.sub_path});
 }
 
 test "session store rejects ids that can escape its directory" {
@@ -1572,7 +1572,7 @@ test "a steered message round-trips as the user's own words plus the flag" {
 /// tells the two apart from the outside.
 fn storedSeqs(arena: std.mem.Allocator, dir: []const u8, id: []const u8) ![]i64 {
     const path = try dbPath(arena, dir, id);
-    const pathz = try arena.dupeZ(u8, path);
+    const pathz = try arena.dupeSentinel(u8, path, 0);
     var conn: sqlite.Connection = .{};
     try conn.open(pathz);
     defer conn.close();
@@ -1689,8 +1689,8 @@ test "a session written before the steered column still opens and saves" {
     // session on disk from before the column looks like, and `CREATE TABLE
     // IF NOT EXISTS` will not touch it.
     {
-        const path = try std.fmt.allocPrint(arena, "{s}/legacy{s}", .{ dir, db_suffix });
-        const pathz = try arena.dupeZ(u8, path);
+        const path = try arena.print("{s}/legacy{s}", .{ dir, db_suffix });
+        const pathz = try arena.dupeSentinel(u8, path, 0);
         var conn: sqlite.Connection = .{};
         try conn.open(pathz);
         defer conn.close();
@@ -1734,8 +1734,8 @@ test "a legacy messages table rejects a role outside the enum" {
     defer env.deinit();
     const arena = env.arena();
     const dir = try testDir(arena, &env);
-    const path = try std.fmt.allocPrint(arena, "{s}/legacyrole{s}", .{ dir, db_suffix });
-    const pathz = try arena.dupeZ(u8, path);
+    const path = try arena.print("{s}/legacyrole{s}", .{ dir, db_suffix });
+    const pathz = try arena.dupeSentinel(u8, path, 0);
     {
         var conn: sqlite.Connection = .{};
         try conn.open(pathz);
@@ -1865,7 +1865,7 @@ test "a limited listing keeps the newest rows, not the first ones walked" {
     const messages = [_]types.Message{.{ .role = .user, .content = "hi" }};
     for ([_]i64{ 10, 30, 20 }) |updated| {
         var id_buf: [16]u8 = undefined;
-        const id = try std.fmt.bufPrint(&id_buf, "sess{d}", .{updated});
+        const id = try std.mem.print(&id_buf, "sess{d}", .{updated});
         try saveSession(io, arena, dir, .{
             .id = id,
             .title = id,
@@ -2037,7 +2037,7 @@ test "meta edits on an unknown id fail and mint no database" {
     try std.testing.expectError(error.FileNotFound, setArchived(io, std.testing.allocator, arena, dir, "never-saved", true));
     try std.testing.expectError(error.FileNotFound, renameSession(io, std.testing.allocator, arena, dir, "never-saved", "x"));
     try std.testing.expectError(error.FileNotFound, setWorkspace(io, std.testing.allocator, arena, dir, "never-saved", "ws"));
-    const path = try std.fmt.allocPrint(arena, "{s}/never-saved{s}", .{ dir, db_suffix });
+    const path = try arena.print("{s}/never-saved{s}", .{ dir, db_suffix });
     try std.testing.expectError(error.FileNotFound, std.Io.Dir.cwd().statFile(io, path, .{}));
 }
 
@@ -2090,13 +2090,13 @@ test "a search over an indexed id with no database mints none" {
     });
     const saved_index_path = session_fts.index_path;
     defer session_fts.index_path = saved_index_path; // restore before env.deinit frees the path
-    session_fts.index_path = try std.fmt.allocPrint(arena, ".zig-cache/tmp/{s}/session_fts.db", .{&env.tmp.sub_path});
+    session_fts.index_path = try arena.print(".zig-cache/tmp/{s}/session_fts.db", .{&env.tmp.sub_path});
     const ghost = [_]types.Message{.{ .role = .user, .content = "ghostneedle text" }};
     session_fts.replaceSession(arena, "ghost", &ghost);
 
     const hits = try searchSessions(io, arena, dir, "ghostneedle", 10);
     try std.testing.expectEqual(@as(usize, 0), hits.len);
-    const ghost_path = try std.fmt.allocPrint(arena, "{s}/ghost{s}", .{ dir, db_suffix });
+    const ghost_path = try arena.print("{s}/ghost{s}", .{ dir, db_suffix });
     try std.testing.expectError(error.FileNotFound, std.Io.Dir.cwd().statFile(io, ghost_path, .{}));
     try std.testing.expectEqual(@as(usize, 1), (try listSessions(io, arena, dir)).len);
 }
@@ -2167,15 +2167,15 @@ test "a saved session database and its WAL sidecars are owner-only" {
         .updated = 2,
     });
 
-    const path = try std.fmt.allocPrint(arena, "{s}/private{s}", .{ dir, db_suffix });
+    const path = try arena.print("{s}/private{s}", .{ dir, db_suffix });
     const st = try std.Io.Dir.cwd().statFile(io, path, .{});
-    try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @intFromEnum(st.permissions)) & 0o777);
+    try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @backingInt(st.permissions)) & 0o777);
     // Sidecars hold the same transcript pages; a 0644 -wal is the leak the
     // chmod on the main file would miss.
     for ([_][]const u8{ "-wal", "-shm" }) |suffix| {
-        const side = try std.fmt.allocPrint(arena, "{s}{s}", .{ path, suffix });
+        const side = try arena.print("{s}{s}", .{ path, suffix });
         const side_st = std.Io.Dir.cwd().statFile(io, side, .{}) catch continue;
-        try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @intFromEnum(side_st.permissions)) & 0o777);
+        try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @backingInt(side_st.permissions)) & 0o777);
     }
 }
 
@@ -2188,8 +2188,8 @@ test "a migration failure that is not duplicate-column fails the open" {
     // A `messages` that is a view is corruption the ALTER loop must report,
     // not swallow as if it were an already-migrated database.
     {
-        const path = try std.fmt.allocPrint(arena, "{s}/broken{s}", .{ dir, db_suffix });
-        const pathz = try arena.dupeZ(u8, path);
+        const path = try arena.print("{s}/broken{s}", .{ dir, db_suffix });
+        const pathz = try arena.dupeSentinel(u8, path, 0);
         var conn: sqlite.Connection = .{};
         try conn.open(pathz);
         defer conn.close();
@@ -2215,14 +2215,14 @@ test "deleting a session removes its journal sidecars too" {
     });
     // Stale sidecars (a crash mid-write, or files left by another writer).
     for ([_][]const u8{ "-journal", "-wal", "-shm" }) |suffix| {
-        const name = try std.fmt.allocPrint(arena, "sidecar.db{s}", .{suffix});
+        const name = try arena.print("sidecar.db{s}", .{suffix});
         try env.tmp.dir.writeFile(io, .{ .sub_path = name, .data = "junk" });
     }
 
     try deleteSession(io, arena, dir, "sidecar");
 
     for ([_][]const u8{ "sidecar.db", "sidecar.db-journal", "sidecar.db-wal", "sidecar.db-shm" }) |name| {
-        const path = try std.fmt.allocPrint(arena, "{s}/{s}", .{ dir, name });
+        const path = try arena.print("{s}/{s}", .{ dir, name });
         try std.testing.expectError(error.FileNotFound, std.Io.Dir.cwd().statFile(io, path, .{}));
     }
 }
@@ -2247,11 +2247,11 @@ test "deleteSession reports a sidecar it cannot remove instead of claiming a cle
         .updated = 2,
     });
     // Replace the -wal sidecar with a directory: deleteFile on it fails.
-    try std.Io.Dir.cwd().createDir(io, try std.fmt.allocPrint(arena, "{s}/stuck.db-wal", .{dir}), .default_dir);
+    try std.Io.Dir.cwd().createDir(io, try arena.print("{s}/stuck.db-wal", .{dir}), .default_dir);
 
     try std.testing.expectError(error.IsDir, deleteSession(io, arena, dir, "stuck"));
     // The database file itself is gone; only the stuck sidecar remains.
-    try std.testing.expectError(error.FileNotFound, std.Io.Dir.cwd().statFile(io, try std.fmt.allocPrint(arena, "{s}/stuck.db", .{dir}), .{}));
+    try std.testing.expectError(error.FileNotFound, std.Io.Dir.cwd().statFile(io, try arena.print("{s}/stuck.db", .{dir}), .{}));
 }
 
 test "mintSessionId produces a distinct id the store will accept each call" {

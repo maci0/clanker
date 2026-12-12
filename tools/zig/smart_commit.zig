@@ -73,7 +73,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
     var ordered: []logic.Group = undefined;
     if (given) |g| {
         if (unstagedPlanFile(g, files.items)) |path| {
-            return lib.fail(out, try std.fmt.allocPrint(lib.alloc, "the plan names {s}, which is not in this diff; re-run the preview", .{path}));
+            return lib.fail(out, try lib.alloc.print("the plan names {s}, which is not in this diff; re-run the preview", .{path}));
         }
         // Ordering is not redone: the plan carries the order it was shown in.
         ordered = g;
@@ -103,7 +103,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
     }
     for (ordered) |g| {
         if (!logic.validMessage(g.message)) {
-            return lib.fail(out, try std.fmt.allocPrint(lib.alloc, "invalid conventional commit message: {s}", .{g.message}));
+            return lib.fail(out, try lib.alloc.print("invalid conventional commit message: {s}", .{g.message}));
         }
     }
     for (ordered) |*g| {
@@ -119,7 +119,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
                 gitRun(try prepend("add", "--", g.files), &detail) catch |err| {
                     return lib.failErr(out, err, "git add");
                 };
-                if (detail.len > 0) return lib.fail(out, try std.fmt.allocPrint(lib.alloc, "git add: {s}", .{detail}));
+                if (detail.len > 0) return lib.fail(out, try lib.alloc.print("git add: {s}", .{detail}));
                 // Pathspec, not a bare `git commit`: a bare one commits the
                 // whole index, so anything staged before this tool ran was
                 // swept into the first group's commit and every later group
@@ -130,7 +130,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
                 gitRun(try commitArgs(g.message, g.files), &detail) catch |err| {
                     return lib.failErr(out, err, "git commit");
                 };
-                if (detail.len > 0) return lib.fail(out, try std.fmt.allocPrint(lib.alloc, "git commit: {s}", .{detail}));
+                if (detail.len > 0) return lib.fail(out, try lib.alloc.print("git commit: {s}", .{detail}));
             }
             // Every planned path was committed by pathspec, so a path git
             // still reports as changed or untracked did not reach any commit. Reporting success there would repeat the silent
@@ -138,8 +138,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
             const left = uncommittedAmong(ordered) catch
                 return lib.fail(out, "the commits were written but the post-commit check could not run (git status failed)");
             if (left.len > 0) {
-                return lib.fail(out, try std.fmt.allocPrint(
-                    lib.alloc,
+                return lib.fail(out, try lib.alloc.print(
                     "{d} planned path(s) did not reach any commit: {s}",
                     .{ left.len, joinLines(left) },
                 ));
@@ -234,7 +233,7 @@ fn gitRun(args: []const []const u8, detail: *[]const u8) !void {
         .string => |s| std.mem.trim(u8, s, " \t\r\n"),
         else => "",
     };
-    detail.* = if (stderr.len > 0) stderr else try std.fmt.allocPrint(lib.alloc, "exited {d}", .{code});
+    detail.* = if (stderr.len > 0) stderr else try lib.alloc.print("exited {d}", .{code});
 }
 
 /// Paths from the plan that git still holds outside HEAD. One
@@ -350,7 +349,7 @@ fn commitGroupsFromIndex(groups: []const logic.Group) ![]const u8 {
     if (tree.len == 0) return "git write-tree wrote no tree; is this a git repository?";
 
     const problem = commitEachFromIndex(tree, groups) catch |err|
-        try std.fmt.allocPrint(lib.alloc, "committing from the index failed: {s}", .{@errorName(err)});
+        try lib.alloc.print("committing from the index failed: {s}", .{@errorName(err)});
 
     var detail: []const u8 = "";
     // A failed restore is reported whether or not the commits themselves went
@@ -363,10 +362,10 @@ fn commitGroupsFromIndex(groups: []const logic.Group) ![]const u8 {
     };
     if (detail.len == 0) return problem;
 
-    const restore = try std.fmt.allocPrint(lib.alloc, "the index could not be restored: {s} (git read-tree {s} restores it)", .{ detail, tree });
+    const restore = try lib.alloc.print("the index could not be restored: {s} (git read-tree {s} restores it)", .{ detail, tree });
     if (problem.len == 0)
-        return try std.fmt.allocPrint(lib.alloc, "commits were written but {s}", .{restore});
-    return try std.fmt.allocPrint(lib.alloc, "{s}; {s}", .{ problem, restore });
+        return try lib.alloc.print("commits were written but {s}", .{restore});
+    return try lib.alloc.print("{s}; {s}", .{ problem, restore });
 }
 
 /// One commit per group, each built in the index. Returns "" when every group
@@ -382,16 +381,16 @@ fn commitEachFromIndex(tree: []const u8, groups: []const logic.Group) ![]const u
 
     for (groups) |g| {
         detail = "";
-        gitRun(base, &detail) catch |err| return try std.fmt.allocPrint(lib.alloc, "git read-tree: {s}", .{@errorName(err)});
-        if (detail.len > 0) return try std.fmt.allocPrint(lib.alloc, "git read-tree: {s}", .{detail});
+        gitRun(base, &detail) catch |err| return try lib.alloc.print("git read-tree: {s}", .{@errorName(err)});
+        if (detail.len > 0) return try lib.alloc.print("git read-tree: {s}", .{detail});
 
-        gitRun(try restoreArgs(tree, g.files), &detail) catch |err| return try std.fmt.allocPrint(lib.alloc, "git restore: {s}", .{@errorName(err)});
-        if (detail.len > 0) return try std.fmt.allocPrint(lib.alloc, "git restore: {s}", .{detail});
+        gitRun(try restoreArgs(tree, g.files), &detail) catch |err| return try lib.alloc.print("git restore: {s}", .{@errorName(err)});
+        if (detail.len > 0) return try lib.alloc.print("git restore: {s}", .{detail});
 
         // Bare on purpose here: the index was just built to hold this group and
         // nothing else, so there is no wider index left for it to sweep.
-        gitRun(&.{ "commit", "-m", g.message }, &detail) catch |err| return try std.fmt.allocPrint(lib.alloc, "git commit: {s}", .{@errorName(err)});
-        if (detail.len > 0) return try std.fmt.allocPrint(lib.alloc, "git commit: {s}", .{detail});
+        gitRun(&.{ "commit", "-m", g.message }, &detail) catch |err| return try lib.alloc.print("git commit: {s}", .{@errorName(err)});
+        if (detail.len > 0) return try lib.alloc.print("git commit: {s}", .{detail});
     }
     return "";
 }
@@ -401,7 +400,7 @@ fn commitEachFromIndex(tree: []const u8, groups: []const logic.Group) ![]const u
 fn restoreArgs(tree: []const u8, files: []const []const u8) ![]const []const u8 {
     var out = try lib.alloc.alloc([]const u8, files.len + 4);
     out[0] = "restore";
-    out[1] = try std.fmt.allocPrint(lib.alloc, "--source={s}", .{tree});
+    out[1] = try lib.alloc.print("--source={s}", .{tree});
     out[2] = "--staged";
     out[3] = "--";
     @memcpy(out[4..], files);

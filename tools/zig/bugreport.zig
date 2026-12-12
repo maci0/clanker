@@ -82,7 +82,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
 
     const priority = mapSeverity(severity) orelse {
         var buf: [128]u8 = undefined;
-        const msg = std.fmt.bufPrint(&buf, "severity must be one of: critical, high, normal, medium, low, minor (got \"{s}\")", .{severity}) catch return lib.fail(out, "invalid severity");
+        const msg = std.mem.print(&buf, "severity must be one of: critical, high, normal, medium, low, minor (got \"{s}\")", .{severity}) catch return lib.fail(out, "invalid severity");
         return lib.fail(out, msg);
     };
 
@@ -112,7 +112,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
         if (std.ascii.startsWithIgnoreCase(title_raw, "[bug]")) break :blk title_raw;
         const max_title = title_buf.len - prefix.len;
         const t = utf8.cap(title_raw, max_title);
-        break :blk std.fmt.bufPrint(&title_buf, prefix ++ "{s}", .{t}) catch title_raw;
+        break :blk std.mem.print(&title_buf, prefix ++ "{s}", .{t}) catch title_raw;
     };
 
     var args_buf: std.ArrayList(u8) = .empty;

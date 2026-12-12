@@ -203,15 +203,13 @@ pub fn ledgerContains(text: []const u8, run: []const u8, iter: u32) bool {
             if (run_v != .string or !std.mem.eql(u8, run_v.string, run)) continue;
         }
         const iter_v = v.object.get("iter") orelse continue;
-        const got = switch (iter_v) {
-            .integer => |i| i,
-            .float => |f| blk: {
-                if (!std.math.isFinite(f) or @trunc(f) != f or f < 0 or f > @as(f64, @floatFromInt(std.math.maxInt(i64)))) break :blk null;
-                break :blk @as(i64, @intFromFloat(f));
-            },
-            else => null,
-        } orelse continue;
-        if (got == @as(i64, @intCast(iter))) return true;
+        // Every u32 is exactly representable as f64.
+        const matches = switch (iter_v) {
+            .integer => |i| i == iter,
+            .float => |f| f == @as(f64, @floatFromInt(iter)),
+            else => false,
+        };
+        if (matches) return true;
     }
     return false;
 }
@@ -244,6 +242,8 @@ test "ledgerContains finds a stored run and iteration" {
     try std.testing.expect(!ledgerContains("{\"ok\":true,\"run\":\"x\",\"iter\":1,\"note\":\"r1\"}\n", "r1", 1));
     // A line with no run field is filed under this run by its path, so it counts.
     try std.testing.expect(ledgerContains("{\"ok\":true,\"iter\":1,\"metric\":2}\n", "r1", 1));
+    try std.testing.expect(ledgerContains("{\"ok\":true,\"iter\":4294967295.0}\n", "r1", std.math.maxInt(u32)));
+    try std.testing.expect(!ledgerContains("{\"ok\":true,\"iter\":9223372036854775808.0}\n", "r1", 1));
 }
 
 test "ledgerAppend refuses a second line for a stored run and iteration" {
@@ -262,7 +262,7 @@ test "bestMetricOf reads a ledger dump" {
     var arena_state = std.heap.ArenaAllocator.init(gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const raw = try std.fmt.allocPrint(arena, "{s}{s}{s}", .{
+    const raw = try arena.print("{s}{s}{s}", .{
         try entryLine(arena, .{ .iter = 0, .ts = 1, .ok = true, .metric = 2.0, .metric_name = "x" }),
         try entryLine(arena, .{ .iter = 1, .ts = 2, .ok = true, .metric = 1.0, .metric_name = "x" }),
         try entryLine(arena, .{ .iter = 2, .ts = 3, .ok = false, .metric = 0.1, .metric_name = "x" }),

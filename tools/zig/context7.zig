@@ -27,9 +27,9 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
     }
 
     const url = if (topic.len > 0)
-        try std.fmt.allocPrint(lib.alloc, "https://context7.com/api/v1/{s}/{s}?topic={s}", .{ org, repo, topic })
+        try lib.alloc.print("https://context7.com/api/v1/{s}/{s}?topic={s}", .{ org, repo, topic })
     else
-        try std.fmt.allocPrint(lib.alloc, "https://context7.com/api/v1/{s}/{s}", .{ org, repo });
+        try lib.alloc.print("https://context7.com/api/v1/{s}/{s}", .{ org, repo });
     defer lib.alloc.free(url);
 
     const body = lib.httpGet(url) catch |err| return lib.failErr(out, err, "querying context7");

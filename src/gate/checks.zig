@@ -428,17 +428,17 @@ pub fn toolDescriptorGate(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, t
         if (!std.mem.endsWith(u8, entry.name, ".tool.json")) continue;
 
         const raw = scope.readFileAlloc(io, entry.name, arena, .limited(1 << 20)) catch |err| {
-            try problems.append(gpa, try std.fmt.allocPrint(arena, "cannot read {s}: {s}", .{ entry.name, @errorName(err) }));
+            try problems.append(gpa, try arena.print("cannot read {s}: {s}", .{ entry.name, @errorName(err) }));
             continue;
         };
         const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, raw, .{ .ignore_unknown_fields = true }) catch {
-            try problems.append(gpa, try std.fmt.allocPrint(arena, "{s} is not valid JSON", .{entry.name}));
+            try problems.append(gpa, try arena.print("{s} is not valid JSON", .{entry.name}));
             continue;
         };
         const obj = switch (parsed) {
             .object => |o| o,
             else => {
-                try problems.append(gpa, try std.fmt.allocPrint(arena, "{s} is not a JSON object", .{entry.name}));
+                try problems.append(gpa, try arena.print("{s} is not a JSON object", .{entry.name}));
                 continue;
             },
         };
@@ -449,9 +449,9 @@ pub fn toolDescriptorGate(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, t
             else => "",
         } else "";
         if (name.len == 0) {
-            try problems.append(gpa, try std.fmt.allocPrint(arena, "{s} has no \"name\"", .{entry.name}));
+            try problems.append(gpa, try arena.print("{s} has no \"name\"", .{entry.name}));
         } else if (names.contains(name)) {
-            try problems.append(gpa, try std.fmt.allocPrint(arena, "duplicate tool name \"{s}\" ({s})", .{ name, entry.name }));
+            try problems.append(gpa, try arena.print("duplicate tool name \"{s}\" ({s})", .{ name, entry.name }));
         } else {
             try names.put(arena, name, {});
         }
@@ -460,14 +460,14 @@ pub fn toolDescriptorGate(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, t
         if (obj.get("wasm")) |v| switch (v) {
             .string => |rel| {
                 if (!fileExistsIn(io, dir, rel)) {
-                    try problems.append(gpa, try std.fmt.allocPrint(arena, "{s} references missing {s}", .{ entry.name, rel }));
+                    try problems.append(gpa, try arena.print("{s} references missing {s}", .{ entry.name, rel }));
                 }
             },
             else => {
-                try problems.append(gpa, try std.fmt.allocPrint(arena, "{s} has no \"wasm\" string", .{entry.name}));
+                try problems.append(gpa, try arena.print("{s} has no \"wasm\" string", .{entry.name}));
             },
         } else {
-            try problems.append(gpa, try std.fmt.allocPrint(arena, "{s} has no \"wasm\" key", .{entry.name}));
+            try problems.append(gpa, try arena.print("{s} has no \"wasm\" key", .{entry.name}));
         }
 
         // An `"llm": true` descriptor that grants fewer tokens than a model
@@ -482,7 +482,7 @@ pub fn toolDescriptorGate(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, t
         if (grants_llm) {
             if (obj.get("config")) |cfg| if (cfg == .object) {
                 if (cfg.object.get("max_tokens")) |mt| if (mt == .integer and mt.integer < llm_budget.reasoning_headroom) {
-                    try problems.append(gpa, try std.fmt.allocPrint(arena, "{s} grants max_tokens {d}, leaving no room to reason (a thinking model spends the grant on reasoning first and answers with empty content; the floor is {d})", .{ entry.name, mt.integer, llm_budget.reasoning_headroom }));
+                    try problems.append(gpa, try arena.print("{s} grants max_tokens {d}, leaving no room to reason (a thinking model spends the grant on reasoning first and answers with empty content; the floor is {d})", .{ entry.name, mt.integer, llm_budget.reasoning_headroom }));
                 };
             };
         }
@@ -860,7 +860,7 @@ fn runZigArgs(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, argv: []const
         error.Timeout => {
             // `detail` aliases `stderr` (runZigArgs' convention above), so
             // `deinit` frees it exactly once; stdout stays empty.
-            const detail = try std.fmt.allocPrint(gpa, "{s} did not finish within {d}ms (killed)", .{ label, timeout_ms });
+            const detail = try gpa.print("{s} did not finish within {d}ms (killed)", .{ label, timeout_ms });
             return .{ .ok = false, .label = label, .detail = detail, .stdout = &.{}, .stderr = detail };
         },
         else => return err,
@@ -1372,7 +1372,7 @@ test "configSourceWeakeningGate requires the enabled defaults and rejects a flip
 /// the absence of that key is what keeps `bun install` inert.
 pub fn toolsTsToolchainGate(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) !GateResult {
     const pkg_raw = dir.readFileAlloc(io, "tools/ts/package.json", gpa, .limited(1 << 20)) catch |err| {
-        const detail = try std.fmt.allocPrint(gpa, "cannot read tools/ts/package.json: {s}", .{@errorName(err)});
+        const detail = try gpa.print("cannot read tools/ts/package.json: {s}", .{@errorName(err)});
         return .{ .ok = false, .label = "tools-ts-toolchain", .detail = detail };
     };
     defer gpa.free(pkg_raw);
@@ -1406,7 +1406,7 @@ pub fn toolsTsToolchainGate(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir)
     }
 
     const lock = dir.readFileAlloc(io, "tools/ts/bun.lock", gpa, .limited(1 << 20)) catch |err| {
-        const detail = try std.fmt.allocPrint(gpa, "cannot read tools/ts/bun.lock: {s}", .{@errorName(err)});
+        const detail = try gpa.print("cannot read tools/ts/bun.lock: {s}", .{@errorName(err)});
         return .{ .ok = false, .label = "tools-ts-toolchain", .detail = detail };
     };
     defer gpa.free(lock);
@@ -1457,8 +1457,7 @@ fn findDuplicateChangelogSection(gpa: std.mem.Allocator, changelog: []const u8) 
                 if (std.mem.eql(u8, s, known)) duplicate = true;
             }
             if (duplicate) {
-                return try std.fmt.allocPrint(
-                    gpa,
+                return try gpa.print(
                     "CHANGELOG.md repeats '### {s}' inside one version block; group its entries under the first one",
                     .{known},
                 );
@@ -1513,10 +1512,9 @@ fn findChangelogLinkDrift(gpa: std.mem.Allocator, changelog: []const u8) !?[]con
 
     for (versions.items) |version| {
         var buf: [96]u8 = undefined;
-        const ref = try std.fmt.bufPrint(&buf, "[{f}]: https://github.com/maci0/clanker/releases/tag/v{f}", .{ version, version });
+        const ref = try std.mem.print(&buf, "[{f}]: https://github.com/maci0/clanker/releases/tag/v{f}", .{ version, version });
         if (std.mem.indexOf(u8, changelog, ref) == null) {
-            return try std.fmt.allocPrint(
-                gpa,
+            return try gpa.print(
                 "CHANGELOG.md has no '{s}' link reference; every dated version section needs one in the block at the bottom, or its heading renders as plain text",
                 .{ref},
             );
@@ -1529,10 +1527,9 @@ fn findChangelogLinkDrift(gpa: std.mem.Allocator, changelog: []const u8) !?[]con
     // than trusted.
     const newest = versions.items[0];
     var buf: [96]u8 = undefined;
-    const want = try std.fmt.bufPrint(&buf, "[unreleased]: https://github.com/maci0/clanker/compare/v{f}...", .{newest});
+    const want = try std.mem.print(&buf, "[unreleased]: https://github.com/maci0/clanker/compare/v{f}...", .{newest});
     if (std.mem.indexOf(u8, changelog, want) == null) {
-        return try std.fmt.allocPrint(
-            gpa,
+        return try gpa.print(
             "CHANGELOG.md [unreleased] does not compare from the newest released version v{f}; it should start '{s}'",
             .{ newest, want },
         );
@@ -1549,27 +1546,26 @@ fn findChangelogLinkDrift(gpa: std.mem.Allocator, changelog: []const u8) !?[]con
 fn findPkgManifestVersionDrift(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, build_version: []const u8) !?[]const u8 {
     for ([_][]const u8{ "package.json", "tools/ts/package.json" }) |pkg_path| {
         const pkg_text = dir.readFileAlloc(io, pkg_path, gpa, .limited(1 << 20)) catch |err| {
-            return try std.fmt.allocPrint(gpa, "cannot read {s}: {s}", .{ pkg_path, @errorName(err) });
+            return try gpa.print("cannot read {s}: {s}", .{ pkg_path, @errorName(err) });
         };
         defer gpa.free(pkg_text);
         var parsed = std.json.parseFromSlice(std.json.Value, gpa, pkg_text, .{}) catch |err| {
-            return try std.fmt.allocPrint(gpa, "{s} is not valid JSON: {s}", .{ pkg_path, @errorName(err) });
+            return try gpa.print("{s} is not valid JSON: {s}", .{ pkg_path, @errorName(err) });
         };
         defer parsed.deinit();
         const root = switch (parsed.value) {
             .object => |o| o,
-            else => return try std.fmt.allocPrint(gpa, "{s} is not a JSON object", .{pkg_path}),
+            else => return try gpa.print("{s} is not a JSON object", .{pkg_path}),
         };
         const ver_value = root.get("version") orelse {
-            return try std.fmt.allocPrint(gpa, "{s} has no \"version\" field", .{pkg_path});
+            return try gpa.print("{s} has no \"version\" field", .{pkg_path});
         };
         const pkg_version = switch (ver_value) {
             .string => |sv| sv,
-            else => return try std.fmt.allocPrint(gpa, "{s} \"version\" is not a string", .{pkg_path}),
+            else => return try gpa.print("{s} \"version\" is not a string", .{pkg_path}),
         };
         if (!std.mem.eql(u8, pkg_version, build_version)) {
-            return try std.fmt.allocPrint(
-                gpa,
+            return try gpa.print(
                 "{s} version {s} disagrees with build.zig.zon version {s}; build.zig.zon is the single source of truth",
                 .{ pkg_path, pkg_version, build_version },
             );
@@ -1586,7 +1582,7 @@ pub fn releaseContractGate(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) 
     };
 
     const changelog = dir.readFileAlloc(io, "CHANGELOG.md", gpa, .limited(1 << 20)) catch |err| {
-        const detail = try std.fmt.allocPrint(gpa, "cannot read CHANGELOG.md: {s}", .{@errorName(err)});
+        const detail = try gpa.print("cannot read CHANGELOG.md: {s}", .{@errorName(err)});
         return .{ .ok = false, .label = "release-contract", .detail = detail };
     };
     defer gpa.free(changelog);
@@ -1606,8 +1602,7 @@ pub fn releaseContractGate(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) 
     // a release that already exists.
     if (newestReleasedVersion(changelog)) |released| {
         if (std.SemanticVersion.order(manifest_version, released) == .lt) {
-            const detail = try std.fmt.allocPrint(
-                gpa,
+            const detail = try gpa.print(
                 "build.zig.zon version {f} is older than the newest CHANGELOG.md release {f}; bump the manifest past it",
                 .{ manifest_version, released },
             );
@@ -1625,7 +1620,7 @@ pub fn releaseContractGate(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) 
     }
 
     const readme = dir.readFileAlloc(io, "README.md", gpa, .limited(1 << 20)) catch |err| {
-        const detail = try std.fmt.allocPrint(gpa, "cannot read README.md: {s}", .{@errorName(err)});
+        const detail = try gpa.print("cannot read README.md: {s}", .{@errorName(err)});
         return .{ .ok = false, .label = "release-contract", .detail = detail };
     };
     defer gpa.free(readme);
@@ -1635,7 +1630,7 @@ pub fn releaseContractGate(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) 
         return .{ .ok = false, .label = "release-contract", .detail = "README.md must link to RELEASES.md" };
 
     const releases = dir.readFileAlloc(io, "RELEASES.md", gpa, .limited(1 << 20)) catch |err| {
-        const detail = try std.fmt.allocPrint(gpa, "cannot read RELEASES.md: {s}", .{@errorName(err)});
+        const detail = try gpa.print("cannot read RELEASES.md: {s}", .{@errorName(err)});
         return .{ .ok = false, .label = "release-contract", .detail = detail };
     };
     defer gpa.free(releases);
@@ -1805,7 +1800,7 @@ fn hasTopLevelTest(src: []const u8) bool {
 /// `agent/loop.zig` cannot be satisfied by `agent/loop.zig.bak`.
 fn rootImports(main_src: []const u8, rel: []const u8) bool {
     var buf: [512]u8 = undefined;
-    const needle = std.fmt.bufPrint(&buf, "@import(\"{s}\")", .{rel}) catch return true;
+    const needle = std.mem.print(&buf, "@import(\"{s}\")", .{rel}) catch return true;
     return std.mem.find(u8, main_src, needle) != null;
 }
 
@@ -1856,8 +1851,7 @@ fn scanForUnrootedTests(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, fil
     // miss_buf is this frame's stack. Same aliasing convention as lintGate
     // and providerKindLeakGate: detail and stderr share one owned copy, freed
     // exactly once by deinit.
-    const owned = try std.fmt.allocPrint(
-        gpa,
+    const owned = try gpa.print(
         "these modules have test blocks that never run; add `_ = @import(\"...\")` for each to the comptime block in src/main.zig: {s}",
         .{miss_w.buffered()},
     );
@@ -1915,13 +1909,13 @@ test "testRootCoverageGate names a module whose tests would never run" {
 // ------------------------------------------------- js-suite coverage gate --
 
 /// True when `build.zig` hands `rel` to a build step. Every node suite is
-/// registered as an `addFileArg(b.path("<rel>"))` on a `bun test` system
+/// registered as an `addFileArg2(b.path("<rel>"), .{})` on a `bun test` system
 /// command, so the quoted path is the registration, and the quotes are part
 /// of the needle: `ui/app/core/scroll.test.mjs` cannot be satisfied by
 /// `ui/app/core/scroll.test.mjs.bak`.
 fn buildRegistersJsSuite(build_src: []const u8, rel: []const u8) bool {
     var buf: [512]u8 = undefined;
-    const needle = std.fmt.bufPrint(&buf, "b.path(\"{s}\")", .{rel}) catch return true;
+    const needle = std.mem.print(&buf, "b.path(\"{s}\")", .{rel}) catch return true;
     return std.mem.find(u8, build_src, needle) != null;
 }
 
@@ -1971,8 +1965,7 @@ fn scanUnrunJsSuites(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, build_
     // miss_buf is this frame's stack. Same aliasing convention as lintGate
     // and testRootCoverageGate: detail and stderr share one owned copy, freed
     // exactly once by deinit.
-    const owned = try std.fmt.allocPrint(
-        gpa,
+    const owned = try gpa.print(
         "these JS suites are never run by `zig build test`; register each in build.zig as an addSystemCommand(&.{{ \"bun\", \"test\" }}) with addFileArg(b.path(\"...\")): {s}",
         .{miss_w.buffered()},
     );
@@ -2002,7 +1995,7 @@ fn collectJsSuites(
         if (entry.name.len > 0 and entry.name[0] == '.') continue;
         if (std.mem.eql(u8, entry.name, "node_modules")) continue;
         if (std.mem.eql(u8, entry.name, "vendor")) continue;
-        const sub = try std.fmt.allocPrint(arena, "{s}/{s}", .{ dir_path, entry.name });
+        const sub = try arena.print("{s}/{s}", .{ dir_path, entry.name });
         switch (entry.kind) {
             .directory => try collectJsSuites(io, arena, list, dir, sub),
             .file => if (isJsSuite(entry.name)) try list.append(arena, sub),
@@ -2070,7 +2063,7 @@ fn hostTestedHelperList(build_src: []const u8) ?[]const u8 {
 /// `cards_extra`.
 fn buildRegistersToolHelper(list: []const u8, stem: []const u8) bool {
     var buf: [128]u8 = undefined;
-    const needle = std.fmt.bufPrint(&buf, "\"{s}\"", .{stem}) catch return true;
+    const needle = std.mem.print(&buf, "\"{s}\"", .{stem}) catch return true;
     return std.mem.find(u8, list, needle) != null;
 }
 
@@ -2113,7 +2106,7 @@ fn scanUnrunToolHelpers(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, bui
     while (try it.next(io)) |entry| {
         if (entry.kind != .file) continue;
         if (!std.mem.endsWith(u8, entry.name, ".zig")) continue;
-        const rel = try std.fmt.allocPrint(arena, "tools/zig/{s}", .{entry.name});
+        const rel = try arena.print("tools/zig/{s}", .{entry.name});
         const content = readWholeFile(dir, io, gpa, rel) catch |err| {
             log.log(.warn, "tool-helper-coverage: could not read {s}: {s}", .{ rel, @errorName(err) });
             return .{ .ok = false, .label = "tool-helper-coverage", .detail = "a tool helper could not be scanned" };
@@ -2129,8 +2122,7 @@ fn scanUnrunToolHelpers(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, bui
     // miss_buf is this frame's stack. Same aliasing convention as lintGate,
     // testRootCoverageGate and scanUnrunJsSuites: detail and stderr share one
     // owned copy, freed exactly once by deinit.
-    const owned = try std.fmt.allocPrint(
-        gpa,
+    const owned = try gpa.print(
         "these tools/zig helpers have test blocks that never run; add their stem to host_tested_helpers in build.zig: {s}",
         .{miss_w.buffered()},
     );
@@ -2242,8 +2234,7 @@ fn scanReportsInventory(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, inv
     if (drift == 0) return .{ .ok = true, .label = "reports-inventory" };
     // miss_buf is this frame's stack. Same aliasing convention as lintGate:
     // detail and stderr share one owned copy, freed once by deinit.
-    const owned = try std.fmt.allocPrint(
-        gpa,
+    const owned = try gpa.print(
         "these report records disagree with their docs/reports/README.md inventory row (move state with clanker reports status, not by hand): {s}",
         .{miss_w.buffered()},
     );
@@ -2303,8 +2294,7 @@ fn scanSkillsDir(gpa: std.mem.Allocator, io: std.Io, scope: std.Io.Dir) !GateRes
     if (bad == 0) return .{ .ok = true, .label = "skills-inventory" };
     // miss_buf is this frame's stack. Same aliasing convention as lintGate:
     // detail and stderr share one owned copy, freed once by deinit.
-    const owned = try std.fmt.allocPrint(
-        gpa,
+    const owned = try gpa.print(
         "these skills are not discoverable in the agent's prompt (give each a frontmatter description or a first prose line, at most 220 bytes): {s}",
         .{miss_w.buffered()},
     );
@@ -2342,7 +2332,7 @@ fn recordStatusWord(record: []const u8) ?[]const u8 {
 pub fn inventoryStatusFor(inventory: []const u8, kind_dir: []const u8, slug: []const u8) ?[]const u8 {
     const leaf = if (std.mem.lastIndexOfScalar(u8, kind_dir, '/')) |slash| kind_dir[slash + 1 ..] else kind_dir;
     var needle_buf: [512]u8 = undefined;
-    const needle = std.fmt.bufPrint(&needle_buf, "]({s}/{s})", .{ leaf, slug }) catch return null;
+    const needle = std.mem.print(&needle_buf, "]({s}/{s})", .{ leaf, slug }) catch return null;
     var lines = std.mem.splitScalar(u8, inventory, '\n');
     while (lines.next()) |line| {
         // Rows only: a reference to the same file elsewhere in the README
@@ -2477,8 +2467,8 @@ test "scanSkillsDir names a skill the prompt drops or lists bare" {
 
     // A frontmatter description longer than desc_clip is listed, but the
     // prompt drops the tail, so the trigger the author wrote never fires.
-    const over_desc = "When asked " ++ ("x" ** skills_logic.desc_clip);
-    const over_body = try std.fmt.allocPrint(gpa, "---\ntitle: Over\ndescription: {s}\nenabled: true\n---\n\n# Over\n\nDo the thing.\n", .{over_desc});
+    const over_desc = "When asked " ++ (&@as([skills_logic.desc_clip]u8, @splat('x')));
+    const over_body = try gpa.print("---\ntitle: Over\ndescription: {s}\nenabled: true\n---\n\n# Over\n\nDo the thing.\n", .{over_desc});
     defer gpa.free(over_body);
     try tmp.dir.writeFile(io, .{ .sub_path = "over.md", .data = over_body });
     var over = try scanSkillsDir(gpa, io, tmp.dir);
@@ -2678,8 +2668,8 @@ fn collectEagerWebuiUrls(arena: std.mem.Allocator, html: []const u8, urls: *std.
 /// by the webui tool), so the mapping mirrors that split.
 fn webuiUrlToPath(arena: std.mem.Allocator, url: []const u8) ![]const u8 {
     const rest = url["/webui/".len..];
-    if (std.mem.startsWith(u8, rest, "vendor/")) return std.fmt.allocPrint(arena, "ui/{s}", .{rest});
-    return std.fmt.allocPrint(arena, "ui/app/{s}", .{rest});
+    if (std.mem.startsWith(u8, rest, "vendor/")) return arena.print("ui/{s}", .{rest});
+    return arena.print("ui/app/{s}", .{rest});
 }
 
 fn webuiFirstPaintCap(path: []const u8) ?WebuiCap {
@@ -2884,8 +2874,7 @@ fn scanUnregisteredHostFns(gpa: std.mem.Allocator, host_src: []const u8, runtime
     // miss_buf is this frame's stack. Same aliasing convention as lintGate
     // and providerKindLeakGate: detail and stderr share one owned copy, freed
     // exactly once by deinit.
-    const owned = try std.fmt.allocPrint(
-        gpa,
+    const owned = try gpa.print(
         "these host functions are never registered with the zwasm linker, so no guest can reach them; register them in src/sandbox/runtime.zig or delete them: {s}",
         .{miss_w.buffered()},
     );
@@ -2897,7 +2886,7 @@ fn scanUnregisteredHostFns(gpa: std.mem.Allocator, host_src: []const u8, runtime
 /// registration of `host.ckFsRead`.
 fn registeredInRuntime(runtime_src: []const u8, name: []const u8) bool {
     var buf: [128]u8 = undefined;
-    const needle = std.fmt.bufPrint(&buf, "host.{s}", .{name}) catch return true;
+    const needle = std.mem.print(&buf, "host.{s}", .{name}) catch return true;
     var from: usize = 0;
     while (std.mem.find(u8, runtime_src[from..], needle)) |rel| {
         const at = from + rel;
@@ -2948,9 +2937,9 @@ test "sandboxAbiGate passes on the live checkout" {
     try std.testing.expect(result.ok);
 }
 
-/// `patches/` holds four local fixes to the pinned upstream dependencies,
+/// `patches/` holds local fixes to the pinned upstream dependencies,
 /// applied by hand into `zig-pkg/` -- the per-project package directory
-/// `zig` 0.16 extracts dependencies into, and one `.gitignore` lists. So a
+/// `zig build` extracts dependencies into, and one `.gitignore` lists. So a
 /// `git worktree add` starts with no dependency cache at all, `zig build`
 /// extracts pristine upstream tarballs, and `scripts/apply-patches.sh` is
 /// called by nothing: not by `build.zig`, not by any other gate. The whole
@@ -3019,7 +3008,7 @@ pub fn depPatchesGate(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) !Gate
             miss_w.print("{s} names no dependency in build.zig.zon; ", .{name}) catch {};
             continue;
         };
-        const patch_src = dir.readFileAlloc(io, try std.fmt.allocPrint(arena, "{s}/{s}", .{ dep_patches_dir, name }), arena, .limited(8 << 20)) catch {
+        const patch_src = dir.readFileAlloc(io, try arena.print("{s}/{s}", .{ dep_patches_dir, name }), arena, .limited(8 << 20)) catch {
             misses += 1;
             miss_w.print("{s} could not be read; ", .{name}) catch {};
             continue;
@@ -3031,7 +3020,7 @@ pub fn depPatchesGate(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) !Gate
             continue;
         }
         for (markers) |m| {
-            const target = try std.fmt.allocPrint(arena, "{s}/{s}/{s}", .{ dep_pkg_dir, hash, m.file });
+            const target = try arena.print("{s}/{s}/{s}", .{ dep_pkg_dir, hash, m.file });
             const body = dir.readFileAlloc(io, target, arena, .limited(16 << 20)) catch {
                 misses += 1;
                 miss_w.print("{s} -> {s} is not there to patch; ", .{ name, target }) catch {};
@@ -3047,8 +3036,7 @@ pub fn depPatchesGate(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) !Gate
     if (misses == 0) return .{ .ok = true, .label = "dep-patches" };
     // Same aliasing convention as lintGate and sandboxAbiGate: detail and
     // stderr share one owned copy, freed exactly once by deinit.
-    const owned = try std.fmt.allocPrint(
-        gpa,
+    const owned = try gpa.print(
         "the dependency trees under {s}/ are missing local patches, so this tree builds and tests against pristine upstream code. Run `zig build --fetch=all` (to extract the dependencies) and then `scripts/apply-patches.sh`: {s}",
         .{ dep_pkg_dir, miss_w.buffered() },
     );
@@ -3057,7 +3045,7 @@ pub fn depPatchesGate(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) !Gate
 
 const dep_patches_dir = "patches";
 
-/// Where `zig` 0.16 extracts dependencies for this project. Gitignored, hence
+/// Where `zig build` extracts dependencies for this project. Gitignored, hence
 /// per-worktree, hence the whole problem.
 const dep_pkg_dir = "zig-pkg";
 

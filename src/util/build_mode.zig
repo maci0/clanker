@@ -11,22 +11,16 @@
 
 const std = @import("std");
 
-/// The word `std.builtin.OptimizeMode`'s tag describes: `Debug`,
-/// `ReleaseSafe`, `ReleaseFast` or `ReleaseSmall`. Zig tags for those modes
-/// are stable (the enum has carried exactly these four), and naming them
-/// here keeps the stamp a fixed string rather than a `@tagName` the
-/// compiler could one day rename under a gate that reads it.
+/// Keep the existing CLI labels when Zig's optimization tags change.
 pub const name: []const u8 = switch (@import("builtin").mode) {
-    .Debug => "Debug",
-    .ReleaseSafe => "ReleaseSafe",
-    .ReleaseFast => "ReleaseFast",
-    .ReleaseSmall => "ReleaseSmall",
+    .debug => "Debug",
+    .safe => "ReleaseSafe",
+    .fast => "ReleaseFast",
+    .small => "ReleaseSmall",
 };
 
-/// True only for the shipped speed mode: ReleaseFast and ReleaseSmall carry
-/// no safety checks, ReleaseSafe is optimized with them on. A timing taken
-/// in Debug is never an optimized result.
-pub const is_optimized: bool = @import("builtin").mode != .Debug;
+/// True for all three optimized build modes.
+pub const is_optimized: bool = @import("builtin").mode != .debug;
 
 test "build mode name is one of the four documented words" {
     const known = [_][]const u8{ "Debug", "ReleaseSafe", "ReleaseFast", "ReleaseSmall" };

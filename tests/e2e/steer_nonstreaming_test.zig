@@ -72,10 +72,10 @@ test "a non-streaming run registers a steer slot and takes a steering message" {
     defer srv.stop(io);
 
     var health_buf: [96]u8 = undefined;
-    try harness.waitHttp(io, gpa, try std.fmt.bufPrint(&health_buf, "http://127.0.0.1:{d}/health/live", .{webui}), 10_000);
+    try harness.waitHttp(io, gpa, try std.mem.print(&health_buf, "http://127.0.0.1:{d}/health/live", .{webui}), 10_000);
 
     var run_url_buf: [80]u8 = undefined;
-    const run_url = try std.fmt.bufPrint(&run_url_buf, "http://127.0.0.1:{d}/api/run", .{webui});
+    const run_url = try std.mem.print(&run_url_buf, "http://127.0.0.1:{d}/api/run", .{webui});
     var job = RunJob{
         .io = io,
         .gpa = gpa,
@@ -91,7 +91,7 @@ test "a non-streaming run registers a steer slot and takes a steering message" {
     try waitRequests(io, mock, 1, 10_000);
 
     var steer_url_buf: [80]u8 = undefined;
-    const steer_url = try std.fmt.bufPrint(&steer_url_buf, "http://127.0.0.1:{d}/api/steer", .{webui});
+    const steer_url = try std.mem.print(&steer_url_buf, "http://127.0.0.1:{d}/api/steer", .{webui});
     var answer = try harness.httpRequest(io, gpa, .POST, steer_url, "{\"session\":\"steer-nonstream\",\"message\":\"stop after this turn\"}");
     defer answer.deinit(gpa);
     if (answer.status != 200)

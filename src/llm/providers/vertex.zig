@@ -101,7 +101,7 @@ fn endpointUrl(gpa: std.mem.Allocator, p: *const config.Provider, streaming: boo
     var owned_base: ?[]u8 = null;
     defer if (owned_base) |b| gpa.free(b);
     const base = if (p.base_url.len > 0) std.mem.trimEnd(u8, p.base_url, "/") else blk: {
-        owned_base = try std.fmt.allocPrint(gpa, "https://{s}-aiplatform.googleapis.com", .{p.location});
+        owned_base = try gpa.print("https://{s}-aiplatform.googleapis.com", .{p.location});
         break :blk owned_base.?;
     };
 
@@ -114,8 +114,7 @@ fn endpointUrl(gpa: std.mem.Allocator, p: *const config.Provider, streaming: boo
 
     if (isAnthropicModel(model)) {
         const verb = if (streaming) "streamRawPredict" else "rawPredict";
-        return std.fmt.allocPrint(
-            gpa,
+        return gpa.print(
             "{s}/v1/projects/{s}/locations/{s}/publishers/anthropic/models/{s}:{s}",
             .{ base, p.project, p.location, model, verb },
         );
@@ -123,14 +122,12 @@ fn endpointUrl(gpa: std.mem.Allocator, p: *const config.Provider, streaming: boo
 
     const verb = if (streaming) "streamGenerateContent?alt=sse" else "generateContent";
     if (std.mem.startsWith(u8, model, "publishers/")) {
-        return std.fmt.allocPrint(
-            gpa,
+        return gpa.print(
             "{s}/v1/projects/{s}/locations/{s}/{s}:{s}",
             .{ base, p.project, p.location, model, verb },
         );
     }
-    return std.fmt.allocPrint(
-        gpa,
+    return gpa.print(
         "{s}/v1/projects/{s}/locations/{s}/publishers/google/models/{s}:{s}",
         .{ base, p.project, p.location, model, verb },
     );

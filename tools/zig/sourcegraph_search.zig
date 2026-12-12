@@ -38,9 +38,9 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
     const q = try encodeQuery(query);
     defer lib.alloc.free(q);
     const url = if (lang.len > 0)
-        try std.fmt.allocPrint(lib.alloc, "https://sourcegraph.com/.api/search/stream?q=context:global+{s}+lang:{s}+count:{d}&display={d}", .{ q, lang, max, max })
+        try lib.alloc.print("https://sourcegraph.com/.api/search/stream?q=context:global+{s}+lang:{s}+count:{d}&display={d}", .{ q, lang, max, max })
     else
-        try std.fmt.allocPrint(lib.alloc, "https://sourcegraph.com/.api/search/stream?q=context:global+{s}+count:{d}&display={d}", .{ q, max, max });
+        try lib.alloc.print("https://sourcegraph.com/.api/search/stream?q=context:global+{s}+count:{d}&display={d}", .{ q, max, max });
     defer lib.alloc.free(url);
 
     const body = lib.httpGet(url) catch |err| return lib.failErr(out, err, "querying the code search service");
@@ -61,7 +61,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
                         try text.append(lib.alloc, ' ');
                         try text.appendSlice(lib.alloc, m.path);
                         try text.append(lib.alloc, ':');
-                        const ln = try std.fmt.allocPrint(lib.alloc, "{d}", .{lm.lineNumber + 1});
+                        const ln = try lib.alloc.print("{d}", .{lm.lineNumber + 1});
                         defer lib.alloc.free(ln);
                         try text.appendSlice(lib.alloc, ln);
                         try text.appendSlice(lib.alloc, " — ");

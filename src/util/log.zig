@@ -36,7 +36,7 @@ test "Level.fromStr accepts operator spellings" {
     try std.testing.expect(Level.fromStr("nope") == null);
 }
 
-var current_level = std.atomic.Value(u8).init(@intFromEnum(Level.info));
+var current_level = std.atomic.Value(u8).init(@backingInt(Level.info));
 
 /// Serialises the final stderr write. Each call formats into a thread-local
 /// buffer first, but without this two connection threads can still interleave
@@ -85,11 +85,11 @@ pub fn setSink(s: ?Sink) void {
 }
 
 pub fn setLevel(l: Level) void {
-    current_level.store(@intFromEnum(l), .release);
+    current_level.store(@backingInt(l), .release);
 }
 
 pub fn getLevel() Level {
-    return @enumFromInt(current_level.load(.acquire));
+    return @fromBackingInt(@intCast(current_level.load(.acquire)));
 }
 
 pub fn setContext(value: []const u8) void {
@@ -157,7 +157,7 @@ pub fn unixMilliseconds() i128 {
 }
 
 pub fn log(level: Level, comptime fmt: []const u8, args: anytype) void {
-    if (@intFromEnum(level) < current_level.load(.acquire)) return;
+    if (@backingInt(level) < current_level.load(.acquire)) return;
     const prefix = switch (level) {
         .debug => "DEBUG",
         .info => "INFO",
@@ -273,8 +273,8 @@ test "headerSafe admits the correlation-id alphabet and refuses splits" {
     try std.testing.expect(!headerSafe("bad\rvalue"));
     try std.testing.expect(!headerSafe("bad\nvalue"));
     try std.testing.expect(!headerSafe("bad\x00value"));
-    try std.testing.expect(!headerSafe("x" ** 129));
-    try std.testing.expect(headerSafe("x" ** 128));
+    try std.testing.expect(!headerSafe(&@as([129]u8, @splat('x'))));
+    try std.testing.expect(headerSafe(&@as([128]u8, @splat('x'))));
 }
 
 test "writePanicLine keeps a panic message on one physical line" {

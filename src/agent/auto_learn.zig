@@ -249,7 +249,7 @@ test "the autolearn log is owner-only on creation and survives a trim" {
     // tool labels and error detail from the user's own runs.
     recordTo(env.tmp.dir, io, std.testing.allocator, arena, "tool_call", "read_file", "");
     var st = try env.tmp.dir.statFile(io, event_path, .{});
-    try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @intFromEnum(st.permissions)) & 0o777);
+    try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @backingInt(st.permissions)) & 0o777);
 
     // The trim path rewrites the whole file through a temp + rename; the
     // private mode must be re-applied on that rewrite, not just creation.
@@ -258,13 +258,13 @@ test "the autolearn log is owner-only on creation and survives a trim" {
     defer contents.deinit(std.testing.allocator);
     var i: usize = 0;
     while (i < keep_lines + 10) : (i += 1) {
-        const line = try std.fmt.allocPrint(arena, "{{\"ts\":{d}}}\n", .{i});
+        const line = try arena.print("{{\"ts\":{d}}}\n", .{i});
         try contents.appendSlice(std.testing.allocator, line);
     }
     try env.tmp.dir.writeFile(io, .{ .sub_path = event_path, .data = contents.items });
     try trimLog(env.tmp.dir, io, std.testing.allocator, std.testing.allocator);
     st = try env.tmp.dir.statFile(io, event_path, .{});
-    try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @intFromEnum(st.permissions)) & 0o777);
+    try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @backingInt(st.permissions)) & 0o777);
 }
 
 test "trimLog keeps only the newest keep_lines lines" {
@@ -280,7 +280,7 @@ test "trimLog keeps only the newest keep_lines lines" {
     defer contents.deinit(std.testing.allocator);
     var i: usize = 0;
     while (i < keep_lines + 500) : (i += 1) {
-        const line = try std.fmt.allocPrint(arena, "{{\"ts\":{d}}}\n", .{i});
+        const line = try arena.print("{{\"ts\":{d}}}\n", .{i});
         try contents.appendSlice(std.testing.allocator, line);
     }
     try env.tmp.dir.writeFile(io, .{ .sub_path = event_path, .data = contents.items });

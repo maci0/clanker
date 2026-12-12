@@ -45,6 +45,6 @@ test "onLineBoundary keeps a newline-less window raw" {
 }
 
 test "onLineBoundary keeps an exactly-fitting buffer unchanged" {
-    const exact = "x" ** 8;
+    const exact = &@as([8]u8, @splat('x'));
     try std.testing.expectEqualStrings(exact, onLineBoundary(exact, 8));
 }

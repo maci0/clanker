@@ -230,7 +230,7 @@ test "match honors every star, not just the first" {
 fn referenceMatch(pattern: []const u8, name: []const u8) bool {
     // `row[j]` is "pattern[0..i] matches name[0..j]". The empty pattern
     // matches the empty name and nothing else, which is row zero.
-    var row: [fuzz_max_len + 1]bool = [_]bool{false} ** (fuzz_max_len + 1);
+    var row: [fuzz_max_len + 1]bool = @splat(false);
     var next_row: [fuzz_max_len + 1]bool = undefined;
     row[0] = true;
 

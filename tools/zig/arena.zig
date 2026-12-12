@@ -168,7 +168,7 @@ fn sideName(i: usize, n: usize) []const u8 {
 fn labelFor(i: usize, n: usize, provider: []const u8) []const u8 {
     const side = sideName(i, n);
     if (provider.len == 0) return side;
-    return std.fmt.allocPrint(alloc, "{s} ({s})", .{ provider, side }) catch side;
+    return alloc.print("{s} ({s})", .{ provider, side }) catch side;
 }
 
 // ------------------------------------------------------------- judge picking
@@ -225,9 +225,9 @@ fn pickJudge(requested: []const u8, providers: []const []const u8) JudgeChoice {
 /// three prompts that carry a transcript (turn, judge, synthesis).
 fn writeMoveLine(o: *std.Io.Writer, setup: Setup, mv: MoveRecord) !void {
     const head = if (mv.targeted)
-        try std.fmt.allocPrint(alloc, "  [r{d}] {s} {s} at {s}:", .{ mv.round, setup.labels[mv.combatant], mv.move, setup.labels[mv.target] })
+        try alloc.print("  [r{d}] {s} {s} at {s}:", .{ mv.round, setup.labels[mv.combatant], mv.move, setup.labels[mv.target] })
     else
-        try std.fmt.allocPrint(alloc, "  [r{d}] {s} {s}:", .{ mv.round, setup.labels[mv.combatant], mv.move });
+        try alloc.print("  [r{d}] {s} {s}:", .{ mv.round, setup.labels[mv.combatant], mv.move });
     try o.print("{s}\n{s}", .{ head, try pq.quote(alloc, "", mv.text) });
 }
 
@@ -235,7 +235,7 @@ fn writeMoveLine(o: *std.Io.Writer, setup: Setup, mv: MoveRecord) !void {
 /// turns the verdict's finding from an opinion into something file-shaped.
 fn pathNote(setup: Setup, i: usize) []const u8 {
     if (i >= setup.paths.len or setup.paths[i].len == 0) return "";
-    return std.fmt.allocPrint(alloc, " ({s})", .{setup.paths[i]}) catch "";
+    return alloc.print(" ({s})", .{setup.paths[i]}) catch "";
 }
 
 fn systemPrompt(setup: Setup, i: usize, combatants: []const m.Combatant) ![]const u8 {
@@ -266,9 +266,9 @@ fn systemPrompt(setup: Setup, i: usize, combatants: []const m.Combatant) ![]cons
         // rather than arguing against a paraphrase.
         const opp = if (i == 0) @as(usize, 1) else 0;
         try o.writeAll("\nThis is a design review, not an abstract debate. You have the real thing to point at.\n");
-        try o.print("\n{s}\n", .{try pq.quote(alloc, try std.fmt.allocPrint(alloc, "What you are defending{s}", .{pathNote(setup, i)}), setup.artifacts[i])});
+        try o.print("\n{s}\n", .{try pq.quote(alloc, try alloc.print("What you are defending{s}", .{pathNote(setup, i)}), setup.artifacts[i])});
         if (opp < setup.artifacts.len) {
-            try o.print("\n{s}\n", .{try pq.quote(alloc, try std.fmt.allocPrint(alloc, "The alternative you must attack{s}", .{pathNote(setup, opp)}), setup.artifacts[opp])});
+            try o.print("\n{s}\n", .{try pq.quote(alloc, try alloc.print("The alternative you must attack{s}", .{pathNote(setup, opp)}), setup.artifacts[opp])});
         }
         try o.writeAll(
             \\
@@ -878,7 +878,7 @@ const Final = struct {
 // ------------------------------------------------------------- persistence
 
 fn matchPath(id: []const u8) ![]const u8 {
-    return std.fmt.allocPrint(alloc, state_dir ++ "/{s}.json", .{id});
+    return alloc.print(state_dir ++ "/{s}.json", .{id});
 }
 
 fn writeMatchJson(
@@ -1255,8 +1255,8 @@ const jsonStr = lib.jsonStrField;
 fn jsonNum(obj: std.json.ObjectMap, name: []const u8) []const u8 {
     const v = obj.get(name) orelse return "?";
     return switch (v) {
-        .integer => |n| std.fmt.allocPrint(alloc, "{d}", .{n}) catch "?",
-        .float => |f| std.fmt.allocPrint(alloc, "{d}", .{f}) catch "?",
+        .integer => |n| alloc.print("{d}", .{n}) catch "?",
+        .float => |f| alloc.print("{d}", .{f}) catch "?",
         else => "?",
     };
 }

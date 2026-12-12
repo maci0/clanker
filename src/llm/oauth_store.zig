@@ -30,7 +30,7 @@ fn validProviderName(name: []const u8) bool {
 
 pub fn path(alloc: std.mem.Allocator, state_dir: []const u8, provider: []const u8) ![]const u8 {
     if (!validProviderName(provider)) return error.BadProviderName;
-    return std.fmt.allocPrint(alloc, "{s}/oauth/{s}.json", .{ state_dir, provider });
+    return alloc.print("{s}/oauth/{s}.json", .{ state_dir, provider });
 }
 
 pub fn load(io: std.Io, dir: std.Io.Dir, alloc: std.mem.Allocator, state_dir: []const u8, provider: []const u8) !?Record {
@@ -88,7 +88,7 @@ test "OAuth store is owner-only, round trips, and logout removes it" {
     };
     try save(io, tmp.dir, std.testing.allocator, "state", "codex", original);
     const stat = try tmp.dir.statFile(io, "state/oauth/codex.json", .{});
-    try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @intFromEnum(stat.permissions)) & 0o777);
+    try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @backingInt(stat.permissions)) & 0o777);
 
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();

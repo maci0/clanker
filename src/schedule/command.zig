@@ -183,7 +183,7 @@ fn add(io: std.Io, arena: std.mem.Allocator, opts: Options, now: i64, tool: Tool
 
     var buf: [32]u8 = undefined;
     var line: [512]u8 = undefined;
-    const msg = std.fmt.bufPrint(&line, "added {s}: {s}, first run {s}{s}\n", .{
+    const msg = std.mem.print(&line, "added {s}: {s}, first run {s}{s}\n", .{
         if (id.len > 0) id else "entry",
         spec_text,
         cron.formatStamp(&buf, first, offset),
@@ -208,7 +208,7 @@ fn remove(io: std.Io, arena: std.mem.Allocator, opts: Options, tool: Tool) !void
     // The ledger keeps the removed entry's history on purpose: what ran is a
     // fact about the past, and deleting the schedule does not unmake it.
     var line: [128]u8 = undefined;
-    try out(io, std.fmt.bufPrint(&line, "removed {s} (its ledger history stays in {s})\n", .{ id, store.ledger_path }) catch "removed\n");
+    try out(io, std.mem.print(&line, "removed {s} (its ledger history stays in {s})\n", .{ id, store.ledger_path }) catch "removed\n");
 }
 
 fn setEnabled(io: std.Io, arena: std.mem.Allocator, opts: Options, on: bool, tool: Tool) !void {
@@ -226,7 +226,7 @@ fn setEnabled(io: std.Io, arena: std.mem.Allocator, opts: Options, on: bool, too
     try s.endObject();
     _ = try callTool(arena, tool, input.written());
     var line: [128]u8 = undefined;
-    try out(io, std.fmt.bufPrint(&line, "{s} is now {s}\n", .{ id, if (on) "enabled" else "disabled" }) catch "done\n");
+    try out(io, std.mem.print(&line, "{s} is now {s}\n", .{ id, if (on) "enabled" else "disabled" }) catch "done\n");
 }
 
 // ------------------------------------------------------------------ running --
@@ -242,14 +242,14 @@ fn runDue(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, base: st
     }
     if (summary.outcomes.len == 0) {
         var line: [128]u8 = undefined;
-        try out(io, std.fmt.bufPrint(&line, "nothing due ({d} entr{s} scheduled)\n", .{ summary.considered, if (summary.considered == 1) "y" else "ies" }) catch "nothing due\n");
+        try out(io, std.mem.print(&line, "nothing due ({d} entr{s} scheduled)\n", .{ summary.considered, if (summary.considered == 1) "y" else "ies" }) catch "nothing due\n");
         return;
     }
     var failed: usize = 0;
     for (summary.outcomes) |o| {
         if (!o.ok) failed += 1;
         var line: [256]u8 = undefined;
-        try out(io, std.fmt.bufPrint(&line, "{s}: {s} in {d}ms{s}\n", .{
+        try out(io, std.mem.print(&line, "{s}: {s} in {d}ms{s}\n", .{
             o.id,
             if (o.ok) "ok" else o.err,
             o.duration_ms,
@@ -266,7 +266,7 @@ fn runNow(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, base: st
         else => return err,
     };
     var line: [256]u8 = undefined;
-    try out(io, std.fmt.bufPrint(&line, "{s}: {s} in {d}ms\n", .{ id, if (out_rec.ok) "ok" else out_rec.err, out_rec.duration_ms }) catch "ran\n");
+    try out(io, std.mem.print(&line, "{s}: {s} in {d}ms\n", .{ id, if (out_rec.ok) "ok" else out_rec.err, out_rec.duration_ms }) catch "ran\n");
     if (!out_rec.ok) return Error.ScheduledRunFailed;
 }
 
@@ -362,9 +362,9 @@ fn renderList(arena: std.mem.Allocator, entries: []const store.Entry, now: i64) 
             "-";
         var runs_buf: [16]u8 = undefined;
         const runs = if (e.failures > 0)
-            std.fmt.bufPrint(&runs_buf, "{d}/{d}!", .{ e.runs, e.failures }) catch "?"
+            std.mem.print(&runs_buf, "{d}/{d}!", .{ e.runs, e.failures }) catch "?"
         else
-            std.fmt.bufPrint(&runs_buf, "{d}", .{e.runs}) catch "?";
+            std.mem.print(&runs_buf, "{d}", .{e.runs}) catch "?";
         try w.writer.print("{s: <8}{s: <6}{s: <16}{s: <18}{s: <13}{s: <7}{s}\n", .{
             e.id,
             if (e.enabled) "on" else "off",

@@ -52,7 +52,7 @@ pub fn copyBestEffort(
     text: []const u8,
 ) void {
     _ = gpa;
-    const is_macos = builtin.os.tag == .macos;
+    const is_macos = builtin.target.os.tag == .macos;
     const wayland = environ_map.get("WAYLAND_DISPLAY") != null;
     const x11 = environ_map.get("DISPLAY") != null;
     for (candidates(is_macos, wayland, x11)) |argv| {

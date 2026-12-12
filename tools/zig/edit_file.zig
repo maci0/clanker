@@ -58,7 +58,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
         if (!overwrite) {
             if (existingSize(alloc, path)) |size| {
                 var buf: [220]u8 = undefined;
-                const msg = std.fmt.bufPrint(&buf, "{s} already exists ({d} bytes). Use old/new to change part of it, or pass overwrite: true to replace the whole file deliberately", .{ path, size }) catch
+                const msg = std.mem.print(&buf, "{s} already exists ({d} bytes). Use old/new to change part of it, or pass overwrite: true to replace the whole file deliberately", .{ path, size }) catch
                     "that file already exists; use old/new, or pass overwrite: true";
                 return lib.fail(out, msg);
             }
@@ -87,7 +87,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
     }
     if (hits > 1) {
         var buf: [160]u8 = undefined;
-        const msg = std.fmt.bufPrint(&buf, "the \"old\" text appears {d} times; include enough surrounding lines to make it unique", .{hits}) catch
+        const msg = std.mem.print(&buf, "the \"old\" text appears {d} times; include enough surrounding lines to make it unique", .{hits}) catch
             "the \"old\" text is not unique; include more surrounding lines";
         return lib.fail(out, msg);
     }

@@ -192,7 +192,7 @@ fn quoteString(alloc: std.mem.Allocator, raw: []const u8) RenderError![]const u8
         '\t' => try text.appendSlice(alloc, "\\t"),
         0...8, 11, 12, 14...31, 127 => {
             var buf: [6]u8 = undefined;
-            const esc = std.fmt.bufPrint(&buf, "\\u{X:0>4}", .{c}) catch unreachable;
+            const esc = std.mem.print(&buf, "\\u{X:0>4}", .{c}) catch unreachable;
             try text.appendSlice(alloc, esc);
         },
         else => try text.append(alloc, c),
@@ -210,7 +210,7 @@ pub fn setKey(alloc: std.mem.Allocator, original: []const u8, key: []const u8, r
     const last_dot = std.mem.findScalarLast(u8, key, '.');
     const section = if (last_dot) |i| key[0..i] else "";
     const leaf = if (last_dot) |i| key[i + 1 ..] else key;
-    const line = try std.fmt.allocPrint(alloc, "{s} = {s}", .{ leaf, rendered });
+    const line = try alloc.print("{s} = {s}", .{ leaf, rendered });
     defer alloc.free(line);
 
     const span = sectionSpan(original, section);
@@ -236,7 +236,7 @@ pub fn setKey(alloc: std.mem.Allocator, original: []const u8, key: []const u8, r
     // Section header absent. (A top-level key never lands here: the prelude
     // span exists even when it is empty, so "" always matched above.)
     const sep: []const u8 = if (original.len == 0) "" else if (std.mem.endsWith(u8, original, "\n\n")) "" else if (std.mem.endsWith(u8, original, "\n")) "\n" else "\n\n";
-    return std.fmt.allocPrint(alloc, "{s}{s}[{s}]\n{s}\n", .{ original, sep, section, line });
+    return alloc.print("{s}{s}[{s}]\n{s}\n", .{ original, sep, section, line });
 }
 
 const Span = struct { start: usize, end: usize };

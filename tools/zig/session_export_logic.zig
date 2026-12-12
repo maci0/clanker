@@ -287,7 +287,7 @@ pub fn defaultPath(gpa: std.mem.Allocator, id: []const u8) ![]u8 {
 }
 
 pub fn defaultPathExt(gpa: std.mem.Allocator, id: []const u8, ext: []const u8) ![]u8 {
-    return std.fmt.allocPrint(gpa, "state/exports/{s}.{s}", .{ id, ext });
+    return gpa.print("state/exports/{s}.{s}", .{ id, ext });
 }
 
 fn breakFences(w: *std.Io.Writer, text: []const u8) !void {

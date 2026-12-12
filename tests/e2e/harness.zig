@@ -5,10 +5,15 @@
 
 const std = @import("std");
 const e2e_options = @import("e2e_options");
-const clanker_bin = e2e_options.clanker_bin;
-const zig_out_dir = e2e_options.zig_out_dir;
-const tools_manifests_dir = e2e_options.tools_manifests_dir;
-const docs_dir = e2e_options.docs_dir;
+const clanker_bin = absolutePath(e2e_options.clanker_bin);
+const zig_out_dir = absolutePath(e2e_options.zig_out_dir);
+pub const tools_manifests_dir = absolutePath(e2e_options.tools_manifests_dir);
+pub const docs_dir = absolutePath(e2e_options.docs_dir);
+
+fn absolutePath(comptime path: []const u8) []const u8 {
+    if (comptime std.fs.path.isAbsolute(path)) return path;
+    return e2e_options.build_root ++ std.fs.path.sep_str ++ path;
+}
 
 pub const Run = struct {
     term: std.process.Child.Term,
@@ -45,7 +50,7 @@ pub const Run = struct {
 pub const e2e_agent_seed: u64 = 0x0E2E_5EED;
 
 pub fn writeMockConfig(io: std.Io, dir: std.Io.Dir, gpa: std.mem.Allocator, port: u16) !void {
-    const toml = try std.fmt.allocPrint(gpa,
+    const toml = try gpa.print(
         \\default_provider = "e2e-mock"
         \\
         \\[providers.e2e-mock]
@@ -89,13 +94,13 @@ pub fn copyRecordStores(io: std.Io, gpa: std.mem.Allocator, dir: std.Io.Dir) !vo
     defer src_root.close(io);
     try dir.createDirPath(io, "docs");
     for (stores) |store| {
-        const sub = try std.fmt.allocPrint(gpa, "docs/{s}", .{store});
+        const sub = try gpa.print("docs/{s}", .{store});
         defer gpa.free(sub);
         try dir.createDirPath(io, sub);
         for ([_][]const u8{ "README.md", "TEMPLATE.md" }) |name| {
-            const src = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ store, name });
+            const src = try gpa.print("{s}/{s}", .{ store, name });
             defer gpa.free(src);
-            const dst = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ sub, name });
+            const dst = try gpa.print("{s}/{s}", .{ sub, name });
             defer gpa.free(dst);
             // docs/reports/ has no TEMPLATE.md: its records are scaffolded
             // from the kind, not from a file.
@@ -183,7 +188,7 @@ pub const MeshOpts = struct {
 /// Writes a serve-ready config: mesh on, hot reload off, no LLM needed.
 pub fn writeMeshConfig(io: std.Io, dir: std.Io.Dir, gpa: std.mem.Allocator, opts: MeshOpts) !void {
     const name = if (opts.name.len > 0) opts.name else opts.id;
-    const toml = try std.fmt.allocPrint(gpa,
+    const toml = try gpa.print(
         \\default_provider = "e2e-mock"
         \\
         \\[providers.e2e-mock]
@@ -233,7 +238,7 @@ pub fn writeMeshConfig(io: std.Io, dir: std.Io.Dir, gpa: std.mem.Allocator, opts
 /// either, so both pass the offline credential gate and only the transport
 /// decides.
 pub fn writeFallbackConfig(io: std.Io, dir: std.Io.Dir, gpa: std.mem.Allocator, port: u16) !void {
-    const toml = try std.fmt.allocPrint(gpa,
+    const toml = try gpa.print(
         \\default_provider = "dead"
         \\
         \\[providers.dead]
@@ -285,7 +290,7 @@ pub fn pickPort(io: std.Io) !u16 {
 
 pub fn spawnServe(io: std.Io, cwd: std.Io.Dir, webui_port: u16) !Serve {
     var port_buf: [8]u8 = undefined;
-    const port_s = try std.fmt.bufPrint(&port_buf, "{d}", .{webui_port});
+    const port_s = try std.mem.print(&port_buf, "{d}", .{webui_port});
     const argv = [_][]const u8{ clanker_bin, "serve", "--host", "127.0.0.1", "--webui-port", port_s };
     const child = try std.process.spawn(io, .{
         .argv = &argv,
@@ -338,8 +343,8 @@ pub fn httpGet(io: std.Io, gpa: std.mem.Allocator, url: []const u8) ![]u8 {
         .headers = .{ .user_agent = .{ .override = "clanker-e2e" } },
         .response_writer = &body.writer,
     });
-    if (@intFromEnum(res.status) >= 400) {
-        std.debug.print("e2e GET {s} -> {d}\n{s}\n", .{ url, @intFromEnum(res.status), body.written() });
+    if (@backingInt(res.status) >= 400) {
+        std.debug.print("e2e GET {s} -> {d}\n{s}\n", .{ url, @backingInt(res.status), body.written() });
         return error.HttpError;
     }
     return body.toOwnedSlice();
@@ -360,8 +365,8 @@ pub fn httpPost(io: std.Io, gpa: std.mem.Allocator, url: []const u8, payload: []
         },
         .response_writer = &body.writer,
     });
-    if (@intFromEnum(res.status) >= 400) {
-        std.debug.print("e2e POST {s} -> {d}\n{s}\n", .{ url, @intFromEnum(res.status), body.written() });
+    if (@backingInt(res.status) >= 400) {
+        std.debug.print("e2e POST {s} -> {d}\n{s}\n", .{ url, @backingInt(res.status), body.written() });
         return error.HttpError;
     }
     return body.toOwnedSlice();
@@ -405,7 +410,7 @@ pub fn httpRequest(
         },
         .response_writer = &body.writer,
     });
-    return .{ .status = @intFromEnum(res.status), .body = try body.toOwnedSlice() };
+    return .{ .status = @backingInt(res.status), .body = try body.toOwnedSlice() };
 }
 
 /// Polls GET `url` until the body contains `needle` or the budget expires.

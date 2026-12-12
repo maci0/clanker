@@ -29,7 +29,7 @@ test "clanker run: lifecycle hooks deny inject and force one more step" {
     try harness.writeMockConfig(io, tmp.dir, gpa, mock.port);
     const original = try tmp.dir.readFileAlloc(io, "config.toml", gpa, .limited(1 << 20));
     defer gpa.free(original);
-    const configured = try std.fmt.allocPrint(gpa,
+    const configured = try gpa.print(
         \\{s}repl_exec_allow = ["printf", "python3"]
         \\
         \\[hooks]
@@ -50,7 +50,7 @@ test "clanker run: lifecycle hooks deny inject and force one more step" {
         \\deny='{'+q+'decision'+q+':'+q+'deny'+q+','+q+'reason'+q+':'+q+'stop-hook-continue'+q+'}'
         \\print(deny if first else '{}')"
     ;
-    const hooks_json = try std.fmt.allocPrint(gpa,
+    const hooks_json = try gpa.print(
         \\{{"hooks":{{
         \\  "SessionStart":[{{"hooks":[{{"type":"command","command":"printf '{{\\\"additionalContext\\\":\\\"session-marker\\\"}}'"}}]}}],
         \\  "UserPromptSubmit":[{{"hooks":[{{"type":"command","command":"printf '{{\\\"additionalContext\\\":\\\"prompt-marker\\\"}}'"}}]}}],

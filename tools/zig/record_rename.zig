@@ -117,7 +117,7 @@ pub fn plan(
             // "call it 0031-0031".
             return Error.NumberNotRenamable;
         }
-        const joined = try std.fmt.allocPrint(alloc, "{s}-{s}", .{ own, tail });
+        const joined = try alloc.print("{s}-{s}", .{ own, tail });
         alloc.free(new_stem);
         new_stem = joined;
     }
@@ -128,7 +128,7 @@ pub fn plan(
         .dir = dir,
         .old_stem = old_stem,
         .new_stem = new_stem,
-        .new_path = try std.fmt.allocPrint(alloc, "{s}/{s}.md", .{ dir, new_stem }),
+        .new_path = try alloc.print("{s}/{s}.md", .{ dir, new_stem }),
     };
 }
 

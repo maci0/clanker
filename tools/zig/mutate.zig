@@ -50,7 +50,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
 
     const instruction = try interpolate(alloc, instruction_template, settings.lang, req.tool);
 
-    const prompt = try std.fmt.allocPrint(alloc,
+    const prompt = try alloc.print(
         \\{s}
         \\
         \\{s}

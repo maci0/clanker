@@ -60,7 +60,7 @@ pub fn validTableHeaderName(name: []const u8) bool {
 /// same way. A caller that reports what it wrote reports the bytes that landed
 /// rather than the value it was handed.
 pub fn topLevelStringLine(arena: std.mem.Allocator, key: []const u8, value: []const u8) ![]const u8 {
-    return std.fmt.allocPrint(arena, "{s} = \"{s}\"\n", .{ key, try escapeTomlString(arena, value) });
+    return arena.print("{s} = \"{s}\"\n", .{ key, try escapeTomlString(arena, value) });
 }
 
 /// Replace or insert a top-level `key = "value"` line. A new key is inserted
@@ -72,13 +72,13 @@ pub fn setTopLevelString(arena: std.mem.Allocator, src: []const u8, key: []const
     }
     const insert_at = firstTableOffset(src) orelse src.len;
     if (src.len == 0) return line;
-    if (insert_at == 0) return std.fmt.allocPrint(arena, "{s}{s}", .{ line, src });
+    if (insert_at == 0) return arena.print("{s}{s}", .{ line, src });
     const before = src[0..insert_at];
     const after = src[insert_at..];
     if (before.len > 0 and before[before.len - 1] != '\n') {
-        return std.fmt.allocPrint(arena, "{s}\n{s}{s}", .{ before, line, after });
+        return arena.print("{s}\n{s}{s}", .{ before, line, after });
     }
-    return std.fmt.allocPrint(arena, "{s}{s}{s}", .{ before, line, after });
+    return arena.print("{s}{s}{s}", .{ before, line, after });
 }
 
 const Span = struct { start: usize, end: usize };
@@ -160,15 +160,15 @@ fn appendBlock(arena: std.mem.Allocator, src: []const u8, block: []const u8) ![]
     if (src.len == 0) return arena.dupe(u8, block);
     if (src[src.len - 1] == '\n') {
         if (src.len > 1 and src[src.len - 2] == '\n') {
-            return std.fmt.allocPrint(arena, "{s}{s}", .{ src, block });
+            return arena.print("{s}{s}", .{ src, block });
         }
-        return std.fmt.allocPrint(arena, "{s}\n{s}", .{ src, block });
+        return arena.print("{s}\n{s}", .{ src, block });
     }
-    return std.fmt.allocPrint(arena, "{s}\n\n{s}", .{ src, block });
+    return arena.print("{s}\n\n{s}", .{ src, block });
 }
 
 fn splice(arena: std.mem.Allocator, src: []const u8, start: usize, end: usize, mid: []const u8) ![]const u8 {
-    return std.fmt.allocPrint(arena, "{s}{s}{s}", .{ src[0..start], mid, src[end..] });
+    return arena.print("{s}{s}{s}", .{ src[0..start], mid, src[end..] });
 }
 
 fn ensureTrailingNewline(block: []const u8) []const u8 {
@@ -337,7 +337,7 @@ test "validTableHeaderName refuses a name that would name a different line" {
     try std.testing.expect(!validTableHeaderName("\"unterminated"));
     try std.testing.expect(!validTableHeaderName("models.\"a\"x"));
     try std.testing.expect(!validTableHeaderName("a b"));
-    try std.testing.expect(!validTableHeaderName("a" ** (header_name_cap + 1)));
+    try std.testing.expect(!validTableHeaderName(&@as([header_name_cap + 1]u8, @splat('a'))));
 }
 
 test "topLevelStringLine reports the bytes setTopLevelString writes" {

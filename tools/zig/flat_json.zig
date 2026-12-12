@@ -138,7 +138,7 @@ test "fuzz: field readers answer only with bytes of the input they were given" {
             const raw = value[0..smith.slice(&value)];
             if (!plainJsonString(raw)) return;
             var doc: [128]u8 = undefined;
-            const written = try std.fmt.bufPrint(&doc, "{{\"{s}\":\"{s}\"}}", .{ field, raw });
+            const written = try std.mem.print(&doc, "{{\"{s}\":\"{s}\"}}", .{ field, raw });
             const got = jsonString(written, field) orelse {
                 try std.testing.expect(false);
                 return;

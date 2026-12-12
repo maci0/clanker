@@ -1,16 +1,20 @@
 .{
     .name = .clanker,
-    .version = "0.16.0",
+    .version = "0.17.0",
     .fingerprint = 0xc5ac33d9f78ac6fb, // Changing this has security and trust implications.
-    .minimum_zig_version = "0.16.0",
+    .minimum_zig_version = "0.17.1",
     .dependencies = .{
         .zwasm = .{
-            .url = "https://github.com/zwasm/zwasm/archive/refs/tags/v2.5.0.tar.gz",
-            .hash = "zwasm-2.5.0-FT1Fv4KPkgCaKsDmsn05BTYsoEhH7RCUreSX8a3mwFha",
+            .url = "https://github.com/zwasm/zwasm/archive/refs/tags/v2.9.0.tar.gz",
+            .hash = "zwasm-2.9.0-FT1Fv6sEoAD99ecC342MxXHKEkpDxbnK0r2g-AYots9N",
         },
         .vaxis = .{
-            .url = "git+https://github.com/rockorager/libvaxis#82cec0db8fc57c32f2ce4c1c3fc377052f4c86ba",
-            .hash = "vaxis-0.6.0-BWNV_KwYCgB-L5MNRY8I8HGbKDE6KOxDPAVSaZ8-3lJ8",
+            .url = "git+https://github.com/rockorager/libvaxis#14b7684272234a3d66316c0d1bbdc876d4e8997c",
+            .hash = "vaxis-0.6.0-BWNV_O8ODQBFLRjA4D0q75pHPh63iPu_v0yhpCwsAMaM",
+        },
+        .translate_c = .{
+            .url = "https://codeberg.org/ziglang/translate-c/archive/cfac21f3199b2b02ce3fd7db652aa456421fe4ab.tar.gz",
+            .hash = "translate_c-2.0.2-Q_BUWvBNBwDnyehSiuAJmdFcMYHYGA-Jc3KiYdrV2Dqx",
         },
         // toml (config.toml parsing) is vendored, not
         // fetched: see vendor/toml/README.md for why.

@@ -25,7 +25,7 @@ pub const template =
 
 /// Render the full task prompt for an intent. `alloc` is the caller's arena.
 pub fn task(alloc: std.mem.Allocator, intent: []const u8) ![]const u8 {
-    return std.fmt.allocPrint(alloc, template, .{intent});
+    return alloc.print(template, .{intent});
 }
 
 test "template carries the intent and starts a loop without a draft or record" {

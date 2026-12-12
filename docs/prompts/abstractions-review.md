@@ -32,7 +32,7 @@ prompt overrides a suffix the runner added.
 
 You are reviewing **abstraction decisions** in **clanker**, the repository in
 the current working directory: a self-improving AI agent harness written in
-Zig 0.16 that runs its tools as sandboxed WebAssembly modules via zwasm.
+Zig 0.17.1 that runs its tools as sandboxed WebAssembly modules via zwasm.
 
 Your job is to decide, for each proposed or existing abstraction:
 

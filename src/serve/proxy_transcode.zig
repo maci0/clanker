@@ -149,7 +149,7 @@ pub const OpenaiStream = struct {
     sent_role: bool = false,
 
     pub fn writeEvent(self: *OpenaiStream, gpa: std.mem.Allocator, ev: providers.StreamEvent) !?[]u8 {
-        if (ev.done) return try std.fmt.allocPrint(gpa, "data: [DONE]\n\n", .{});
+        if (ev.done) return try gpa.print("data: [DONE]\n\n", .{});
         var out: std.Io.Writer.Allocating = .init(gpa);
         errdefer out.deinit();
         try out.writer.writeAll("data: ");

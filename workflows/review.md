@@ -10,7 +10,7 @@ Review the following for correctness, security, and style: {{args}}
 Checklist:
 - Bugs, off-by-ones, unhandled errors, resource leaks
 - Security: injection, authz, sandbox/fs boundaries
-- Zig 0.16 idioms, error handling, allocator discipline
+- Zig 0.17.1 idioms, error handling, allocator discipline
 - Test coverage gaps
 
 End with a verdict: ✅ pass / ⚠️ needs work / ❌ block — and the highest-priority fix first.

@@ -162,7 +162,7 @@ test "neutralize breaks every marker case-insensitively and leaves clean text al
     try std.testing.expect(neutralize(arena, clean).ptr == clean.ptr);
 
     for (markers) |m| {
-        const hostile = try std.fmt.allocPrint(arena, "before {s} after", .{m});
+        const hostile = try arena.print("before {s} after", .{m});
         const safe = neutralize(arena, hostile);
         try std.testing.expect(std.ascii.findIgnoreCase(safe, m) == null);
         // The text is still readable: only the `<` is rewritten.

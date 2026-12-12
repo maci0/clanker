@@ -268,10 +268,10 @@ test lessThanChronological {
 test labelOf {
     try std.testing.expectEqualStrings("one", labelOf("one\ntwo"));
     try std.testing.expectEqualStrings("short", labelOf("short"));
-    const long = "x" ** 500;
+    const long = &@as([500]u8, @splat('x'));
     try std.testing.expectEqual(@as(usize, label_max), labelOf(long).len);
     // A multi-byte character straddling the cut is dropped whole, never split.
-    const wide = "\u{00e9}" ** 300;
+    const wide = std.mem.asBytes(&@as([300]["\u{00e9}".len]u8, @splat("\u{00e9}".*)));
     const cut = labelOf(wide);
     try std.testing.expect(cut.len <= label_max);
     try std.testing.expect(std.unicode.utf8ValidateSlice(cut));

@@ -291,7 +291,7 @@ test "clipTo does not split a UTF-8 sequence" {
 }
 
 test "parseMeta clips a frontmatter description to desc_clip" {
-    const long = "When asked " ++ ("x" ** desc_clip);
+    const long = "When asked " ++ (&@as([desc_clip]u8, @splat('x')));
     const raw = "---\ntitle: T\ndescription: " ++ long ++ "\nenabled: true\n---\n\n# T\n\nBODY_KEPT\n";
     const meta = parseMeta(raw) orelse return error.ExpectedMeta;
     try std.testing.expectEqual(@as(usize, desc_clip), meta.description.len);

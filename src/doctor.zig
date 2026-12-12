@@ -34,13 +34,13 @@ const records_common = @import("records/common.zig");
 const cron = @import("schedule_cron");
 const build_options = @import("build_options");
 const build_mode = @import("util/build_mode.zig");
-const plat_os: []const u8 = switch (@import("builtin").os.tag) {
+const plat_os: []const u8 = switch (@import("builtin").target.os.tag) {
     .linux => "linux",
     .macos => "macos",
     .windows => "windows",
     else => "other",
 };
-const plat_arch: []const u8 = switch (@import("builtin").cpu.arch) {
+const plat_arch: []const u8 = switch (@import("builtin").target.cpu.arch) {
     .x86_64 => "x86_64",
     .aarch64 => "aarch64",
     else => "other",
@@ -63,7 +63,7 @@ const Status = enum {
 /// Wraps one doctor detail at the help column: the first line continues the
 /// label line at `detail_col`, later lines hang at `label_col`. Words stay
 /// whole (a path split across lines is no longer copy-pasteable).
-const wrap_spaces = " " ** 64;
+const wrap_spaces = &@as([64]u8, @splat(' '));
 
 fn wrapDetail(w: *std.Io.Writer, detail: []const u8, detail_col: usize, label_col: usize) !void {
     const cols = records_common.help_columns;
@@ -428,7 +428,7 @@ fn reportOffsiteMirror(
         rep.line(
             .warn,
             "offsite mirror",
-            try std.fmt.allocPrint(arena, "{s} is remote, so its freshness is not checked from here; a mirror run that fails fails the backup service loudly", .{offsite_dest}),
+            try arena.print("{s} is remote, so its freshness is not checked from here; a mirror run that fails fails the backup service loudly", .{offsite_dest}),
         );
         return;
     }
@@ -436,7 +436,7 @@ fn reportOffsiteMirror(
         rep.line(
             .warn,
             "offsite mirror",
-            try std.fmt.allocPrint(arena, "{s} is not readable from this host: the second failure domain is not being written", .{offsite_dest}),
+            try arena.print("{s} is not readable from this host: the second failure domain is not being written", .{offsite_dest}),
         );
         return;
     }
@@ -444,7 +444,7 @@ fn reportOffsiteMirror(
         rep.line(
             .warn,
             "offsite mirror",
-            try std.fmt.allocPrint(arena, "{s} holds no snapshot: the second failure domain is empty or stale", .{offsite_dest}),
+            try arena.print("{s} holds no snapshot: the second failure domain is empty or stale", .{offsite_dest}),
         );
         return;
     };
@@ -453,14 +453,14 @@ fn reportOffsiteMirror(
             rep.line(
                 .warn,
                 "offsite mirror",
-                try std.fmt.allocPrint(arena, "{s}: newest is {s}, behind the local {s}; the mirror stopped following the store", .{ offsite_dest, mirrored.name, local.name }),
+                try arena.print("{s}: newest is {s}, behind the local {s}; the mirror stopped following the store", .{ offsite_dest, mirrored.name, local.name }),
             );
             return;
         }
-        rep.line(.ok, "offsite mirror", try std.fmt.allocPrint(arena, "{s}: newest {s} ({d} present)", .{ offsite_dest, mirrored.name, mirrored.count }));
+        rep.line(.ok, "offsite mirror", try arena.print("{s}: newest {s} ({d} present)", .{ offsite_dest, mirrored.name, mirrored.count }));
         return;
     }
-    rep.line(.ok, "offsite mirror", try std.fmt.allocPrint(arena, "{s}: newest {s} ({d} present)", .{ offsite_dest, mirrored.name, mirrored.count }));
+    rep.line(.ok, "offsite mirror", try arena.print("{s}: newest {s} ({d} present)", .{ offsite_dest, mirrored.name, mirrored.count }));
 }
 
 /// Reports the durability posture of the runtime-local store: whether the
@@ -510,13 +510,13 @@ fn checkStateBackups(
     };
     const resolved = buf[0..n];
     const storage_root = std.fs.path.dirname(resolved) orelse return;
-    const backup_root = try std.fmt.allocPrint(arena, "{s}/backups", .{storage_root});
+    const backup_root = try arena.print("{s}/backups", .{storage_root});
     var bdir = std.Io.Dir.cwd().openDir(io, backup_root, .{ .iterate = true }) catch |err| switch (err) {
         error.FileNotFound => {
             rep.line(
                 .warn,
                 "snapshots",
-                try std.fmt.allocPrint(arena, "none under {s}: the state backup has never run; install it with scripts/install-state-backup.sh", .{backup_root}),
+                try arena.print("none under {s}: the state backup has never run; install it with scripts/install-state-backup.sh", .{backup_root}),
             );
             return;
         },
@@ -532,7 +532,7 @@ fn checkStateBackups(
         rep.line(
             .warn,
             "snapshots",
-            try std.fmt.allocPrint(arena, "no snapshot under {s}; every timer run is failing -- see docs/runbooks/state-backups-not-running.md", .{backup_root}),
+            try arena.print("no snapshot under {s}; every timer run is failing -- see docs/runbooks/state-backups-not-running.md", .{backup_root}),
         );
     } else {
         const newest = found.?.name;
@@ -545,12 +545,12 @@ fn checkStateBackups(
             rep.line(
                 .warn,
                 "snapshots",
-                try std.fmt.allocPrint(arena, "newest is {s}, over {d} min old (timer runs every {d} min): the schedule is being missed -- docs/runbooks/state-backups-not-running.md", .{ newest, backup_stale_after_s / 60, backup_interval_min }),
+                try arena.print("newest is {s}, over {d} min old (timer runs every {d} min): the schedule is being missed -- docs/runbooks/state-backups-not-running.md", .{ newest, backup_stale_after_s / 60, backup_interval_min }),
             );
         } else if (age_s >= 90 * 60) {
-            rep.line(.ok, "snapshots", try std.fmt.allocPrint(arena, "{d} present, newest {s} ({d} h old)", .{ count, newest, @divTrunc(age_s, 3600) }));
+            rep.line(.ok, "snapshots", try arena.print("{d} present, newest {s} ({d} h old)", .{ count, newest, @divTrunc(age_s, 3600) }));
         } else {
-            rep.line(.ok, "snapshots", try std.fmt.allocPrint(arena, "{d} present, newest {s}, {d} min old", .{ count, newest, @divTrunc(age_s, 60) }));
+            rep.line(.ok, "snapshots", try arena.print("{d} present, newest {s}, {d} min old", .{ count, newest, @divTrunc(age_s, 60) }));
         }
     }
 
@@ -606,7 +606,7 @@ fn backupEnvFileValue(
 fn backupEnvPath(arena: std.mem.Allocator, environ_map: *std.process.Environ.Map) ?[]const u8 {
     const home = environ_map.get("HOME") orelse return null;
     if (home.len == 0) return null;
-    return std.fmt.allocPrint(arena, "{s}/.config/clanker/backup.env", .{home}) catch null;
+    return arena.print("{s}/.config/clanker/backup.env", .{home}) catch null;
 }
 
 const max_backup_env_bytes = 64 * 1024;
@@ -658,7 +658,7 @@ fn checkWorktreeLinks(
     rep: *Report,
 ) !void {
     for (linked_worktree_paths) |entry| {
-        const target = try std.fmt.allocPrint(arena, "{s}/{s}", .{ main_checkout, entry.name });
+        const target = try arena.print("{s}/{s}", .{ main_checkout, entry.name });
         // Nothing in the main checkout to link TO: both linkers skip a name
         // the checkout does not have, so a real file at that name here is the
         // worktree's own and never was a link. Absolute, so the cwd handle is
@@ -676,8 +676,7 @@ fn checkWorktreeLinks(
             // instead of onto its target, and the run then reads and writes a
             // copy nobody else sees.
             error.NotLink => {
-                rep.line(entry.replaced, entry.name, try std.fmt.allocPrint(
-                    arena,
+                rep.line(entry.replaced, entry.name, try arena.print(
                     "a private copy, not a link to {s}: {s}",
                     .{ target, entry.cost },
                 ));
@@ -691,7 +690,7 @@ fn checkWorktreeLinks(
         // The target is printed, not just "ok": a link pointing at the wrong
         // checkout reads the same as a correct one until you can see where it
         // goes.
-        rep.line(.ok, entry.name, try std.fmt.allocPrint(arena, "links to {s}", .{buf[0..n]}));
+        rep.line(.ok, entry.name, try arena.print("links to {s}", .{buf[0..n]}));
     }
 }
 
@@ -734,14 +733,13 @@ fn checkNetworkExposure(
     const broad = host != null and !proxy.isLoopbackHost(host.?);
     const source = if (from_env) " (CLANKER_HOST)" else if (host != null) " (config.toml)" else "";
     if (broad) {
-        rep.line(.warn, "serve.host", try std.fmt.allocPrint(
-            arena,
+        rep.line(.warn, "serve.host", try arena.print(
             "{s}{s} is reachable off this machine; /api takes no token, so a Host/Origin guard is all that holds it (a --host flag overrides this value)",
             .{ host.?, source },
         ));
     } else {
         rep.line(.ok, "serve.host", if (host) |h|
-            try std.fmt.allocPrint(arena, "{s}{s} (loopback)", .{ h, source })
+            try arena.print("{s}{s} (loopback)", .{ h, source })
         else
             "unset (loopback default)");
     }
@@ -751,7 +749,7 @@ fn checkNetworkExposure(
             if (unprotected) .warn else .ok,
             "serve.proxy",
             if (unprotected)
-                try std.fmt.allocPrint(arena, "mounted on {s}{s} without proxy_token_env; anyone reaching it spends the configured keys", .{ host.?, source })
+                try arena.print("mounted on {s}{s} without proxy_token_env; anyone reaching it spends the configured keys", .{ host.?, source })
             else if (proxy.tokenInEffect(&cfg.serve, environ_map))
                 "mounted; proxy_token_env is set"
             else
@@ -838,7 +836,7 @@ fn runChecks(
     // means it resolves; the useful thing left to say is which one it is, and
     // which of the two files won it.
     rep.line(.ok, "default_provider", if (cfg.default_provider_from) |from|
-        try std.fmt.allocPrint(arena, "{s} (from {s})", .{ cfg.default_provider, from })
+        try arena.print("{s} (from {s})", .{ cfg.default_provider, from })
     else
         cfg.default_provider);
 
@@ -848,7 +846,7 @@ fn runChecks(
     while (it.next()) |entry| {
         const p = entry.value_ptr;
         const is_default = std.mem.eql(u8, p.name, cfg.default_provider);
-        const label = if (is_default) try std.fmt.allocPrint(arena, "{s} (default)", .{p.name}) else p.name;
+        const label = if (is_default) try arena.print("{s} (default)", .{p.name}) else p.name;
         // A base_url without a scheme produces an opaque runtime connection
         // failure; surface the typo at startup instead. An *empty* base_url is
         // not that typo: the two Vertex kinds build their endpoint from
@@ -858,15 +856,14 @@ fn runChecks(
         // operator's own valid configuration for the default provider.
         switch (baseUrlVerdict(p)) {
             .ok => {},
-            .default_url => rep.line(.ok, label, try std.fmt.allocPrint(
-                arena,
+            .default_url => rep.line(.ok, label, try arena.print(
                 "base_url is empty; the {s} endpoint is built from location '{s}'",
                 .{ p.name, p.location },
             )),
             .lacks_scheme => rep.line(
                 if (is_default) .fail else .warn,
                 label,
-                try std.fmt.allocPrint(arena, "{s} lacks http(s):// scheme", .{p.base_url}),
+                try arena.print("{s} lacks http(s):// scheme", .{p.base_url}),
             ),
             .empty => rep.line(if (is_default) .fail else .warn, label, "base_url is empty"),
         }
@@ -882,7 +879,7 @@ fn runChecks(
             rep.line(
                 if (set or oauth_set) .ok else if (is_default) .fail else .warn,
                 label,
-                if (set) env_name else if (oauth_set) "OAuth login" else try std.fmt.allocPrint(arena, "{s} is not set; OAuth is logged out", .{env_name}),
+                if (set) env_name else if (oauth_set) "OAuth login" else try arena.print("{s} is not set; OAuth is logged out", .{env_name}),
             );
         } else if (llm_registry.forKind(p.kind).auth.file_credential) {
             // The path is not printed: it is usually under a home directory
@@ -898,9 +895,9 @@ fn runChecks(
                     if (present) .ok else if (is_default) .fail else .warn,
                     label,
                     if (present)
-                        try std.fmt.allocPrint(arena, "{s} present", .{kind_label})
+                        try arena.print("{s} present", .{kind_label})
                     else
-                        try std.fmt.allocPrint(arena, "{s} missing", .{kind_label}),
+                        try arena.print("{s} missing", .{kind_label}),
                 );
             } else {
                 rep.line(
@@ -941,7 +938,7 @@ fn runChecks(
         rep.line(
             if (present) .ok else .fail,
             "tools_dir",
-            if (present) tools_dir else try std.fmt.allocPrint(arena, "{s} missing; run `clanker setup`", .{tools_dir}),
+            if (present) tools_dir else try arena.print("{s} missing; run `clanker setup`", .{tools_dir}),
         );
     }
     const broad_sandbox = std.mem.eql(u8, cfg.agent.sandbox_root, "/") or cfg.agent.sandbox_root.len == 0;
@@ -960,7 +957,7 @@ fn runChecks(
             rep.line(
                 if (broad_grant) .warn else if (present) .ok else .fail,
                 pair[0],
-                if (broad_grant) "grants unrestricted filesystem access to every tool" else if (present) pair[1] else try std.fmt.allocPrint(arena, "{s} missing; run `clanker setup`", .{pair[1]}),
+                if (broad_grant) "grants unrestricted filesystem access to every tool" else if (present) pair[1] else try arena.print("{s} missing; run `clanker setup`", .{pair[1]}),
             );
         }
     }
@@ -976,7 +973,7 @@ fn runChecks(
         cfg.agent.system_prompt_file,
     );
     if (dirExists(io, cfg.agent.skills_dir) and !dirHasEntries(io, cfg.agent.skills_dir)) {
-        rep.line(.warn, "skills", try std.fmt.allocPrint(arena, "{s} is empty; no skill files found", .{cfg.agent.skills_dir}));
+        rep.line(.warn, "skills", try arena.print("{s} is empty; no skill files found", .{cfg.agent.skills_dir}));
     }
 
     // Durability of everything under `state/`: whether the backup timer's
@@ -996,8 +993,7 @@ fn runChecks(
     if (backupEnvFileValue(io, arena, environ_map, "CLANKER_BACKUP_OFFSITE_DEST")) |from_file| {
         const from_shell = environ_map.get("CLANKER_BACKUP_OFFSITE_DEST") orelse "";
         if (!std.mem.eql(u8, from_file, from_shell)) {
-            rep.line(.warn, "offsite mirror", try std.fmt.allocPrint(
-                arena,
+            rep.line(.warn, "offsite mirror", try arena.print(
                 "this shell's CLANKER_BACKUP_OFFSITE_DEST is '{s}' but the backup service is configured for '{s}'; the timer uses the service value",
                 .{ from_shell, from_file },
             ));
@@ -1037,7 +1033,7 @@ fn runChecks(
     rep.line(
         if (tool_count > 0) .ok else .fail,
         "manifests",
-        try std.fmt.allocPrint(arena, "{d} registered", .{tool_count}),
+        try arena.print("{d} registered", .{tool_count}),
     );
     if (missing == 0) {
         rep.line(.ok, "compiled modules", "every tool has its .wasm");
@@ -1045,15 +1041,13 @@ fn runChecks(
         // The single most common broken state in this project: `zig build`
         // does not compile the guest modules, so a fresh checkout has
         // manifests pointing at files that were never built.
-        rep.line(.fail, "compiled modules", try std.fmt.allocPrint(
-            arena,
+        rep.line(.fail, "compiled modules", try arena.print(
             "{d} missing (e.g. {s}); run `zig build tools`",
             .{ missing, first_missing },
         ));
     }
     if (abs_count > 0) {
-        rep.line(.warn, "absolute wasm paths", try std.fmt.allocPrint(
-            arena,
+        rep.line(.warn, "absolute wasm paths", try arena.print(
             "{d} manifest{s} point outside the project tree (e.g. {s}); another local user could swap the binary",
             .{ abs_count, if (abs_count == 1) "" else "s", first_abs },
         ));
@@ -1074,7 +1068,7 @@ fn runChecks(
                 if (p.len == 0 or std.mem.eql(u8, p, "*")) wildcard_count += 1;
             }
             if (wildcard_count > 0) {
-                rep.line(.warn, pair[0], try std.fmt.allocPrint(arena, "{d} entr{s} wildcard-match every command", .{ wildcard_count, if (wildcard_count == 1) "y" else "ies" }));
+                rep.line(.warn, pair[0], try arena.print("{d} entr{s} wildcard-match every command", .{ wildcard_count, if (wildcard_count == 1) "y" else "ies" }));
             }
         }
     }
@@ -1343,18 +1337,18 @@ test "doctor fails a worktree whose linked state entry is a private copy" {
     var root_buf: [std.fs.max_path_bytes]u8 = undefined;
     const root_len = try tmp.dir.realPath(io, &root_buf);
     const root = root_buf[0..root_len];
-    const main_checkout = try std.fmt.allocPrint(arena, "{s}/checkout", .{root});
+    const main_checkout = try arena.print("{s}/checkout", .{root});
 
     try tmp.dir.createDirPath(io, "wt/state");
     try tmp.dir.symLink(
         io,
-        try std.fmt.allocPrint(arena, "{s}/state/history", .{main_checkout}),
+        try arena.print("{s}/state/history", .{main_checkout}),
         "wt/state/history",
         .{ .is_directory = true },
     );
     try tmp.dir.symLink(
         io,
-        try std.fmt.allocPrint(arena, "{s}/config.local.toml", .{main_checkout}),
+        try arena.print("{s}/config.local.toml", .{main_checkout}),
         "wt/config.local.toml",
         .{},
     );
@@ -1374,7 +1368,7 @@ test "doctor fails a worktree whose linked state entry is a private copy" {
     // and the file it should be pointing at.
     try std.testing.expectEqual(@as(usize, 1), rep.failures);
     try std.testing.expectEqual(@as(usize, 0), rep.warnings);
-    const expected_target = try std.fmt.allocPrint(arena, "{s}/state/improvements.jsonl", .{main_checkout});
+    const expected_target = try arena.print("{s}/state/improvements.jsonl", .{main_checkout});
     try std.testing.expect(std.mem.find(u8, text, expected_target) != null);
     try std.testing.expect(std.mem.find(u8, text, "FAIL") != null);
     // The surviving link is reported as fine, with what it points at.
@@ -1400,12 +1394,12 @@ test "doctor passes a worktree whose links are intact" {
     var root_buf: [std.fs.max_path_bytes]u8 = undefined;
     const root_len = try tmp.dir.realPath(io, &root_buf);
     const root = root_buf[0..root_len];
-    const main_checkout = try std.fmt.allocPrint(arena, "{s}/checkout", .{root});
+    const main_checkout = try arena.print("{s}/checkout", .{root});
 
     try tmp.dir.createDirPath(io, "wt/state");
     try tmp.dir.symLink(
         io,
-        try std.fmt.allocPrint(arena, "{s}/state/improvements.jsonl", .{main_checkout}),
+        try arena.print("{s}/state/improvements.jsonl", .{main_checkout}),
         "wt/state/improvements.jsonl",
         .{},
     );
@@ -1492,7 +1486,7 @@ fn setupBackupLayout(
     try tmp.dir.createDirPath(io, "checkout");
     try tmp.dir.symLink(
         io,
-        try std.fmt.allocPrint(arena, "{s}/store/state", .{root}),
+        try arena.print("{s}/store/state", .{root}),
         "checkout/state",
         .{ .is_directory = true },
     );
@@ -1513,7 +1507,7 @@ test "doctor reports a current schedule and the missing second failure domain" {
     try tmp.dir.createDirPath(io, "store/backups/20260101T000000Z");
     var stamp_buf: [16]u8 = undefined;
     const newest = try arena.dupe(u8, writeStamp(&stamp_buf, backup_layout_now - 5 * 60));
-    try tmp.dir.createDirPath(io, try std.fmt.allocPrint(arena, "store/backups/{s}", .{newest}));
+    try tmp.dir.createDirPath(io, try arena.print("store/backups/{s}", .{newest}));
     try tmp.dir.symLink(io, newest, "store/backups/latest", .{ .is_directory = true });
 
     var buf: [4096]u8 = undefined;
@@ -1548,7 +1542,7 @@ test "doctor flags a missed backup schedule" {
 
     var stamp_buf: [16]u8 = undefined;
     const stale = try arena.dupe(u8, writeStamp(&stamp_buf, backup_layout_now - 3 * 60 * 60));
-    try tmp.dir.createDirPath(io, try std.fmt.allocPrint(arena, "store/backups/{s}", .{stale}));
+    try tmp.dir.createDirPath(io, try arena.print("store/backups/{s}", .{stale}));
 
     var buf: [4096]u8 = undefined;
     var w: std.Io.Writer = .fixed(&buf);
@@ -1626,9 +1620,9 @@ test "doctor flags a mirror that stopped following the store" {
     var stamp_buf: [16]u8 = undefined;
     const newest = try arena.dupe(u8, writeStamp(&stamp_buf, backup_layout_now - 5 * 60));
     const older = try arena.dupe(u8, writeStamp(&stamp_buf, backup_layout_now - 3 * 60 * 60));
-    try tmp.dir.createDirPath(io, try std.fmt.allocPrint(arena, "store/backups/{s}", .{newest}));
-    try tmp.dir.createDirPath(io, try std.fmt.allocPrint(arena, "mirror/{s}", .{older}));
-    const mirror = try std.fmt.allocPrint(arena, "{s}/mirror", .{root});
+    try tmp.dir.createDirPath(io, try arena.print("store/backups/{s}", .{newest}));
+    try tmp.dir.createDirPath(io, try arena.print("mirror/{s}", .{older}));
+    const mirror = try arena.print("{s}/mirror", .{root});
 
     var buf: [4096]u8 = undefined;
     var w: std.Io.Writer = .fixed(&buf);
@@ -1658,13 +1652,13 @@ test "doctor flags a mirror holding no snapshot" {
 
     var stamp_buf: [16]u8 = undefined;
     const newest = try arena.dupe(u8, writeStamp(&stamp_buf, backup_layout_now - 5 * 60));
-    try tmp.dir.createDirPath(io, try std.fmt.allocPrint(arena, "store/backups/{s}", .{newest}));
+    try tmp.dir.createDirPath(io, try arena.print("store/backups/{s}", .{newest}));
     try tmp.dir.createDirPath(io, "mirror");
 
     var buf: [4096]u8 = undefined;
     var w: std.Io.Writer = .fixed(&buf);
     var rep = Report{ .w = &w };
-    try checkStateBackups(io, arena, ck, try std.fmt.allocPrint(arena, "{s}/mirror", .{root}), backup_layout_now, &rep);
+    try checkStateBackups(io, arena, ck, try arena.print("{s}/mirror", .{root}), backup_layout_now, &rep);
     const text = buf[0..w.end];
 
     try std.testing.expectEqual(@as(usize, 1), rep.warnings);
@@ -1688,13 +1682,13 @@ test "doctor calls a caught-up mirror a second copy" {
 
     var stamp_buf: [16]u8 = undefined;
     const newest = try arena.dupe(u8, writeStamp(&stamp_buf, backup_layout_now - 5 * 60));
-    try tmp.dir.createDirPath(io, try std.fmt.allocPrint(arena, "store/backups/{s}", .{newest}));
-    try tmp.dir.createDirPath(io, try std.fmt.allocPrint(arena, "mirror/{s}", .{newest}));
+    try tmp.dir.createDirPath(io, try arena.print("store/backups/{s}", .{newest}));
+    try tmp.dir.createDirPath(io, try arena.print("mirror/{s}", .{newest}));
 
     var buf: [4096]u8 = undefined;
     var w: std.Io.Writer = .fixed(&buf);
     var rep = Report{ .w = &w };
-    try checkStateBackups(io, arena, ck, try std.fmt.allocPrint(arena, "{s}/mirror", .{root}), backup_layout_now, &rep);
+    try checkStateBackups(io, arena, ck, try arena.print("{s}/mirror", .{root}), backup_layout_now, &rep);
 
     try std.testing.expectEqual(@as(usize, 0), rep.warnings);
 }
@@ -1712,7 +1706,7 @@ test "doctor says a remote mirror cannot be read from here" {
 
     var stamp_buf: [16]u8 = undefined;
     const newest = try arena.dupe(u8, writeStamp(&stamp_buf, backup_layout_now - 5 * 60));
-    try tmp.dir.createDirPath(io, try std.fmt.allocPrint(arena, "store/backups/{s}", .{newest}));
+    try tmp.dir.createDirPath(io, try arena.print("store/backups/{s}", .{newest}));
 
     var buf: [4096]u8 = undefined;
     var w: std.Io.Writer = .fixed(&buf);

@@ -54,10 +54,9 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
     var result: []const u8 = undefined;
     if (depth >= max_depth) {
         const excerpt = utf8.cap(text, 2000);
-        result = try std.fmt.allocPrint(lib.alloc, "(rlm depth limit {d} reached) excerpt: {s}", .{ max_depth, excerpt });
+        result = try lib.alloc.print("(rlm depth limit {d} reached) excerpt: {s}", .{ max_depth, excerpt });
     } else {
-        const task = try std.fmt.allocPrint(
-            lib.alloc,
+        const task = try lib.alloc.print(
             "{s}\n\n<rlm chunk at depth {d}>\n{s}\n</rlm chunk>\n\nProcess the chunk per the instruction above. You may call the rlm tool again with depth {d} (and a smaller sub-chunk) for portions needing more analysis. Return your analysis as the final answer.",
             .{ instruction, depth, text, depth + 1 },
         );

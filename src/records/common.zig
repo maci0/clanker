@@ -350,7 +350,7 @@ pub fn dateWarningBlock(arena: std.mem.Allocator, result: std.json.Value) !?[]co
     if (result != .object) return null;
     const warning = result.object.get("date_warning") orelse return null;
     if (warning != .string or warning.string.len == 0) return null;
-    return try std.fmt.allocPrint(arena, "\nWarning: {s}\n", .{warning.string});
+    return try arena.print("\nWarning: {s}\n", .{warning.string});
 }
 
 /// A matched line as it reads in a column: leading and trailing whitespace is
@@ -449,7 +449,7 @@ pub fn openRecord(
     });
     const result = try callTool(arena, store, tool, input);
     const text = json_util.strFieldOrEmpty(result.object, "text");
-    if (text.len > 0 and text[text.len - 1] != '\n') return std.fmt.allocPrint(arena, "{s}\n", .{text});
+    if (text.len > 0 and text[text.len - 1] != '\n') return arena.print("{s}\n", .{text});
     return text;
 }
 
@@ -485,8 +485,8 @@ pub fn appendRecord(
     // second heading of the same name, and the caller cannot see which.
     const filled = json_util.strFieldOrEmpty(result.object, "filled");
     if (filled.len > 0)
-        return std.fmt.allocPrint(arena, "filled {s} in {s}\n", .{ filled, written });
-    return std.fmt.allocPrint(arena, "appended to {s}\n", .{written});
+        return arena.print("filled {s} in {s}\n", .{ filled, written });
+    return arena.print("appended to {s}\n", .{written});
 }
 
 /// `<store> update <path> <old> <new>`. An empty replacement deletes the old
@@ -535,8 +535,8 @@ pub fn updateRecord(
     else
         1;
     if (replaced > 1)
-        return std.fmt.allocPrint(arena, "updated {s} ({d} copies)\n", .{ written, replaced });
-    return std.fmt.allocPrint(arena, "updated {s}\n", .{written});
+        return arena.print("updated {s} ({d} copies)\n", .{ written, replaced });
+    return arena.print("updated {s}\n", .{written});
 }
 
 /// `<store> rename <path> <new-slug>`. `example_path` is the placeholder the

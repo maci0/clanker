@@ -33,7 +33,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
         }) catch
             return lib.fail(out, "result is not a finite number (out of domain or overflow)");
         var buf: [128]u8 = undefined;
-        const body = try std.fmt.bufPrint(&buf, "{{\"ok\":true,\"result\":{d}}}", .{result});
+        const body = try std.mem.print(&buf, "{{\"ok\":true,\"result\":{d}}}", .{result});
         try out.writeAll(body);
         return;
     }
@@ -57,6 +57,6 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
         return lib.fail(out, "result is not a finite number (out of domain or overflow)");
 
     var buf: [128]u8 = undefined;
-    const body = try std.fmt.bufPrint(&buf, "{{\"ok\":true,\"result\":{d}}}", .{result});
+    const body = try std.mem.print(&buf, "{{\"ok\":true,\"result\":{d}}}", .{result});
     try out.writeAll(body);
 }

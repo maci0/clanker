@@ -40,7 +40,7 @@ fn endpointUrl(gpa: std.mem.Allocator, p: *const config.Provider, streaming: boo
     const base = std.mem.trimEnd(u8, raw_base, "/");
     if (p.path) |path| return common.joinBaseAndPath(gpa, p, path);
     const verb = if (streaming) "streamGenerateContent?alt=sse" else "generateContent";
-    return std.fmt.allocPrint(gpa, "{s}/models/{s}:{s}", .{ base, p.wireModelName(), verb });
+    return gpa.print("{s}/models/{s}:{s}", .{ base, p.wireModelName(), verb });
 }
 
 // ---------------------------------------------------------------- request --
@@ -309,7 +309,7 @@ fn parseResponse(arena: std.mem.Allocator, body: []const u8, err_detail: ?*?[]co
         if (part.functionCall) |fc| {
             const args = if (fc.args) |v| try jsonStringifyAlloc(arena, v) else "{}";
             try calls.append(arena, .{
-                .id = try std.fmt.allocPrint(arena, "call_{d}", .{i}),
+                .id = try arena.print("call_{d}", .{i}),
                 .name = try arena.dupe(u8, fc.name),
                 .arguments = args,
             });
@@ -407,7 +407,7 @@ fn parseStreamEvent(chunk_arena: std.mem.Allocator, payload: []const u8) api.Str
             const args = if (fc.args) |v| jsonStringifyAlloc(chunk_arena, v) catch "{}" else null;
             try frags.append(chunk_arena, .{
                 .index = i,
-                .id = try std.fmt.allocPrint(chunk_arena, "call_{d}", .{i}),
+                .id = try chunk_arena.print("call_{d}", .{i}),
                 .name = if (fc.name.len > 0) fc.name else null,
                 .arguments = args,
             });
@@ -600,7 +600,7 @@ test "fuzz: gemini stream events stay a well-formed event on any payload" {
                 if (prev) |p| try std.testing.expect(f.index > p);
                 prev = f.index;
                 var id_buf: [32]u8 = undefined;
-                const want_id = try std.fmt.bufPrint(&id_buf, "call_{d}", .{f.index});
+                const want_id = try std.mem.print(&id_buf, "call_{d}", .{f.index});
                 try std.testing.expectEqualStrings(want_id, f.id.?);
                 if (f.name) |n| try std.testing.expect(n.len > 0);
             }

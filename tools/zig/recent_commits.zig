@@ -22,7 +22,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
     }
     count = std.math.clamp(count, 1, 50);
 
-    const n_arg = try std.fmt.allocPrint(lib.alloc, "-n{d}", .{count});
+    const n_arg = try lib.alloc.print("-n{d}", .{count});
     const raw = lib.exec("git", &.{
         "log",
         n_arg,

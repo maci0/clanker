@@ -67,17 +67,15 @@ pub const page_size: u32 = 100;
 
 pub fn apiPath(arena: std.mem.Allocator, ref: Ref) ![]const u8 {
     return switch (ref.kind) {
-        .issue => std.fmt.allocPrint(arena, "/repos/{s}/{s}/issues/{d}", .{ ref.owner, ref.repo, ref.number }),
-        .pr => std.fmt.allocPrint(arena, "/repos/{s}/{s}/pulls/{d}", .{ ref.owner, ref.repo, ref.number }),
-        .pr_diff, .pr_file => std.fmt.allocPrint(
-            arena,
+        .issue => arena.print("/repos/{s}/{s}/issues/{d}", .{ ref.owner, ref.repo, ref.number }),
+        .pr => arena.print("/repos/{s}/{s}/pulls/{d}", .{ ref.owner, ref.repo, ref.number }),
+        .pr_diff, .pr_file => arena.print(
             "/repos/{s}/{s}/pulls/{d}/files?per_page={d}",
             .{ ref.owner, ref.repo, ref.number, page_size },
         ),
         .issue_list => blk: {
             if (ref.query.len == 0) {
-                break :blk std.fmt.allocPrint(
-                    arena,
+                break :blk arena.print(
                     "/repos/{s}/{s}/issues?per_page={d}",
                     .{ ref.owner, ref.repo, page_size },
                 );
@@ -85,10 +83,9 @@ pub fn apiPath(arena: std.mem.Allocator, ref: Ref) ![]const u8 {
             // A caller who named `per_page` themselves keeps it: the point is
             // that a page size is always stated, not that this one wins.
             if (hasParam(ref.query, "per_page")) {
-                break :blk std.fmt.allocPrint(arena, "/repos/{s}/{s}/issues?{s}", .{ ref.owner, ref.repo, ref.query });
+                break :blk arena.print("/repos/{s}/{s}/issues?{s}", .{ ref.owner, ref.repo, ref.query });
             }
-            break :blk std.fmt.allocPrint(
-                arena,
+            break :blk arena.print(
                 "/repos/{s}/{s}/issues?{s}&per_page={d}",
                 .{ ref.owner, ref.repo, ref.query, page_size },
             );

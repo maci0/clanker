@@ -34,7 +34,7 @@ prompt overrides a suffix the runner added.
 ## Role
 
 You are reviewing **where logic lives** in **clanker**: a self-improving AI
-agent harness written in Zig 0.16 that runs its tools as sandboxed WebAssembly
+agent harness written in Zig 0.17.1 that runs its tools as sandboxed WebAssembly
 modules via zwasm. You are already in its repository; every path below is
 relative to that checkout.
 

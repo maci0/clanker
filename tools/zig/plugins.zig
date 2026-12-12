@@ -152,7 +152,7 @@ fn readPlugins(alloc: std.mem.Allocator) ![]Plugin {
         for (names.array.items) |item| {
             if (item != .string) continue;
             if (!std.mem.endsWith(u8, item.string, ".tool.json")) continue;
-            const path = try std.fmt.allocPrint(alloc, "{s}/{s}", .{ tools_dir, item.string });
+            const path = try alloc.print("{s}/{s}", .{ tools_dir, item.string });
             const body = lib.fsRead(path) catch continue;
             const d = std.json.parseFromSliceLeaky(Descriptor, alloc, body, .{ .ignore_unknown_fields = true }) catch continue;
             if (d.name.len == 0) continue;
@@ -272,7 +272,7 @@ fn configure(out: *lib.Out, alloc: std.mem.Allocator, input: std.json.ObjectMap,
         if (std.mem.eql(u8, p.name, name_value.string)) target = p;
     }
     const plugin = target orelse
-        return lib.fail(out, try std.fmt.allocPrint(alloc, "no such tool: {s}; run `clanker plugins list` for the registered names", .{name_value.string}));
+        return lib.fail(out, try alloc.print("no such tool: {s}; run `clanker plugins list` for the registered names", .{name_value.string}));
 
     // A file that exists but cannot be read or parsed is not an empty one: the
     // write below replaces the whole document, so treating either failure as
@@ -294,7 +294,7 @@ fn configure(out: *lib.Out, alloc: std.mem.Allocator, input: std.json.ObjectMap,
     switch (outcome) {
         .not_editable => |key| return lib.fail(
             out,
-            try std.fmt.allocPrint(alloc, "that setting is not editable: {s}", .{key}),
+            try alloc.print("that setting is not editable: {s}", .{key}),
         ),
         .store => |doc| {
             var w: std.Io.Writer.Allocating = .init(alloc);
@@ -317,11 +317,11 @@ fn listJson(out: *lib.Out, alloc: std.mem.Allocator, plugins: []const Plugin) !v
     for (plugins) |p| {
         const mark = if (p.core) "core" else if (p.enabled) " on " else " off";
         var tags: []const u8 = "";
-        if (p.transform) |tr| tags = try std.fmt.allocPrint(alloc, "(transform {s}, order {d}{s}) ", .{ tr.phase, tr.order, if (p.llm) ", llm" else "" });
+        if (p.transform) |tr| tags = try alloc.print("(transform {s}, order {d}{s}) ", .{ tr.phase, tr.order, if (p.llm) ", llm" else "" });
         const clipped = clipDesc(p.description);
         const first = p.description[0 .. std.mem.findScalar(u8, p.description, '\n') orelse p.description.len];
         const ellipsis: []const u8 = if (clipped.len < first.len) "\u{2026}" else "";
-        const line = try std.fmt.allocPrint(alloc, "[{s}] {s: <14} {s}{s}{s}\n", .{ mark, p.name, tags, clipped, ellipsis });
+        const line = try alloc.print("[{s}] {s: <14} {s}{s}{s}\n", .{ mark, p.name, tags, clipped, ellipsis });
         try text.appendSlice(alloc, line);
     }
     try text.appendSlice(alloc, "\nToggle with `clanker plugins on|off <name>` or `/plugins on|off <name>` in the REPL. Core tools back the REPL and HTTP routes and stay on; transforms rewrite other tools' input or output.\n");
@@ -438,7 +438,7 @@ fn listStructured(out: *lib.Out, alloc: std.mem.Allocator, plugins: []const Plug
 }
 
 fn textJson(out: *lib.Out, alloc: std.mem.Allocator, prefix: []const u8, name: []const u8) !void {
-    try writeText(out, try std.fmt.allocPrint(alloc, "{s}{s}", .{ prefix, name }));
+    try writeText(out, try alloc.print("{s}{s}", .{ prefix, name }));
 }
 
 /// A toggle naming a tool that is not registered. The listing is the only
@@ -447,8 +447,7 @@ fn textJson(out: *lib.Out, alloc: std.mem.Allocator, prefix: []const u8, name: [
 /// `error: ` is kept first: `pluginToggleFailed` reads it to decide this is a
 /// failure and put it on stderr, and the test on that prefix pins the shape.
 fn noSuchTool(out: *lib.Out, alloc: std.mem.Allocator, name: []const u8) !void {
-    return writeText(out, try std.fmt.allocPrint(
-        alloc,
+    return writeText(out, try alloc.print(
         "error: no such tool: {s}; run `clanker plugins list` for the registered names",
         .{name},
     ));

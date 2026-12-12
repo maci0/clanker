@@ -85,7 +85,7 @@ pub const RunResult = struct {
 pub fn run(opts: RunOpts) !RunResult {
     const started_ns = std.Io.Timestamp.now(opts.io, .real).nanoseconds;
     const started_at: i64 = @intCast(@divTrunc(started_ns, 1_000_000_000));
-    const run_id = try std.fmt.allocPrint(opts.arena, "run-{d}", .{started_ns});
+    const run_id = try opts.arena.print("run-{d}", .{started_ns});
     var g = graph_mod.Graph{
         .run_id = run_id,
         .task = opts.prompt,
@@ -533,7 +533,7 @@ test "driver.run spawn path does not log a token present in the child environmen
     const io = tenv.io();
     const arena = tenv.arena();
     const token = "sekrit-token-xyz-backend";
-    const script = try std.fmt.allocPrint(arena,
+    const script = try arena.print(
         \\#!/bin/sh
         \\export SEKRIT_VENDOR_TOKEN={s}
         \\printf %s "$SEKRIT_VENDOR_TOKEN" > "$1"
@@ -542,8 +542,8 @@ test "driver.run spawn path does not log a token present in the child environmen
         \\
     , .{token});
     try tenv.tmp.dir.writeFile(io, .{ .sub_path = "wrap.sh", .data = script });
-    const wrap = try std.fmt.allocPrint(arena, ".zig-cache/tmp/{s}/wrap.sh", .{tenv.tmp.sub_path});
-    const probe = try std.fmt.allocPrint(arena, ".zig-cache/tmp/{s}/probe", .{tenv.tmp.sub_path});
+    const wrap = try arena.print(".zig-cache/tmp/{s}/wrap.sh", .{tenv.tmp.sub_path});
+    const probe = try arena.print(".zig-cache/tmp/{s}/probe", .{tenv.tmp.sub_path});
     var proc_reg = subprocess.Registry.init(std.testing.allocator, io);
     defer proc_reg.deinit();
 

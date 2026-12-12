@@ -123,7 +123,7 @@ pub fn loadFromFile(io: std.Io, alloc: std.mem.Allocator, dir: std.Io.Dir, prese
     if (preset_name.len == 0) return error.PresetNameEmpty;
     if (std.mem.findScalar(u8, preset_name, '/') != null or std.mem.findScalar(u8, preset_name, '\\') != null or std.mem.find(u8, preset_name, "..") != null)
         return error.PresetNameInvalid;
-    const path = try std.fmt.allocPrint(alloc, "{s}.toml", .{preset_name});
+    const path = try alloc.print("{s}.toml", .{preset_name});
     defer alloc.free(path);
     const text = std.Io.Dir.readFileAlloc(dir, io, path, alloc, .limited(64 * 1024)) catch |err| switch (err) {
         error.FileNotFound => return error.PresetNotFound,

@@ -324,7 +324,7 @@ fn textField(arena: std.mem.Allocator, obj: json.ObjectMap, key: []const u8) ![]
         };
     }
     var b64_key_buf: [32]u8 = undefined;
-    const b64_key = std.fmt.bufPrint(&b64_key_buf, "{s}_b64", .{key}) catch return error.MissingField;
+    const b64_key = std.mem.print(&b64_key_buf, "{s}_b64", .{key}) catch return error.MissingField;
     const encoded = switch (obj.get(b64_key) orelse return error.MissingField) {
         .string => |str| str,
         else => return error.FieldNotString,
@@ -364,7 +364,7 @@ pub fn applyPatchViaTool(
     try s.objectField("changes");
     try s.beginArray();
     for (changes) |c| {
-        const rel = try std.fmt.allocPrint(arena, "{s}/{s}", .{ staging, c.file });
+        const rel = try arena.print("{s}/{s}", .{ staging, c.file });
         try s.beginObject();
         try s.objectField("file");
         try s.write(rel);

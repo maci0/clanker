@@ -70,14 +70,14 @@ fn doSync(arena: std.mem.Allocator, out: *lib.Out) !void {
     var errors: std.ArrayList([]const u8) = .empty;
     for (files) |file| {
         if (!std.mem.endsWith(u8, file, "-review.md")) continue;
-        const raw_url = try std.fmt.allocPrint(arena, "{s}{s}", .{ raw_base, file });
+        const raw_url = try arena.print("{s}{s}", .{ raw_base, file });
         const raw = lib.httpGet(raw_url) catch |err| {
-            try errors.append(arena, try std.fmt.allocPrint(arena, "{s}: fetch failed ({s})", .{ file, @errorName(err) }));
+            try errors.append(arena, try arena.print("{s}: fetch failed ({s})", .{ file, @errorName(err) }));
             continue;
         };
-        const dest = try std.fmt.allocPrint(arena, "{s}/{s}", .{ synced_dir, file });
+        const dest = try arena.print("{s}/{s}", .{ synced_dir, file });
         lib.fsWrite(dest, raw) catch |err| {
-            try errors.append(arena, try std.fmt.allocPrint(arena, "{s}: write failed ({s})", .{ dest, @errorName(err) }));
+            try errors.append(arena, try arena.print("{s}: write failed ({s})", .{ dest, @errorName(err) }));
             continue;
         };
         synced += 1;
@@ -109,11 +109,11 @@ fn rotation(arena: std.mem.Allocator) ![]const []const u8 {
 /// docs/prompts/ takes precedence, since a project-specific review of the
 /// same name is deliberately more relevant here than the generic one.
 fn resolve(arena: std.mem.Allocator, stem: []const u8) !struct { path: []const u8, source: []const u8 } {
-    const local_path = try std.fmt.allocPrint(arena, "{s}/{s}-review.md", .{ local_dir, stem });
+    const local_path = try arena.print("{s}/{s}-review.md", .{ local_dir, stem });
     if (lib.fsRead(local_path)) |_| {
         return .{ .path = local_path, .source = "local" };
     } else |_| {}
-    const synced_path = try std.fmt.allocPrint(arena, "{s}/{s}-review.md", .{ synced_dir, stem });
+    const synced_path = try arena.print("{s}/{s}-review.md", .{ synced_dir, stem });
     return .{ .path = synced_path, .source = "synced" };
 }
 

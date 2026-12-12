@@ -76,7 +76,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
         if (v != .object) return lib.fail(out, "task_add must be an object");
         const text = lib.optStr(v, "text") orelse return lib.fail(out, "task_add needs text");
         if (std.mem.trim(u8, text, " \t\r\n").len == 0) return lib.fail(out, "task_add text must not be empty");
-        const task_id = lib.optStr(v, "id") orelse (std.fmt.allocPrint(lib.alloc, "task-{d}", .{lib.nowNanos()}) catch return lib.fail(out, "alloc"));
+        const task_id = lib.optStr(v, "id") orelse (lib.alloc.print("task-{d}", .{lib.nowNanos()}) catch return lib.fail(out, "alloc"));
         var visible_to: std.ArrayList([]const u8) = .empty;
         if (v.object.get("visible_to")) |vv| {
             if (vv != .array) return lib.fail(out, "visible_to must be an array of instance ids");

@@ -55,7 +55,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
         for (names_val.array.items) |item| {
             if (item != .string) continue;
             const fname = item.string;
-            const fpath = std.fmt.allocPrint(lib.alloc, "{s}/{s}", .{ dir, fname }) catch continue;
+            const fpath = lib.alloc.print("{s}/{s}", .{ dir, fname }) catch continue;
             const raw = lib.fsRead(fpath) catch continue;
             const stem = if (fname.len > 3) fname[0 .. fname.len - 3] else continue;
             const wf = logic.parseWorkflow(lib.alloc, stem, fname, raw) catch continue;

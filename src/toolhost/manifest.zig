@@ -242,7 +242,7 @@ const Validator = struct {
         comptime fmt: []const u8,
         args: anytype,
     ) !void {
-        try self.add(severity, key, try std.fmt.allocPrint(self.arena, fmt, args));
+        try self.add(severity, key, try self.arena.print(fmt, args));
     }
 };
 
@@ -650,10 +650,10 @@ fn arrayOf(obj: json.ObjectMap, key: []const u8) ?[]const json.Value {
 pub fn scaffoldManifest(arena: std.mem.Allocator, name: []const u8, portable: bool) ![]const u8 {
     if (!isToolName(name) or name.len == 0) return error.BadToolName;
     const wasm = if (portable)
-        try std.fmt.allocPrint(arena, "{s}.wasm", .{name})
+        try arena.print("{s}.wasm", .{name})
     else
-        try std.fmt.allocPrint(arena, "zig-out/tools/{s}.wasm", .{name});
-    return std.fmt.allocPrint(arena,
+        try arena.print("zig-out/tools/{s}.wasm", .{name});
+    return arena.print(
         \\{{
         \\  "manifest_version": {d},
         \\  "name": "{s}",
@@ -682,7 +682,7 @@ pub fn scaffoldManifest(arena: std.mem.Allocator, name: []const u8, portable: bo
 /// told apart from a stub that is wired up wrong.
 pub fn scaffoldGuest(arena: std.mem.Allocator, name: []const u8) ![]const u8 {
     if (!isToolName(name) or name.len == 0) return error.BadToolName;
-    return std.fmt.allocPrint(arena,
+    return arena.print(
         \\//! {s}: REPLACE ME, describe what this tool does.
         \\//! Input:  {{"text": "..."}}
         \\//! Output: {{"ok": true, "text": "..."}}

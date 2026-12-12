@@ -87,10 +87,10 @@ fn contextPercent(used: usize, window: u32) ?f64 {
 /// k, so a 128000-token window renders "128k" and not "128.0k".
 pub fn compactCount(buf: []u8, n: u64) []const u8 {
     const f: f64 = @floatFromInt(n);
-    if (n < 1000) return std.fmt.bufPrint(buf, "{d}", .{n}) catch "?";
-    if (n < 100_000) return std.fmt.bufPrint(buf, "{d:.1}k", .{f / 1000.0}) catch "?";
-    if (n < 1_000_000) return std.fmt.bufPrint(buf, "{d:.0}k", .{f / 1000.0}) catch "?";
-    return std.fmt.bufPrint(buf, "{d:.1}M", .{f / 1_000_000.0}) catch "?";
+    if (n < 1000) return std.mem.print(buf, "{d}", .{n}) catch "?";
+    if (n < 100_000) return std.mem.print(buf, "{d:.1}k", .{f / 1000.0}) catch "?";
+    if (n < 1_000_000) return std.mem.print(buf, "{d:.0}k", .{f / 1000.0}) catch "?";
+    return std.mem.print(buf, "{d:.1}M", .{f / 1_000_000.0}) catch "?";
 }
 
 /// Byte counts, in the units and rounding the web UI's `fmtBytes` uses
@@ -98,18 +98,18 @@ pub fn compactCount(buf: []u8, n: u64) []const u8 {
 /// the browser shows for the same conversation are the same number.
 fn compactBytes(buf: []u8, n: usize) []const u8 {
     const f: f64 = @floatFromInt(n);
-    if (n >= 1024 * 1024) return std.fmt.bufPrint(buf, "{d:.1} MB", .{f / (1024.0 * 1024.0)}) catch "?";
-    if (n >= 1024) return std.fmt.bufPrint(buf, "{d:.0} KB", .{f / 1024.0}) catch "?";
-    return std.fmt.bufPrint(buf, "{d} B", .{n}) catch "?";
+    if (n >= 1024 * 1024) return std.mem.print(buf, "{d:.1} MB", .{f / (1024.0 * 1024.0)}) catch "?";
+    if (n >= 1024) return std.mem.print(buf, "{d:.0} KB", .{f / 1024.0}) catch "?";
+    return std.mem.print(buf, "{d} B", .{n}) catch "?";
 }
 
 /// Wall time at one significant unit: milliseconds under a second, seconds
 /// under a minute, then minutes and seconds. A turn is either quick enough to
 /// count in ms or long enough that the ms are noise.
 fn compactDuration(buf: []u8, ms: u64) []const u8 {
-    if (ms < 1000) return std.fmt.bufPrint(buf, "{d}ms", .{ms}) catch "?";
-    if (ms < 60_000) return std.fmt.bufPrint(buf, "{d:.1}s", .{@as(f64, @floatFromInt(ms)) / 1000.0}) catch "?";
-    return std.fmt.bufPrint(buf, "{d}m{d:0>2}s", .{ ms / 60_000, (ms % 60_000) / 1000 }) catch "?";
+    if (ms < 1000) return std.mem.print(buf, "{d}ms", .{ms}) catch "?";
+    if (ms < 60_000) return std.mem.print(buf, "{d:.1}s", .{@as(f64, @floatFromInt(ms)) / 1000.0}) catch "?";
+    return std.mem.print(buf, "{d}m{d:0>2}s", .{ ms / 60_000, (ms % 60_000) / 1000 }) catch "?";
 }
 
 /// Mean of `total` milliseconds over `samples`, rounded to the nearest
@@ -253,7 +253,7 @@ pub fn contextMeter(buf: []u8, used: usize, window: u32) ?[]const u8 {
     const pct = contextPercent(used, window) orelse return null;
     var a: [32]u8 = undefined;
     var b: [32]u8 = undefined;
-    return std.fmt.bufPrint(buf, "ctx {s}/{s} ({d:.0}%)", .{
+    return std.mem.print(buf, "ctx {s}/{s} ({d:.0}%)", .{
         compactCount(&a, used),
         compactCount(&b, window),
         pct,
@@ -297,7 +297,7 @@ pub fn formatCompaction(alloc: std.mem.Allocator, c: Compaction) !?[]u8 {
     const dropped = c.droppedMessages();
     if (dropped == 0) return null;
     var bytes_buf: [32]u8 = undefined;
-    return try std.fmt.allocPrint(alloc, "[history compacted: dropped {d} {s}, freed {s}]", .{
+    return try alloc.print("[history compacted: dropped {d} {s}, freed {s}]", .{
         dropped,
         if (dropped == 1) "message" else "messages",
         compactBytes(&bytes_buf, c.freedBytes()),
@@ -336,8 +336,7 @@ pub fn formatSummaryNotice(alloc: std.mem.Allocator, swallowed: usize) ![]u8 {
     if (swallowed == 0) {
         return try alloc.dupe(u8, "[context compacted: earlier messages replaced by a summary to fit the model window]");
     }
-    return try std.fmt.allocPrint(
-        alloc,
+    return try alloc.print(
         "[context compacted: {d} earlier {s} replaced by a summary to fit the model window]",
         .{ swallowed, if (swallowed == 1) "message" else "messages" },
     );
@@ -359,7 +358,7 @@ test "a session cost total stays finite, and the status row never prints $inf" {
     // buffer is wide because `{d:.2}` on a saturated total is 309 digits; the
     // point of the check is what the string holds, not how long it is.
     var buf: [400]u8 = undefined;
-    const printed = try std.fmt.bufPrint(&buf, "${d:.2}", .{total});
+    const printed = try std.mem.print(&buf, "${d:.2}", .{total});
     try std.testing.expect(std.mem.indexOf(u8, printed, "inf") == null);
 
     // The ordinary path is untouched: a first priced turn starts the total

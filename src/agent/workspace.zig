@@ -251,7 +251,7 @@ pub fn nextId(arena: std.mem.Allocator, list: []const Workspace, name: []const u
     if (validName(name) and find(list, name) == null) return name;
     var n: u32 = 1;
     while (n < 10_000) : (n += 1) {
-        const id = try std.fmt.allocPrint(arena, "ws-{d}", .{n});
+        const id = try arena.print("ws-{d}", .{n});
         if (find(list, id) == null) return id;
     }
     return Error.Duplicate;
@@ -431,7 +431,7 @@ test "validName rejects empty, separators, colon, and oversize" {
     try std.testing.expect(!validName("a:b"));
     try std.testing.expect(!validName("relumea:goal"));
     try std.testing.expect(!validName("a\nb"));
-    try std.testing.expect(!validName("x" ** 65));
+    try std.testing.expect(!validName(&@as([65]u8, @splat('x'))));
 }
 
 test "an id finds its workspace in either spelling of the word" {
@@ -494,7 +494,7 @@ test "workspace registry rejects malformed UTF-8 without changing stored text" {
 }
 
 test "workspace registry refuses a root resolving to malformed UTF-8" {
-    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    if (@import("builtin").target.os.tag != .linux) return error.SkipZigTest;
     const gpa = std.testing.allocator;
     var threaded = std.Io.Threaded.init(gpa, .{});
     defer threaded.deinit();
@@ -522,7 +522,7 @@ test "workspace registry refuses a root resolving to malformed UTF-8" {
 }
 
 test "workspace registry create list update remove" {
-    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    var gpa_state = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     defer _ = gpa_state.deinit();
     const gpa = gpa_state.allocator();
     var threaded = std.Io.Threaded.init(gpa, .{});
@@ -570,7 +570,7 @@ test "workspace registry create list update remove" {
 }
 
 test "addRoots stores a named multi-root project" {
-    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    var gpa_state = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     defer _ = gpa_state.deinit();
     const gpa = gpa_state.allocator();
     var threaded = std.Io.Threaded.init(gpa, .{});
@@ -607,7 +607,7 @@ test "addRoots stores a named multi-root project" {
 }
 
 test "a legacy path-only row loads as one unnamed root" {
-    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    var gpa_state = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     defer _ = gpa_state.deinit();
     const gpa = gpa_state.allocator();
     var threaded = std.Io.Threaded.init(gpa, .{});
@@ -622,7 +622,7 @@ test "a legacy path-only row loads as one unnamed root" {
     try tmp.dir.createDirPath(io, "state");
     try tmp.dir.createDirPath(io, "old-folder");
     const old_path = try tmp.dir.realPathFileAlloc(io, "old-folder", arena);
-    const data = try std.fmt.allocPrint(arena,
+    const data = try arena.print(
         \\[{{"id":"old","name":"old","path":"{s}","created":3}}]
     , .{old_path});
     try tmp.dir.writeFile(io, .{ .sub_path = store_path, .data = data });
@@ -652,7 +652,7 @@ test "a row whose root does not resolve to a directory is dropped" {
     try tmp.dir.createDirPath(io, "state");
     try tmp.dir.createDirPath(io, "real");
     const real_path = try tmp.dir.realPathFileAlloc(io, "real", arena);
-    const data = try std.fmt.allocPrint(arena,
+    const data = try arena.print(
         \\[{{"id":"gone","name":"gone","path":"{s}/not-a-directory","created":1}},
         \\ {{"id":"good","name":"good","path":"{s}","created":2}}]
     , .{ real_path, real_path });
@@ -664,7 +664,7 @@ test "a row whose root does not resolve to a directory is dropped" {
 }
 
 test "an arbitrary number of workspaces can be registered" {
-    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    var gpa_state = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     defer _ = gpa_state.deinit();
     const gpa = gpa_state.allocator();
     var threaded = std.Io.Threaded.init(gpa, .{});
@@ -680,14 +680,14 @@ test "an arbitrary number of workspaces can be registered" {
     const root = try tmp.dir.realPathFileAlloc(io, "root", arena);
     var i: u32 = 0;
     while (i < 32) : (i += 1) {
-        const name = try std.fmt.allocPrint(arena, "ws{d}", .{i});
+        const name = try arena.print("ws{d}", .{i});
         _ = try add(io, gpa, arena, tmp.dir, name, root, "", i);
     }
     try std.testing.expectEqual(@as(usize, 32), (try load(io, arena, tmp.dir)).len);
 }
 
 test "an unreadable registry refuses the mutation instead of wiping it" {
-    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    var gpa_state = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     defer _ = gpa_state.deinit();
     const gpa = gpa_state.allocator();
     var threaded = std.Io.Threaded.init(gpa, .{});

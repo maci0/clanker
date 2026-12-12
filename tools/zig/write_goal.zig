@@ -80,11 +80,11 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
 
     // 3. Interview up to the budget. A failed ask (nobody reachable) is
     //    headless: stop asking and record assumptions instead.
-    var answers: [draft.field_count]?[]const u8 = .{null} ** draft.field_count;
+    var answers: [draft.field_count]?[]const u8 = @splat(null);
     var questions_asked: usize = 0;
     for (qs) |q| {
         const reply = askOne(q.prompt, q.options, to_parent) orelse break;
-        answers[@intFromEnum(q.field)] = reply;
+        answers[@backingInt(q.field)] = reply;
         questions_asked += 1;
     }
 

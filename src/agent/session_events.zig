@@ -223,8 +223,8 @@ const test_env = @import("../util/test_env.zig");
 /// Path for a store test database, inside the test env's tmp tree
 /// (`.zig-cache/tmp/<sub>`), so a failing test leaves nothing in state/.
 fn dbPath(arena: std.mem.Allocator, env: *test_env.Env, name: []const u8) ![:0]const u8 {
-    const s = try std.fmt.allocPrint(arena, ".zig-cache/tmp/{s}/{s}.db", .{ &env.tmp.sub_path, name });
-    return arena.dupeZ(u8, s);
+    const s = try arena.print(".zig-cache/tmp/{s}/{s}.db", .{ &env.tmp.sub_path, name });
+    return arena.dupeSentinel(u8, s, 0);
 }
 
 test "events append in stream order with a dense seq cursor" {
@@ -397,8 +397,8 @@ pub const Recorder = struct {
         self.opened = true;
         // The session's own database: the events table and its append-only
         // triggers are part of the session schema (session.zig).
-        const rel = std.fmt.allocPrint(self.arena, "state/sessions/{s}.db", .{self.session_id}) catch return;
-        const path = self.arena.dupeZ(u8, rel) catch return;
+        const rel = self.arena.print("state/sessions/{s}.db", .{self.session_id}) catch return;
+        const path = self.arena.dupeSentinel(u8, rel, 0) catch return;
         std.Io.Dir.cwd().createDirPath(self.io, "state/sessions") catch |err| {
             log.log(.debug, "session '{s}': events not recorded, 'state/sessions' cannot be created: {s}", .{ self.session_id, @errorName(err) });
             return;

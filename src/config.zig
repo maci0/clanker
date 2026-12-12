@@ -86,7 +86,8 @@ pub fn profileOverlay() ?[]const u8 {
 fn enumSpellingList(comptime T: type, comptime quote: bool) []const u8 {
     comptime {
         var out: []const u8 = "";
-        for (std.meta.fieldNames(T), 0..) |name, i| {
+        for (std.meta.tags(T), 0..) |tag, i| {
+            const name = @tagName(tag);
             if (i > 0) out = out ++ ", ";
             out = out ++ (if (quote) "\"" ++ name ++ "\"" else name);
         }
@@ -1463,25 +1464,25 @@ pub const Config = struct {
                     // env/headers hold `"KEY=value"`/`"Name: value"` pairs whose
                     // value half is a token; write names only (see writeKvNames).
                     try s.beginObject();
-                    inline for (st.fields) |f| {
-                        if (comptime !isParseBookkeeping(f.name)) {
-                            try s.objectField(f.name);
-                            if (comptime std.mem.eql(u8, f.name, "env")) {
-                                try writeKvNames(alloc, s, @field(value, f.name), '=');
-                            } else if (comptime std.mem.eql(u8, f.name, "headers")) {
-                                try writeKvNames(alloc, s, @field(value, f.name), ':');
+                    inline for (st.field_names) |field_name| {
+                        if (comptime !isParseBookkeeping(field_name)) {
+                            try s.objectField(field_name);
+                            if (comptime std.mem.eql(u8, field_name, "env")) {
+                                try writeKvNames(alloc, s, @field(value, field_name), '=');
+                            } else if (comptime std.mem.eql(u8, field_name, "headers")) {
+                                try writeKvNames(alloc, s, @field(value, field_name), ':');
                             } else {
-                                try writeJsonValue(alloc, s, @field(value, f.name));
+                                try writeJsonValue(alloc, s, @field(value, field_name));
                             }
                         }
                     }
                     return s.endObject();
                 }
                 try s.beginObject();
-                inline for (st.fields) |f| {
-                    if (comptime !isParseBookkeeping(f.name)) {
-                        try s.objectField(f.name);
-                        try writeJsonValue(alloc, s, @field(value, f.name));
+                inline for (st.field_names) |field_name| {
+                    if (comptime !isParseBookkeeping(field_name)) {
+                        try s.objectField(field_name);
+                        try writeJsonValue(alloc, s, @field(value, field_name));
                     }
                 }
                 try s.endObject();
@@ -1628,7 +1629,7 @@ pub const Config = struct {
         // every load; an explicit `profile` argument wins over it.
         const named_profile = if (profile) |p| p else overlay_profile;
         if (named_profile) |prof| if (prof.len > 0) {
-            const prof_path = try std.fmt.allocPrint(arena, "profiles/{s}.toml", .{prof});
+            const prof_path = try arena.print("profiles/{s}.toml", .{prof});
             if (try loadFile(io, arena, dir, prof_path, .overlay)) |loaded| {
                 try merge(&cfg, loaded.cfg, arena);
                 // Deferred like the local file's: read against the merged
@@ -1642,7 +1643,7 @@ pub const Config = struct {
             // file, and `.optional` for the same reason. PRD 0042 Goal 1
             // names it; only `profiles/<name>.toml` was ever built as a path,
             // so the file was silently ignored.
-            const prof_local_path = try std.fmt.allocPrint(arena, "profiles/{s}.local.toml", .{prof});
+            const prof_local_path = try arena.print("profiles/{s}.local.toml", .{prof});
             if (try loadFile(io, arena, dir, prof_local_path, .optional)) |loaded| {
                 try merge(&cfg, loaded.cfg, arena);
                 if (loaded.models_table) |models| try distributeModels(arena, &cfg, models);
@@ -1692,7 +1693,7 @@ pub const Config = struct {
             "\n"
         else
             "\n\n";
-        const content = std.fmt.allocPrint(arena, "{s}{s}[instance]\nname = \"{s}\"\n", .{
+        const content = arena.print("{s}{s}[instance]\nname = \"{s}\"\n", .{
             existing,
             sep,
             name,
@@ -2018,8 +2019,8 @@ pub const Config = struct {
             else => return error.SectionNotObject,
         };
         var keys: std.ArrayList([]const u8) = .empty;
-        inline for (@typeInfo(T).@"struct".fields) |f| {
-            if (obj.get(f.name) != null) try keys.append(arena, f.name);
+        inline for (@typeInfo(T).@"struct".field_names) |field_name| {
+            if (obj.get(field_name) != null) try keys.append(arena, field_name);
         }
         return keys.toOwnedSlice(arena);
     }
@@ -2042,9 +2043,9 @@ pub const Config = struct {
     /// Copy from `src` into `dst` exactly the fields `keys` names.
     fn applySectionFields(comptime T: type, dst: *T, src: T, keys: []const []const u8) void {
         if (keys.len == 0) return;
-        inline for (@typeInfo(T).@"struct".fields) |f| {
+        inline for (@typeInfo(T).@"struct".field_names) |field_name| {
             for (keys) |k| {
-                if (std.mem.eql(u8, k, f.name)) @field(dst, f.name) = @field(src, f.name);
+                if (std.mem.eql(u8, k, field_name)) @field(dst, field_name) = @field(src, field_name);
             }
         }
     }
@@ -2870,7 +2871,7 @@ pub const Config = struct {
         var prng = std.Random.DefaultPrng.init(std.mem.bytesToValue(u64, &seed));
         const n = prng.random().intRangeAtMost(u16, 100, 999);
         const bot = instance_name_nouns[prng.random().intRangeAtMost(usize, 0, instance_name_nouns.len - 1)];
-        return std.fmt.allocPrint(arena, "clanker-{s}-{d}", .{ bot, n });
+        return arena.print("clanker-{s}-{d}", .{ bot, n });
     }
 
     const ParsedAgent = struct {
@@ -3817,7 +3818,7 @@ pub const Config = struct {
         last_load_diagnostic = true;
         var full_path_buf: [512]u8 = undefined;
         const full_path = if (diagnostic_scope.len > 0 and !std.mem.startsWith(u8, path, diagnostic_scope))
-            std.fmt.bufPrint(&full_path_buf, "{s}.{s}", .{ diagnostic_scope, path }) catch path
+            std.mem.print(&full_path_buf, "{s}.{s}", .{ diagnostic_scope, path }) catch path
         else
             path;
         diagnostic_emitted = true;
@@ -3827,7 +3828,7 @@ pub const Config = struct {
             const leaf_start: usize = if (std.mem.findScalarLast(u8, full_path, '.')) |index| index + 1 else 0;
             var leaf = full_path[leaf_start..];
             if (std.mem.findScalar(u8, leaf, '[')) |index| leaf = leaf[0..index];
-            break :blk std.fmt.bufPrint(&corrected_example_buf, "{s}{s}", .{ leaf, example["setting".len..] }) catch example;
+            break :blk std.mem.print(&corrected_example_buf, "{s}{s}", .{ leaf, example["setting".len..] }) catch example;
         } else example;
         if (actual) |value| switch (value) {
             .string => |text| {
@@ -3980,7 +3981,7 @@ pub const Config = struct {
 /// each call site only buries the one line the test is about.
 fn writeAgentConfig(io: std.Io, dir: std.Io.Dir, sub_path: []const u8, agent_keys: []const u8) !void {
     var buf: [1024]u8 = undefined;
-    const data = try std.fmt.bufPrint(&buf,
+    const data = try std.mem.print(&buf,
         \\default_provider = "ollama"
         \\
         \\[providers.ollama]
@@ -4058,7 +4059,7 @@ test "numeric config rejects fractional integer settings at load" {
     const dir = env.tmp.dir;
 
     for ([_][]const u8{ "0.5", "-0.5", "10.9" }) |value| {
-        const setting = try std.fmt.allocPrint(arena, "request_timeout_ms = {s}", .{value});
+        const setting = try arena.print("request_timeout_ms = {s}", .{value});
         try writeAgentConfig(io, dir, "config.toml", setting);
         try std.testing.expectError(error.FieldNotInt, Config.load(io, arena, dir, "config.toml", "config.local.toml"));
         try std.testing.expect(Config.takeLoadDiagnostic());
@@ -4079,8 +4080,7 @@ test "numeric config rejects non-finite model settings at load" {
 
     for ([_][]const u8{ "temperature", "top_p", "cost_per_1m_input", "cost_per_1m_output" }) |key| {
         for ([_][]const u8{ "nan", "+nan", "-nan", "inf", "+inf", "-inf", "1e999" }) |value| {
-            const data = try std.fmt.allocPrint(
-                arena,
+            const data = try arena.print(
                 "[models.\"ollama/llama3.1\"]\nprovider = \"ollama\"\n{s} = {s}\n",
                 .{ key, value },
             );
@@ -4640,7 +4640,7 @@ test "model NaN or infinite params fail at load, not in sampling math" {
         .{ .line = "cost_per_1m_input = inf", .err = error.FieldNotNumber },
         .{ .line = "cost_per_1m_output = nan", .err = error.FieldNotNumber },
     }) |c| {
-        const data = try std.fmt.allocPrint(arena,
+        const data = try arena.print(
             \\default_provider = "deepseek"
             \\
             \\[providers.deepseek]
@@ -5947,7 +5947,7 @@ test "a mesh.listen_host that cannot be bound is rejected at load" {
     for ([_][]const u8{ "0.0.0.0", "127.0.0.1", "::", "::1", "fe80::1" }) |host| {
         env.tmp.dir.writeFile(io, .{
             .sub_path = "config.toml",
-            .data = try std.fmt.allocPrint(arena,
+            .data = try arena.print(
                 \\default_provider = "a"
                 \\providers = {{ a = {{ base_url = "https://a.test" }} }}
                 \\models = {{ "a/m" = {{ provider = "a" }} }}
@@ -5968,7 +5968,7 @@ test "a mesh.listen_host that cannot be bound is rejected at load" {
     for ([_][]const u8{ "", "0.0.0.999", "localhost", "10.0.0.4:7420" }) |host| {
         env.tmp.dir.writeFile(io, .{
             .sub_path = "config.toml",
-            .data = try std.fmt.allocPrint(arena,
+            .data = try arena.print(
                 \\default_provider = "a"
                 \\providers = {{ a = {{ base_url = "https://a.test" }} }}
                 \\models = {{ "a/m" = {{ provider = "a" }} }}
@@ -6006,7 +6006,7 @@ test "mesh zero-valued listener and timeout knobs are rejected at load" {
     };
     for (cases) |case| {
         var buf: [512]u8 = undefined;
-        const text = try std.fmt.bufPrint(
+        const text = try std.mem.print(
             &buf,
             "default_provider = \"a\"\n" ++
                 "providers = {{ a = {{ base_url = \"https://a.test\" }} }}\n" ++
@@ -6315,7 +6315,7 @@ test "a serve.proxy_token_env that can never name an environment variable is rej
     // told a *variable* was not set, naming one that cannot exist.
     for ([_][]const u8{ "", "CLANKER PROXY TOKEN", "CLANKER_PROXY_TOKEN=x", "CLANKER$PROXY" }) |bad_name| {
         var buf: [512]u8 = undefined;
-        const text = try std.fmt.bufPrint(
+        const text = try std.mem.print(
             &buf,
             "default_provider = \"a\"\n" ++
                 "providers = {{ a = {{ base_url = \"https://a.test\" }} }}\n" ++
@@ -6431,7 +6431,7 @@ test "reasoning_effort parses supported values and null when absent" {
         defer tmp.cleanup();
         try tmp.dir.writeFile(io, .{
             .sub_path = "config.toml",
-            .data = try std.fmt.allocPrint(arena,
+            .data = try arena.print(
                 \\default_provider = "a"
                 \\providers = {{ a = {{ base_url = "https://a.test" }} }}
                 \\models = {{ "a/m" = {{ provider = "a", reasoning_effort = "{s}" }} }}
@@ -7326,20 +7326,20 @@ test "config.toml documents every key the loader accepts" {
     // rest are the parsed *results* of keys rather than keys themselves.
     const not_keys = [_][]const u8{ "shared_root", "sandbox_roots", "workspace_id", "name", "models", "context_window_set", "max_tokens_set" };
     inline for (.{ Agent, Improve, Modules, Web, Notify, Chatrooms, Kernel, Debug, Mesh, Ttsr, TtsrRule, Advisor, Instance, Tui, Serve, Model, Provider, Hooks, McpServer, Peer }) |T| {
-        inline for (@typeInfo(T).@"struct".fields) |f| {
+        inline for (@typeInfo(T).@"struct".field_names) |field_name| {
             comptime var skip = false;
             inline for (not_keys) |n| {
-                if (comptime std.mem.eql(u8, f.name, n)) skip = true;
+                if (comptime std.mem.eql(u8, field_name, n)) skip = true;
             }
             // Provider.name and Instance.name are different things: the
             // instance really does take a `name =` key.
-            if (comptime std.mem.eql(u8, f.name, "name") and (T == Instance or T == TtsrRule)) skip = false;
-            if (!skip and !documentsKey(text, f.name)) {
-                std.debug.print("config.toml does not document {s}.{s}\n", .{ @typeName(T), f.name });
+            if (comptime std.mem.eql(u8, field_name, "name") and (T == Instance or T == TtsrRule)) skip = false;
+            if (!skip and !documentsKey(text, field_name)) {
+                std.debug.print("config.toml does not document {s}.{s}\n", .{ @typeName(T), field_name });
                 // Also on disk: the improve gate keeps the test runner's exit
                 // code and drops its stderr, so the print alone never names
                 // the key that failed a staged run.
-                const probe = std.fmt.allocPrint(std.heap.page_allocator, "{s}.{s}\n", .{ @typeName(T), f.name }) catch "?";
+                const probe = std.heap.page_allocator.print("{s}.{s}\n", .{ @typeName(T), field_name }) catch "?";
                 var threaded = std.Io.Threaded.init(std.heap.page_allocator, .{});
                 defer threaded.deinit();
                 std.Io.Dir.cwd().writeFile(threaded.io(), .{ .sub_path = "state/probe_undoc.txt", .data = probe }) catch {};

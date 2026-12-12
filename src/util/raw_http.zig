@@ -26,7 +26,7 @@ const builtin = @import("builtin");
 pub fn ignoreSigpipe() void {
     var act = std.posix.Sigaction{
         .handler = .{ .handler = std.posix.SIG.IGN },
-        .mask = switch (builtin.os.tag) {
+        .mask = switch (builtin.target.os.tag) {
             .macos => 0,
             else => std.posix.sigemptyset(),
         },

@@ -1,6 +1,6 @@
 {
   "name": "clanker",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "private": true,
   "license": "GPL-3.0-or-later",
   "packageManager": "bun@1.4.2",

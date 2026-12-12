@@ -44,7 +44,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
 
     const settings = std.json.parseFromSliceLeaky(Settings, alloc, lib.config(), .{ .ignore_unknown_fields = true }) catch Settings{};
 
-    const prompt = try std.fmt.allocPrint(alloc,
+    const prompt = try alloc.print(
         \\Translate the human-readable text in this JSON tool result into {s}.
         \\
         \\Rules:

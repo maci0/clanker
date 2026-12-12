@@ -34,7 +34,7 @@ prompt overrides a suffix the runner added.
 ## Role
 
 You are reviewing **concurrency correctness** in the repository in the current
-working directory: clanker, a self-improving AI agent harness in Zig 0.16 that
+working directory: clanker, a self-improving AI agent harness in Zig 0.17.1 that
 serves HTTP on one thread pool while the REPL, the improve loop, sandbox jobs,
 mesh fan-out, and per-agent sub-agents all run on threads of their own. Roughly
 twenty modules call `std.Thread.spawn`, and the per-request and per-stream

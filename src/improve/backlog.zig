@@ -102,7 +102,7 @@ fn scanReports(
         // the very first seeded idea was "Resolve the open report
         // docs/reports/bugs/TEMPLATE.md".
         if (std.mem.eql(u8, entry.name, "TEMPLATE.md")) continue;
-        const rel = try std.fmt.allocPrint(arena, "{s}/{s}", .{ dir_rel, entry.name });
+        const rel = try arena.print("{s}/{s}", .{ dir_rel, entry.name });
         const data = base.readFileAlloc(io, rel, arena, record_read_cap) catch continue;
         const status = statusOf(data);
         // A record can be open and still not workable: the fix needs a
@@ -127,7 +127,7 @@ fn scanReports(
         // the file is called; a real record's title never keeps the angle
         // brackets.
         if (std.mem.findScalar(u8, title, '<') != null) continue;
-        const text = try std.fmt.allocPrint(arena, "Resolve the {s} report {s}: {s}", .{
+        const text = try arena.print("Resolve the {s} report {s}: {s}", .{
             if (status == .reopened) "reopened" else "open",
             rel,
             title,
@@ -161,7 +161,7 @@ fn scanPrds(
         if (entry.kind != .file) continue;
         if (!std.mem.endsWith(u8, entry.name, ".md")) continue;
         if (std.mem.eql(u8, entry.name, "README.md")) continue;
-        const rel = try std.fmt.allocPrint(arena, "docs/prds/{s}", .{entry.name});
+        const rel = try arena.print("docs/prds/{s}", .{entry.name});
         const data = base.readFileAlloc(io, rel, arena, record_read_cap) catch continue;
 
         var known_left: usize = 2;
@@ -179,7 +179,7 @@ fn scanPrds(
                 boxes_left -= 1;
                 try items.append(arena, .{
                     .idea = .{
-                        .text = try std.fmt.allocPrint(arena, "Complete an unchecked item in {s}: {s}", .{ rel, text }),
+                        .text = try arena.print("Complete an unchecked item in {s}: {s}", .{ rel, text }),
                         .files = try pathHints(arena, io, base, text, max_files),
                         .origin = rel,
                     },
@@ -193,7 +193,7 @@ fn scanPrds(
                 known_left -= 1;
                 try items.append(arena, .{
                     .idea = .{
-                        .text = try std.fmt.allocPrint(arena, "Fix a known issue recorded in {s}: {s}", .{ rel, text }),
+                        .text = try arena.print("Fix a known issue recorded in {s}: {s}", .{ rel, text }),
                         .files = try pathHints(arena, io, base, text, max_files),
                         .origin = rel,
                     },
@@ -228,7 +228,7 @@ fn scanRoadmap(
         left -= 1;
         try items.append(arena, .{
             .idea = .{
-                .text = try std.fmt.allocPrint(arena, "Implement the planned ROADMAP item: {s}", .{text}),
+                .text = try arena.print("Implement the planned ROADMAP item: {s}", .{text}),
                 .files = files,
                 .origin = "docs/ROADMAP.md",
             },
@@ -398,7 +398,7 @@ const TestTree = struct {
 };
 
 test "collect orders reports over PRD items over ROADMAP, reopened first" {
-    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    var gpa_state = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     defer _ = gpa_state.deinit();
     const gpa = gpa_state.allocator();
     var threaded = std.Io.Threaded.init(gpa, .{});
@@ -555,7 +555,7 @@ test "collect orders reports over PRD items over ROADMAP, reopened first" {
 }
 
 test "collect caps the list and a bare tree yields nothing" {
-    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    var gpa_state = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     defer _ = gpa_state.deinit();
     const gpa = gpa_state.allocator();
     var threaded = std.Io.Threaded.init(gpa, .{});
@@ -572,7 +572,7 @@ test "collect caps the list and a bare tree yields nothing" {
 
     var buf: [64]u8 = undefined;
     for (0..5) |i| {
-        const name = try std.fmt.bufPrint(&buf, "docs/reports/bugs/2026-08-0{d}-b{d}.md", .{ i + 1, i });
+        const name = try std.mem.print(&buf, "docs/reports/bugs/2026-08-0{d}-b{d}.md", .{ i + 1, i });
         try tree.put(io, name,
             \\# Bug — one of many
             \\
@@ -586,7 +586,7 @@ test "collect caps the list and a bare tree yields nothing" {
 }
 
 test "roadmap items naming only dead files are skipped" {
-    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    var gpa_state = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     defer _ = gpa_state.deinit();
     const gpa = gpa_state.allocator();
     var threaded = std.Io.Threaded.init(gpa, .{});
@@ -650,7 +650,7 @@ test "blockedOn reads the section body, not the heading" {
 }
 
 test "path hints are validated, deduped, stripped of line refs" {
-    var gpa_state = std.heap.DebugAllocator(.{}).init;
+    var gpa_state = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     defer _ = gpa_state.deinit();
     const gpa = gpa_state.allocator();
     var threaded = std.Io.Threaded.init(gpa, .{});

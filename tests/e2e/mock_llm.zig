@@ -139,7 +139,7 @@ pub const Server = struct {
         }
         const turn = self.script[@min(index, self.script.len - 1)];
         var hbuf: [4096]u8 = undefined;
-        const hdr = std.fmt.bufPrint(&hbuf, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {d}\r\nConnection: close\r\n\r\n", .{turn.len}) catch return;
+        const hdr = std.mem.print(&hbuf, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {d}\r\nConnection: close\r\n\r\n", .{turn.len}) catch return;
         raw_http.writeAllFd(stream.socket.handle, hdr);
         raw_http.writeAllFd(stream.socket.handle, turn);
     }

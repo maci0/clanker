@@ -128,8 +128,8 @@ pub const Cache = struct {
     /// stable spelling and is not deduplicated.
     pub fn keyFor(value: std.json.Value, buf: []u8) ?[]const u8 {
         return switch (value) {
-            .string => |s| std.fmt.bufPrint(buf, "\"s:{s}", .{s}) catch null,
-            .integer => |i| std.fmt.bufPrint(buf, "#i:{d}", .{i}) catch null,
+            .string => |s| std.mem.print(buf, "\"s:{s}", .{s}) catch null,
+            .integer => |i| std.mem.print(buf, "#i:{d}", .{i}) catch null,
             else => null,
         };
     }
@@ -329,7 +329,7 @@ test "the table is bounded by count and by age" {
     const task = taskFingerprint("bounded");
     var i: usize = 0;
     while (i < max_entries + 8) : (i += 1) {
-        const key = try std.fmt.bufPrint(&buf, "req-{d}", .{i});
+        const key = try std.mem.print(&buf, "req-{d}", .{i});
         const owned = try testing.allocator.dupe(u8, key);
         _ = c.begin(owned, task, 1000);
         c.finish(owned, task, "reply");

@@ -37,7 +37,7 @@ pub fn pruneToolResults(messages: []types.Message, arena: std.mem.Allocator, thr
         const new_len = replacementLen(content, threshold, head_bytes, tail_bytes) orelse continue;
         const head = utf8.cap(content, @min(head_bytes, content.len));
         const tail_start = tailStart(content, @min(tail_bytes, content.len - head.len));
-        const out = try std.fmt.allocPrint(arena, "{s}{s}{s}", .{ head, marker, content[tail_start..] });
+        const out = try arena.print("{s}{s}{s}", .{ head, marker, content[tail_start..] });
         message.content = out;
         reclaimed += content.len - new_len;
     }
@@ -58,7 +58,7 @@ test "pruning is UTF-8 safe, role-scoped, and idempotent" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const original = "head🙂" ++ ("x" ** 100) ++ "🙂tail";
+    const original = "head🙂" ++ (&@as([100]u8, @splat('x'))) ++ "🙂tail";
     const canonical = [_]types.Message{
         .{ .role = .user, .content = original },
         .{ .role = .tool, .content = original, .tool_call_id = "1" },

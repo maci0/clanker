@@ -44,7 +44,7 @@ pub fn selectOldest(stamps: []const i64, n: usize, out: []usize) void {
     std.debug.assert(n <= stamps.len);
     std.debug.assert(stamps.len <= max_entries);
     var written: usize = 0;
-    var used = [_]bool{false} ** max_entries;
+    var used: [max_entries]bool = @splat(false);
     while (written < n) : (written += 1) {
         var best: usize = 0;
         var have: bool = false;
@@ -84,7 +84,7 @@ pub fn tokenFp(token: []const u8) u64 {
 }
 
 pub fn filePath(buf: []u8, k: u64) ![]u8 {
-    return std.fmt.bufPrint(buf, dir ++ "/{x}.json", .{k});
+    return std.mem.print(buf, dir ++ "/{x}.json", .{k});
 }
 
 pub fn isCacheFileName(name: []const u8) bool {
@@ -152,7 +152,7 @@ pub fn writeRecord(
     try s.write(url);
     try s.objectField("token_fp");
     var fp_buf: [16]u8 = undefined;
-    const fp_hex = std.fmt.bufPrint(&fp_buf, "{x}", .{tokenFp(token)}) catch unreachable;
+    const fp_hex = std.mem.print(&fp_buf, "{x}", .{tokenFp(token)}) catch unreachable;
     try s.write(fp_hex);
     try s.objectField("fetched");
     try s.write(fetched);

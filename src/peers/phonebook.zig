@@ -195,7 +195,7 @@ test "excerpt bounds the bytes it reports and keeps them on one line" {
     // anything the guest chose to write.
     try std.testing.expectEqualStrings("a\\x0ab", excerpt(arena, "a\nb"));
     // The reply itself can be as large as the arena; the excerpt is not.
-    const long = "x" ** 500;
+    const long = &@as([500]u8, @splat('x'));
     try std.testing.expectEqual(@as(usize, 123), excerpt(arena, long).len);
     try std.testing.expect(std.mem.endsWith(u8, excerpt(arena, long), "..."));
 }

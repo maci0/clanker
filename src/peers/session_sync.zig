@@ -71,8 +71,8 @@ fn backfillFailed(comptime stage: []const u8, owner: []const u8, peer: []const u
 /// Opens (creating if needed) the replica database for `owner`'s session
 /// `<id>`, with the append-only events table.
 fn replicaStore(io: std.Io, arena: std.mem.Allocator, owner: []const u8, id: []const u8) !session_events.Store {
-    const rel = try std.fmt.allocPrint(arena, "{s}/{s}/sessions/{s}.db", .{ replica_root, owner, id });
-    const path = try arena.dupeZ(u8, rel);
+    const rel = try arena.print("{s}/{s}/sessions/{s}.db", .{ replica_root, owner, id });
+    const path = try arena.dupeSentinel(u8, rel, 0);
     // SQLite cannot create parent directories; the whole replica tree must
     // exist before the file is opened. `ensureDir` rather than a swallowed
     // createDirPath: an isolated run's `state` is a symlink and
@@ -80,7 +80,7 @@ fn replicaStore(io: std.Io, arena: std.mem.Allocator, owner: []const u8, id: []c
     // file in the way, no permission) must reach the caller instead of
     // surfacing later as an opaque SQLite "unable to open" with the mkdir
     // cause stripped.
-    const dir_rel = try std.fmt.allocPrint(arena, "{s}/{s}/sessions", .{ replica_root, owner });
+    const dir_rel = try arena.print("{s}/{s}/sessions", .{ replica_root, owner });
     try ensure_dir.ensureDir(std.Io.Dir.cwd(), io, dir_rel);
     return session_events.Store.open(arena, path);
 }
@@ -97,13 +97,13 @@ fn replicaStore(io: std.Io, arena: std.mem.Allocator, owner: []const u8, id: []c
 /// The sidecars go with it: a WAL written by the last append still holds the
 /// messages in pages the main file's deletion does not reach.
 pub fn eraseReplica(io: std.Io, arena: std.mem.Allocator, owner: []const u8, id: []const u8) !void {
-    const path = try std.fmt.allocPrint(arena, "{s}/{s}/sessions/{s}.db", .{ replica_root, owner, id });
+    const path = try arena.print("{s}/{s}/sessions/{s}.db", .{ replica_root, owner, id });
     std.Io.Dir.cwd().deleteFile(io, path) catch |err| switch (err) {
         error.FileNotFound => return,
         else => return err,
     };
     for ([_][]const u8{ "-journal", "-wal", "-shm" }) |side_suffix| {
-        const side = try std.fmt.allocPrint(arena, "{s}{s}", .{ path, side_suffix });
+        const side = try arena.print("{s}{s}", .{ path, side_suffix });
         // A missing sidecar is the clean-close case and is fine. Anything
         // else leaves message pages behind under a replica the owner was
         // told is erased -- the whole point of this call -- so it fails
@@ -132,12 +132,12 @@ pub fn broadcastErase(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocat
     const peers = peersOf(cfg, arena);
     if (peers.len == 0) return;
     const owner = ownerId(cfg);
-    const body = std.fmt.allocPrint(arena, "{{\"owner\":{f},\"events\":[],\"erase\":true}}", .{std.json.fmt(owner, .{})}) catch |err| {
+    const body = arena.print("{{\"owner\":{f},\"events\":[],\"erase\":true}}", .{std.json.fmt(owner, .{})}) catch |err| {
         fanoutFailed("encode erase", owner, "-", session_id, err);
         return;
     };
     for (peers) |peer| {
-        const url = std.fmt.allocPrint(arena, "{s}/api/sessions/{s}/events", .{ peer.url, session_id }) catch |err| {
+        const url = arena.print("{s}/api/sessions/{s}/events", .{ peer.url, session_id }) catch |err| {
             fanoutFailed("build peer url", owner, peer.name, session_id, err);
             continue;
         };
@@ -250,7 +250,7 @@ const PeerView = struct { name: []const u8, url: []const u8 };
 /// attributed to it. The per-peer cursor makes "delivered to this peer" the
 /// only thing a stored cursor claims, which is what the retry path assumes.
 fn fannedKey(arena: std.mem.Allocator, peer: []const u8) ?[]const u8 {
-    return std.fmt.allocPrint(arena, "fanned:{s}", .{peer}) catch null;
+    return arena.print("fanned:{s}", .{peer}) catch null;
 }
 
 /// The cursor one peer last acknowledged, 0 for a peer this owner has never
@@ -264,7 +264,7 @@ fn readFanned(store: *session_events.Store, arena: std.mem.Allocator, peer: []co
 /// two halves of the cursor contract cannot be spelled apart.
 fn writeFanned(store: *session_events.Store, arena: std.mem.Allocator, owner: []const u8, peer: []const u8, session_id: []const u8, seq: i64) void {
     const key = fannedKey(arena, peer) orelse return;
-    store.setMeta(key, std.fmt.allocPrint(arena, "{d}", .{seq}) catch "0") catch |err| {
+    store.setMeta(key, arena.print("{d}", .{seq}) catch "0") catch |err| {
         fanoutFailed("record fan-out cursor", owner, peer, session_id, err);
     };
 }
@@ -284,8 +284,8 @@ fn peersOf(cfg: *const config_mod.Config, arena: std.mem.Allocator) []const Peer
 }
 
 fn replicaPathZ(arena: std.mem.Allocator, owner: []const u8, id: []const u8) ![:0]const u8 {
-    const rel = try std.fmt.allocPrint(arena, "state/mesh/{s}/sessions/{s}.db", .{ owner, id });
-    return arena.dupeZ(u8, rel);
+    const rel = try arena.print("state/mesh/{s}/sessions/{s}.db", .{ owner, id });
+    return arena.dupeSentinel(u8, rel, 0);
 }
 
 fn encodeBatch(arena: std.mem.Allocator, owner: []const u8, events: []const session_events.Event) ![]const u8 {
@@ -365,7 +365,7 @@ pub fn pushTail(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, cf
                 delivered = false;
                 break;
             };
-            const url = std.fmt.allocPrint(arena, "{s}/api/sessions/{s}/events", .{ peer.url, session_id }) catch |err| {
+            const url = arena.print("{s}/api/sessions/{s}/events", .{ peer.url, session_id }) catch |err| {
                 fanoutFailed("build peer url", owner, peer.name, session_id, err);
                 delivered = false;
                 break;
@@ -448,7 +448,7 @@ pub fn backfill(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, cf
         if (owner_entry.kind != .directory) continue;
         const owner = owner_entry.name;
         const url = owner_url.get(owner) orelse continue;
-        const sessions_sub = std.fmt.allocPrint(arena, "{s}/sessions", .{owner}) catch |err| {
+        const sessions_sub = arena.print("{s}/sessions", .{owner}) catch |err| {
             backfillFailed("build replica path", owner, owner, "-", err);
             continue;
         };
@@ -481,7 +481,7 @@ pub fn backfill(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, cf
                 backfillFailed("read replica cursor", owner, owner, id, err);
                 continue :sessions;
             };
-            const pull_url = std.fmt.allocPrint(arena, "{s}/api/sessions/{s}/events?after={d}", .{ url, id, after }) catch |err| {
+            const pull_url = arena.print("{s}/api/sessions/{s}/events?after={d}", .{ url, id, after }) catch |err| {
                 backfillFailed("build pull url", owner, owner, id, err);
                 continue :sessions;
             };
@@ -541,7 +541,7 @@ test "a failed pull leaves the counter moved, so a silent peer is visible" {
     defer env.deinit();
     const io = env.io();
     const arena = env.arena();
-    const owner = try std.fmt.allocPrint(arena, "silent-{s}", .{&env.tmp.sub_path});
+    const owner = try arena.print("silent-{s}", .{&env.tmp.sub_path});
 
     const before = snapshotSyncMetrics().backfill_failures_total;
     // No listener on this port, so the pull fails where an operator would
@@ -555,8 +555,8 @@ test "a fan-out cursor belongs to one peer, so a failed push never strands anoth
     defer env.deinit();
     const arena = env.arena();
 
-    const path = try std.fmt.allocPrint(arena, ".zig-cache/tmp/{s}/fanout-cursor.db", .{&env.tmp.sub_path});
-    var store = try session_events.Store.open(arena, try arena.dupeZ(u8, path));
+    const path = try arena.print(".zig-cache/tmp/{s}/fanout-cursor.db", .{&env.tmp.sub_path});
+    var store = try session_events.Store.open(arena, try arena.dupeSentinel(u8, path, 0));
     defer store.close();
     _ = try store.append(1000, session_events.EventKind.task, "{}");
     _ = try store.append(1001, session_events.EventKind.assistant, "{}");
@@ -626,8 +626,8 @@ test "concurrent duplicate deliveries append each event once" {
     defer env.deinit();
     const io = env.io();
     const arena = env.arena();
-    const owner = try std.fmt.allocPrint(arena, "race-{s}", .{&env.tmp.sub_path});
-    const owner_dir = try std.fmt.allocPrint(arena, "{s}/{s}", .{ replica_root, owner });
+    const owner = try arena.print("race-{s}", .{&env.tmp.sub_path});
+    const owner_dir = try arena.print("{s}/{s}", .{ replica_root, owner });
     defer std.Io.Dir.cwd().deleteTree(io, owner_dir) catch {};
 
     const events = [_]session_events.Event{
@@ -684,8 +684,8 @@ test "eraseReplica deletes the replica the owner's erase names, sidecars include
     defer env.deinit();
     const io = env.io();
     const arena = env.arena();
-    const owner = try std.fmt.allocPrint(arena, "erased-{s}", .{&env.tmp.sub_path});
-    const owner_dir = try std.fmt.allocPrint(arena, "{s}/{s}", .{ replica_root, owner });
+    const owner = try arena.print("erased-{s}", .{&env.tmp.sub_path});
+    const owner_dir = try arena.print("{s}/{s}", .{ replica_root, owner });
     defer std.Io.Dir.cwd().deleteTree(io, owner_dir) catch {};
 
     const events = [_]session_events.Event{
@@ -693,8 +693,8 @@ test "eraseReplica deletes the replica the owner's erase names, sidecars include
     };
     _ = try receive(io, arena, owner, "sess-1", &events);
 
-    const db = try std.fmt.allocPrint(arena, "{s}/sessions/sess-1.db", .{owner_dir});
-    const wal = try std.fmt.allocPrint(arena, "{s}-wal", .{db});
+    const db = try arena.print("{s}/sessions/sess-1.db", .{owner_dir});
+    const wal = try arena.print("{s}-wal", .{db});
     const db_file = try std.Io.Dir.cwd().openFile(io, db, .{});
     db_file.close(io);
     // A clean close checkpoints the WAL away, so it is only asserted when the
@@ -726,16 +726,16 @@ test "eraseReplica reports a sidecar it cannot remove instead of logging success
     defer env.deinit();
     const io = env.io();
     const arena = env.arena();
-    const owner = try std.fmt.allocPrint(arena, "stuck-{s}", .{&env.tmp.sub_path});
-    const owner_dir = try std.fmt.allocPrint(arena, "{s}/{s}", .{ replica_root, owner });
+    const owner = try arena.print("stuck-{s}", .{&env.tmp.sub_path});
+    const owner_dir = try arena.print("{s}/{s}", .{ replica_root, owner });
     defer std.Io.Dir.cwd().deleteTree(io, owner_dir) catch {};
-    const sessions_dir = try std.fmt.allocPrint(arena, "{s}/sessions", .{owner_dir});
+    const sessions_dir = try arena.print("{s}/sessions", .{owner_dir});
     try std.Io.Dir.cwd().createDirPath(io, sessions_dir);
-    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = try std.fmt.allocPrint(arena, "{s}/sess-1.db", .{sessions_dir}), .data = "replica" });
-    try std.Io.Dir.cwd().createDir(io, try std.fmt.allocPrint(arena, "{s}/sess-1.db-wal", .{sessions_dir}), .default_dir);
+    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = try arena.print("{s}/sess-1.db", .{sessions_dir}), .data = "replica" });
+    try std.Io.Dir.cwd().createDir(io, try arena.print("{s}/sess-1.db-wal", .{sessions_dir}), .default_dir);
 
     try std.testing.expectError(error.IsDir, eraseReplica(io, arena, owner, "sess-1"));
-    try std.testing.expectError(error.FileNotFound, std.Io.Dir.cwd().openFile(io, try std.fmt.allocPrint(arena, "{s}/sess-1.db", .{sessions_dir}), .{}));
+    try std.testing.expectError(error.FileNotFound, std.Io.Dir.cwd().openFile(io, try arena.print("{s}/sess-1.db", .{sessions_dir}), .{}));
 }
 
 test "replicaStore propagates a directory it cannot create instead of a bare sqlite open error" {
@@ -746,8 +746,8 @@ test "replicaStore propagates a directory it cannot create instead of a bare sql
     defer env.deinit();
     const io = env.io();
     const arena = env.arena();
-    const owner = try std.fmt.allocPrint(arena, "blocked-{s}", .{&env.tmp.sub_path});
-    const owner_path = try std.fmt.allocPrint(arena, "{s}/{s}", .{ replica_root, owner });
+    const owner = try arena.print("blocked-{s}", .{&env.tmp.sub_path});
+    const owner_path = try arena.print("{s}/{s}", .{ replica_root, owner });
     defer std.Io.Dir.cwd().deleteFile(io, owner_path) catch {};
     try std.Io.Dir.cwd().createDirPath(io, replica_root);
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = owner_path, .data = "not a directory" });
@@ -760,8 +760,8 @@ test "receive reports the committed cursor after rolling back a gapped batch" {
     defer env.deinit();
     const io = env.io();
     const arena = env.arena();
-    const owner = try std.fmt.allocPrint(arena, "rollback-{s}", .{&env.tmp.sub_path});
-    const owner_dir = try std.fmt.allocPrint(arena, "{s}/{s}", .{ replica_root, owner });
+    const owner = try arena.print("rollback-{s}", .{&env.tmp.sub_path});
+    const owner_dir = try arena.print("{s}/{s}", .{ replica_root, owner });
     defer std.Io.Dir.cwd().deleteTree(io, owner_dir) catch {};
 
     const first = [_]session_events.Event{
@@ -800,8 +800,8 @@ test "the replica messages table matches the owner schema" {
     defer env.deinit();
     const arena = env.arena();
 
-    const path = try std.fmt.allocPrint(arena, ".zig-cache/tmp/{s}/replica.db", .{&env.tmp.sub_path});
-    var store = try session_events.Store.open(arena, try arena.dupeZ(u8, path));
+    const path = try arena.print(".zig-cache/tmp/{s}/replica.db", .{&env.tmp.sub_path});
+    var store = try session_events.Store.open(arena, try arena.dupeSentinel(u8, path, 0));
     defer store.close();
     try ensureMessages(&store);
 
@@ -830,8 +830,8 @@ test "a pulled transcript keeps the steered flag the owner emitted" {
     defer env.deinit();
     const arena = env.arena();
 
-    const path = try std.fmt.allocPrint(arena, ".zig-cache/tmp/{s}/pulled.db", .{&env.tmp.sub_path});
-    var store = try session_events.Store.open(arena, try arena.dupeZ(u8, path));
+    const path = try arena.print(".zig-cache/tmp/{s}/pulled.db", .{&env.tmp.sub_path});
+    var store = try session_events.Store.open(arena, try arena.dupeSentinel(u8, path, 0));
     defer store.close();
     try ensureMessages(&store);
 
@@ -867,8 +867,8 @@ test "a replica written by an older build gains the columns added since" {
     defer env.deinit();
     const arena = env.arena();
 
-    const path = try std.fmt.allocPrint(arena, ".zig-cache/tmp/{s}/old-replica.db", .{&env.tmp.sub_path});
-    var store = try session_events.Store.open(arena, try arena.dupeZ(u8, path));
+    const path = try arena.print(".zig-cache/tmp/{s}/old-replica.db", .{&env.tmp.sub_path});
+    var store = try session_events.Store.open(arena, try arena.dupeSentinel(u8, path, 0));
     defer store.close();
 
     // The table as it shipped before any column was added. `CREATE TABLE IF NOT
@@ -972,7 +972,7 @@ fn pullTranscript(
     owner: []const u8,
     id: []const u8,
 ) void {
-    const url = std.fmt.allocPrint(arena, "{s}/api/sessions/{s}", .{ owner_url, id }) catch |err| {
+    const url = arena.print("{s}/api/sessions/{s}", .{ owner_url, id }) catch |err| {
         backfillFailed("build pull url", owner, owner_url, id, err);
         return;
     };
@@ -1018,11 +1018,11 @@ fn pullTranscript(
         return;
     };
     var buf: [24]u8 = undefined;
-    store.setMeta("created", std.fmt.bufPrint(&buf, "{d}", .{parsed.created}) catch "0") catch |err| {
+    store.setMeta("created", std.mem.print(&buf, "{d}", .{parsed.created}) catch "0") catch |err| {
         backfillFailed("store transcript created", owner, owner_url, id, err);
         return;
     };
-    store.setMeta("updated", std.fmt.bufPrint(&buf, "{d}", .{parsed.updated}) catch "0") catch |err| {
+    store.setMeta("updated", std.mem.print(&buf, "{d}", .{parsed.updated}) catch "0") catch |err| {
         backfillFailed("store transcript updated", owner, owner_url, id, err);
         return;
     };
@@ -1071,7 +1071,7 @@ fn insertTranscript(store: *session_events.Store, parsed: TranscriptResponse) !v
         stored_bytes += m.content.len;
     }
     var nbuf: [24]u8 = undefined;
-    try store.setMeta("message_count", std.fmt.bufPrint(&nbuf, "{d}", .{parsed.messages.len}) catch "0");
+    try store.setMeta("message_count", std.mem.print(&nbuf, "{d}", .{parsed.messages.len}) catch "0");
     var bbuf: [24]u8 = undefined;
-    try store.setMeta("message_bytes", std.fmt.bufPrint(&bbuf, "{d}", .{stored_bytes}) catch "0");
+    try store.setMeta("message_bytes", std.mem.print(&bbuf, "{d}", .{stored_bytes}) catch "0");
 }

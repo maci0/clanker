@@ -101,7 +101,8 @@ Before creating a tag:
 
 | Version | Supported until |
 |---|---|
-| 0.16.x | Next `0.MINOR.0` release |
+| 0.17.x | Next `0.MINOR.0` release |
+| 0.16.x | Ended at 0.17.0 |
 | 0.15.x | Ended at 0.16.0 |
 | 0.14.x | Ended at 0.15.0 |
 | 0.13.x | Ended at 0.14.0 |

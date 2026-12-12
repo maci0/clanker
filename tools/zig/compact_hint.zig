@@ -11,9 +11,9 @@ pub const base =
 pub fn formatPrompt(alloc: std.mem.Allocator, transcript: []const u8, hint: []const u8) ![]u8 {
     const h = std.mem.trim(u8, hint, " \t\r\n");
     if (h.len == 0) {
-        return std.fmt.allocPrint(alloc, "{s}\n\n{s}", .{ base, transcript });
+        return alloc.print("{s}\n\n{s}", .{ base, transcript });
     }
-    return std.fmt.allocPrint(alloc, "{s} The operator asked to preserve: {s}\n\n{s}", .{ base, h, transcript });
+    return alloc.print("{s} The operator asked to preserve: {s}\n\n{s}", .{ base, h, transcript });
 }
 
 test "formatPrompt without a hint is the base plus transcript" {

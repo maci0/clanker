@@ -34,9 +34,8 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
     }
 
     const api = try gh_url.apiPath(lib.alloc, ref);
-    const full = try std.fmt.allocPrint(lib.alloc, "https://api.github.com{s}", .{api});
-    const headers = try std.fmt.allocPrint(
-        lib.alloc,
+    const full = try lib.alloc.print("https://api.github.com{s}", .{api});
+    const headers = try lib.alloc.print(
         "{{\"Authorization\":\"Bearer {s}\",\"Accept\":\"application/vnd.github+json\",\"User-Agent\":\"clanker\"}}",
         .{token},
     );
@@ -52,8 +51,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
             // "narrow the query" leaves the model guessing at a parameter that
             // is not in the tool's schema.
             const sep: []const u8 = if (ref.query.len > 0) "&" else "?";
-            return lib.fail(out, try std.fmt.allocPrint(
-                lib.alloc,
+            return lib.fail(out, try lib.alloc.print(
                 "{s}: the response is larger than one call allows; retry with a smaller page, e.g. {s}{s}per_page=20",
                 .{ url, url, sep },
             ));
@@ -164,7 +162,7 @@ fn sweepExpired(now: i64) void {
         if (item != .string) continue;
         const name = item.string;
         if (!gh_cache.isCacheFileName(name)) continue;
-        const path = std.fmt.allocPrint(lib.alloc, "{s}/{s}", .{ gh_cache.dir, name }) catch continue;
+        const path = lib.alloc.print("{s}/{s}", .{ gh_cache.dir, name }) catch continue;
         const raw = lib.fsRead(path) catch continue;
         const rec = gh_cache.parse(lib.alloc, raw) orelse {
             lib.fsDelete(path) catch {};
@@ -189,7 +187,7 @@ fn sweepExpired(now: i64) void {
     const n = @min(over, live);
     gh_cache.selectOldest(live_fetched[0..live], n, oldest[0..n]);
     for (oldest[0..n]) |i| {
-        const path = std.fmt.allocPrint(lib.alloc, "{s}/{s}", .{ gh_cache.dir, live_names[i] }) catch continue;
+        const path = lib.alloc.print("{s}/{s}", .{ gh_cache.dir, live_names[i] }) catch continue;
         lib.fsDelete(path) catch {};
     }
 }

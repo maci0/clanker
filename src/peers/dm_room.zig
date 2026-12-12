@@ -39,7 +39,7 @@ pub fn roomName(arena: std.mem.Allocator, from_raw: []const u8, to_raw: []const 
     if (!validParticipantName(from) or !validParticipantName(to)) return error.InvalidParticipantName;
     if (std.mem.eql(u8, from, to)) return error.SelfDirectMessage;
     const pair: Pair = if (std.mem.lessThan(u8, from, to)) .{ .a = from, .b = to } else .{ .a = to, .b = from };
-    return std.fmt.allocPrint(arena, "{s}{s}{c}{s}", .{ prefix, pair.a, separator, pair.b });
+    return arena.print("{s}{s}{c}{s}", .{ prefix, pair.a, separator, pair.b });
 }
 
 /// The participants of a `dm:` room name, or null when `name` is not one this

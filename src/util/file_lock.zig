@@ -53,7 +53,7 @@ pub fn createFileRetry(io: std.Io, base: std.Io.Dir, path: []const u8, opts: std
 /// anything because a lock could not be taken is worse. A failure warns and
 /// the caller proceeds unserialised.
 pub fn acquire(io: std.Io, base: std.Io.Dir, dir: []const u8, name: []const u8, gpa: std.mem.Allocator) Guard {
-    const path = std.fmt.allocPrint(gpa, "{s}/{s}.lock", .{ dir, name }) catch return .{ .io = io };
+    const path = gpa.print("{s}/{s}.lock", .{ dir, name }) catch return .{ .io = io };
     defer gpa.free(path);
     const file = createFileRetry(io, base, path, .{ .truncate = false, .lock = .exclusive }) catch |err| {
         log.log(.warn, "could not lock {s} ({s}); a concurrent write may be lost", .{ path, @errorName(err) });

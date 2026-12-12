@@ -300,7 +300,7 @@ jobs:
       - name: Verify release contract
         if: startsWith(github.ref, 'refs/tags/')
         run: |
-          zig build -Doptimize=ReleaseSafe
+          zig build -Doptimize=safe
           ./scripts/release-check.sh "${GITHUB_REF_NAME}" zig-out/bin/clanker
 
   # build.zig once hard-pinned x86_64-linux and produced unrunnable binaries
@@ -446,7 +446,7 @@ jobs:
       - name: Build release binary
         env:
           MATRIX_TARGET: ${{ matrix.target }}
-        run: zig build -Doptimize=ReleaseSafe -Dtarget="$MATRIX_TARGET" --prefix "out/$MATRIX_TARGET"
+        run: zig build -Doptimize=safe -Dtarget="$MATRIX_TARGET" --prefix "out/$MATRIX_TARGET"
 
       - name: Verify release contract
         if: matrix.runnable

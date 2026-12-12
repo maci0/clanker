@@ -1344,7 +1344,7 @@ test "a large checklist folds by id lookup, keeping one edge per live target" {
     var messages: std.ArrayListUnmanaged(Message) = .empty;
     try messages.append(arena, msg("m1", "x", 100, try encode(arena, .{ .action = "add", .title = "long list" })));
     for (0..n) |i| {
-        const id = try std.fmt.allocPrint(arena, "s{d}", .{i});
+        const id = try arena.print("s{d}", .{i});
         try messages.append(arena, msg(id, "x", @intCast(200 + i), try encode(arena, .{
             .action = "subtask_add",
             .todo = "m1",
@@ -1353,9 +1353,9 @@ test "a large checklist folds by id lookup, keeping one edge per live target" {
         })));
     }
     for (1..n) |i| {
-        const id = try std.fmt.allocPrint(arena, "s{d}", .{i});
-        const on = try std.fmt.allocPrint(arena, "s{d}", .{i - 1});
-        try messages.append(arena, msg(try std.fmt.allocPrint(arena, "e{d}", .{i}), "x", @intCast(1000 + i), try encode(arena, .{
+        const id = try arena.print("s{d}", .{i});
+        const on = try arena.print("s{d}", .{i - 1});
+        try messages.append(arena, msg(try arena.print("e{d}", .{i}), "x", @intCast(1000 + i), try encode(arena, .{
             .action = "subtask_depend",
             .todo = "m1",
             .subtask = id,
@@ -1397,7 +1397,7 @@ test "a large checklist folds by id lookup, keeping one edge per live target" {
     // Every later item keeps exactly its one live predecessor edge, listed once.
     for (1..n) |i| {
         try std.testing.expectEqual(@as(usize, 1), card.subtasks[i].depends_on.len);
-        const want = try std.fmt.allocPrint(arena, "s{d}", .{i - 1});
+        const want = try arena.print("s{d}", .{i - 1});
         try std.testing.expectEqualStrings(want, card.subtasks[i].depends_on[0]);
     }
 }
@@ -1427,10 +1427,10 @@ test "checklistReaches walks a diamond chain instead of every path through it" {
     var subs: std.ArrayListUnmanaged(Subtask) = .empty;
     for (0..n) |i| {
         var deps: std.ArrayListUnmanaged([]const u8) = .empty;
-        if (i + 1 < n) try deps.append(arena, try std.fmt.allocPrint(arena, "s{d}", .{i + 1}));
-        if (i + 2 < n) try deps.append(arena, try std.fmt.allocPrint(arena, "s{d}", .{i + 2}));
+        if (i + 1 < n) try deps.append(arena, try arena.print("s{d}", .{i + 1}));
+        if (i + 2 < n) try deps.append(arena, try arena.print("s{d}", .{i + 2}));
         try subs.append(arena, .{
-            .id = try std.fmt.allocPrint(arena, "s{d}", .{i}),
+            .id = try arena.print("s{d}", .{i}),
             .text = "item",
             .depends_on = deps.items,
         });
@@ -1571,10 +1571,10 @@ test "fuzz: no message text makes the fold panic" {
 test "titleLenOk counts characters, not bytes" {
     // 512 CJK characters are 1536 bytes: one title under any reading of the
     // stated cap. 513 characters is over it whatever the bytes say.
-    const fits = "\u{65e5}" ** 512;
-    const over = "\u{65e5}" ** 513;
+    const fits = std.mem.asBytes(&@as([512]["\u{65e5}".len]u8, @splat("\u{65e5}".*)));
+    const over = std.mem.asBytes(&@as([513]["\u{65e5}".len]u8, @splat("\u{65e5}".*)));
     try std.testing.expect(titleLenOk(fits));
     try std.testing.expect(!titleLenOk(over));
     try std.testing.expect(!titleLenOk(""));
-    try std.testing.expect(titleLenOk("a" ** 512));
+    try std.testing.expect(titleLenOk(&@as([512]u8, @splat('a'))));
 }

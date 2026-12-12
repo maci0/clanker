@@ -15,10 +15,11 @@ in-tree. A redistributor must obtain those notices when shipping that toolchain.
 
 | Component | Version | License | Source |
 |---|---|---|---|
-| zwasm | v2.5.0 | Apache-2.0 | <https://github.com/zwasm/zwasm> (tarball, hash-pinned in `build.zig.zon`) |
-| libvaxis | commit `82cec0db` | MIT | <https://github.com/rockorager/libvaxis> (git URL, hash-pinned in `build.zig.zon`) |
+| zwasm | v2.9.0 | Apache-2.0 | <https://github.com/zwasm/zwasm> (tarball, hash-pinned in `build.zig.zon`) |
+| libvaxis | commit `14b76842` | MIT | <https://github.com/rockorager/libvaxis> (git URL, hash-pinned in `build.zig.zon`) |
+| translate_c | 2.0.2 | MIT | <https://codeberg.org/ziglang/translate-c> (build-time SQLite header translator, hash-pinned in `build.zig.zon`) |
 
-Both are patched in place by `patches/*.patch` (see `patches/README.md`).
+libvaxis and zwasm are patched in place by `patches/*.patch` (see `patches/README.md`).
 `zig-pkg/` is gitignored, so the extracted copies and their `LICENSE` files
 are not in the tree; the license text ships with the upstream release named
 above.

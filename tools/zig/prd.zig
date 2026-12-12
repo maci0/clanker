@@ -199,8 +199,7 @@ fn create(obj: std.json.Value, out: *lib.Out) !void {
     else
         null;
 
-    const status_line = try std.fmt.allocPrint(
-        lib.alloc,
+    const status_line = try lib.alloc.print(
         "{s} — opened {s}. Name the source files that are the single source of truth, and the surfaces that expose it.",
         .{ status_label, date },
     );
@@ -221,8 +220,7 @@ fn create(obj: std.json.Value, out: *lib.Out) !void {
         else => return lib.failErr(out, err, "creating the PRD"),
     };
 
-    const row = try std.fmt.allocPrint(
-        lib.alloc,
+    const row = try lib.alloc.print(
         "| [{s}]({s}-{s}.md) | {s} | {s} | {s} |",
         .{ next.number_text, next.number_text, slug, title, status_label, notes },
     );
@@ -396,9 +394,9 @@ fn status(obj: std.json.Value, out: *lib.Out) !void {
     var date_buf: [16]u8 = undefined;
     const date = doc.isoDate(@trunc(lib.nowSeconds()), &date_buf);
     const line = if (note.len > 0)
-        try std.fmt.allocPrint(lib.alloc, "{s} — {s}. {s}", .{ label, date, note })
+        try lib.alloc.print("{s} — {s}. {s}", .{ label, date, note })
     else
-        try std.fmt.allocPrint(lib.alloc, "{s} — {s}.", .{ label, date });
+        try lib.alloc.print("{s} — {s}.", .{ label, date });
 
     var updated: std.Io.Writer.Allocating = .init(lib.alloc);
     defer updated.deinit();

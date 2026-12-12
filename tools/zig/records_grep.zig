@@ -66,7 +66,7 @@ pub fn listNumbered(
 ) !void {
     const raw_names = lib.fsList(dir) catch "[]";
     const listing = std.json.parseFromSliceLeaky(std.json.Value, lib.alloc, raw_names, .{}) catch
-        return lib.fail(out, try std.fmt.allocPrint(lib.alloc, "could not read the {s} listing", .{dir}));
+        return lib.fail(out, try lib.alloc.print("could not read the {s} listing", .{dir}));
 
     const Row = struct { path: []const u8, title: []const u8, status: []const u8 };
     var rows: std.ArrayList(Row) = .empty;
@@ -80,7 +80,7 @@ pub fn listNumbered(
             const name = try lib.alloc.dupe(u8, item.string);
             try names.append(lib.alloc, name);
             if (!doc.isDocFile(name)) continue;
-            const path = try std.fmt.allocPrint(lib.alloc, "{s}/{s}", .{ dir, name });
+            const path = try lib.alloc.print("{s}/{s}", .{ dir, name });
             const header: ?[]const u8 = if (rows.items.len >= max_listed_reads) null else blk: {
                 const raw = lib.fsReadRange(path, 0, doc.header_read_bytes) catch break :blk null;
                 break :blk try lib.alloc.dupe(u8, raw);
@@ -120,8 +120,7 @@ pub fn listNumbered(
         try s.objectField("unread");
         try s.write(@as(u64, unread));
         try s.objectField("note");
-        try s.write(try std.fmt.allocPrint(
-            lib.alloc,
+        try s.write(try lib.alloc.print(
             "some {s} were listed without reading their status; open them individually",
             .{plural},
         ));
@@ -204,7 +203,7 @@ pub const NextRecord = struct { number: u32, number_text: []const u8, path: []co
 pub fn nextRecord(out: *lib.Out, dir: []const u8, slug: []const u8) !?NextRecord {
     const raw_names = lib.fsList(dir) catch "[]";
     const listing = std.json.parseFromSliceLeaky(std.json.Value, lib.alloc, raw_names, .{}) catch {
-        try lib.fail(out, try std.fmt.allocPrint(lib.alloc, "could not read the {s} listing", .{dir}));
+        try lib.fail(out, try lib.alloc.print("could not read the {s} listing", .{dir}));
         return null;
     };
     var names: std.ArrayList([]const u8) = .empty;
@@ -215,11 +214,11 @@ pub fn nextRecord(out: *lib.Out, dir: []const u8, slug: []const u8) !?NextRecord
         }
     }
     const number = doc.nextNumber(names.items);
-    const number_text = try std.fmt.allocPrint(lib.alloc, "{d:0>4}", .{number});
+    const number_text = try lib.alloc.print("{d:0>4}", .{number});
     return .{
         .number = number,
         .number_text = number_text,
-        .path = try std.fmt.allocPrint(lib.alloc, "{s}/{s}-{s}.md", .{ dir, number_text, slug }),
+        .path = try lib.alloc.print("{s}/{s}-{s}.md", .{ dir, number_text, slug }),
     };
 }
 
@@ -298,11 +297,11 @@ pub fn openNumbered(
     noun: []const u8,
 ) !void {
     const path = lib.str(obj, "path") catch
-        return lib.fail(out, try std.fmt.allocPrint(lib.alloc, "open needs the path of {s}", .{noun}));
+        return lib.fail(out, try lib.alloc.print("open needs the path of {s}", .{noun}));
     if (!doc.isPathIn(dir, path))
-        return lib.fail(out, try std.fmt.allocPrint(lib.alloc, "path must be a markdown file directly below {s}/", .{dir}));
+        return lib.fail(out, try lib.alloc.print("path must be a markdown file directly below {s}/", .{dir}));
     const raw = lib.fsRead(path) catch |err|
-        return lib.failErr(out, err, try std.fmt.allocPrint(lib.alloc, "opening {s}", .{noun}));
+        return lib.failErr(out, err, try lib.alloc.print("opening {s}", .{noun}));
     const text = try lib.alloc.dupe(u8, raw);
 
     var w = lib.writer(out);
@@ -390,9 +389,9 @@ pub fn renameRecord(
     noun: []const u8,
 ) !void {
     const path = lib.str(obj, "path") catch
-        return lib.fail(out, try std.fmt.allocPrint(lib.alloc, "rename needs the current path of {s}", .{noun}));
+        return lib.fail(out, try lib.alloc.print("rename needs the current path of {s}", .{noun}));
     if (!doc.isPathIn(dir, path))
-        return lib.fail(out, try std.fmt.allocPrint(lib.alloc, "path must be a markdown file directly below {s}/", .{dir}));
+        return lib.fail(out, try lib.alloc.print("path must be a markdown file directly below {s}/", .{dir}));
     const slug = lib.str(obj, "slug") catch
         return lib.fail(out, "rename needs the new filename stem in slug");
     if (!doc.isSlug(slug))
@@ -446,11 +445,11 @@ pub fn renameRecord(
     try s.endArray();
     try s.objectField("references_note");
     try s.write(if (!refs_ok)
-        try std.fmt.allocPrint(lib.alloc, "the reference scan failed, so this list is incomplete -- search {s}/ and the rest of the tree for the old name by hand", .{dir})
+        try lib.alloc.print("the reference scan failed, so this list is incomplete -- search {s}/ and the rest of the tree for the old name by hand", .{dir})
     else if (numbered)
-        try std.fmt.allocPrint(lib.alloc, "files inside {s}/ still naming the old filename; mentions elsewhere in the tree are outside this tool's grants, and a citation written as a bare number is not a filename and is never listed here -- the number did not change, so those citations still resolve", .{dir})
+        try lib.alloc.print("files inside {s}/ still naming the old filename; mentions elsewhere in the tree are outside this tool's grants, and a citation written as a bare number is not a filename and is never listed here -- the number did not change, so those citations still resolve", .{dir})
     else
-        try std.fmt.allocPrint(lib.alloc, "files inside {s}/ still naming the old record; mentions elsewhere in the tree are outside this tool's grants -- search for the old name there too", .{dir}));
+        try lib.alloc.print("files inside {s}/ still naming the old record; mentions elsewhere in the tree are outside this tool's grants -- search for the old name there too", .{dir}));
     try s.endObject();
     lib.commit(out, &w);
 }
@@ -460,8 +459,8 @@ pub fn renameRecord(
 /// changed concurrently, which leaves a renamed record with a stale index line
 /// rather than failing the move that already happened.
 fn renameInventoryLink(index_path: []const u8, old_stem: []const u8, new_stem: []const u8) !bool {
-    const old_link = try std.fmt.allocPrint(lib.alloc, "{s}.md", .{old_stem});
-    const new_link = try std.fmt.allocPrint(lib.alloc, "{s}.md", .{new_stem});
+    const old_link = try lib.alloc.print("{s}.md", .{old_stem});
+    const new_link = try lib.alloc.print("{s}.md", .{new_stem});
     const idx = try readIndex(index_path);
     if (std.mem.find(u8, idx.text, old_link) == null) return false;
     const size = std.mem.replacementSize(u8, idx.text, old_link, new_link);
@@ -509,7 +508,7 @@ pub fn collectRenameReferences(
         const full = if (doc.isUnder(dir, file.string))
             try lib.alloc.dupe(u8, file.string)
         else
-            try std.fmt.allocPrint(lib.alloc, "{s}/{s}", .{ dir, file.string });
+            try lib.alloc.print("{s}/{s}", .{ dir, file.string });
         if (std.mem.eql(u8, full, index_path)) continue;
         var seen = false;
         for (refs.items) |r| {

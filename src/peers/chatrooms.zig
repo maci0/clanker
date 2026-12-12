@@ -198,7 +198,7 @@ pub const Cursor = struct {
 
 fn subPath(arena: std.mem.Allocator, state_dir: []const u8, name: []const u8) ![]const u8 {
     if (state_dir.len == 0) return name;
-    return std.fmt.allocPrint(arena, "{s}/{s}", .{ state_dir, name });
+    return arena.print("{s}/{s}", .{ state_dir, name });
 }
 
 /// [chatrooms].rooms come from config.toml, which is operator-authored and not
@@ -815,7 +815,7 @@ fn metaPath(arena: std.mem.Allocator, state_dir: []const u8) ![]const u8 {
     // produce "/room_meta.json", which openat resolves at the filesystem root
     // instead of the working directory.
     if (state_dir.len == 0) return "room_meta.json";
-    return std.fmt.allocPrint(arena, "{s}/room_meta.json", .{state_dir});
+    return arena.print("{s}/room_meta.json", .{state_dir});
 }
 
 /// Every mutation of `room_meta.json` is read-modify-write: load the whole
@@ -1410,7 +1410,7 @@ pub fn writeCursor(base: std.Io.Dir, io: std.Io, gpa: std.mem.Allocator, state_d
     const path = if (state_dir.len == 0)
         cursor_path
     else
-        std.fmt.bufPrint(&path_buf, "{s}/{s}", .{ state_dir, cursor_path }) catch {
+        std.mem.print(&path_buf, "{s}/{s}", .{ state_dir, cursor_path }) catch {
             log.log(.warn, "[chat] inbox: {s}/{s} does not fit a path buffer; message {s} is re-injected next run", .{ state_dir, cursor_path, msg.id });
             return;
         };
@@ -1443,7 +1443,7 @@ fn makeId(arena: std.mem.Allocator, ts: i64) ![]const u8 {
     // processes the (id, from) pair and the room log's append order carry
     // the distinction the pid used to.
     const seq = id_counter.fetchAdd(1, .monotonic) +% 1;
-    return std.fmt.allocPrint(arena, "m{d}-{x}", .{ ts, seq });
+    return arena.print("m{d}-{x}", .{ ts, seq });
 }
 
 // ------------------------------------------------------------------- tests --
@@ -1495,7 +1495,7 @@ test "append + readHistory + listRooms round-trip" {
     // mode: peer-to-peer room text must not be world-readable under a wide
     // umask.
     const log_stat = try env.tmp.dir.statFile(io, log_path, .{});
-    try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @intFromEnum(log_stat.permissions)) & 0o777);
+    try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @backingInt(log_stat.permissions)) & 0o777);
 }
 
 test "append dedups a redelivered id even when an older text holds the id byte pattern" {
@@ -1671,7 +1671,7 @@ test "validMessageId holds the fragment alphabet makeId already speaks" {
     try std.testing.expect(!validMessageId("a b"));
     try std.testing.expect(!validMessageId("a/b"));
     try std.testing.expect(!validMessageId("../x"));
-    var too_long: [session_id.max_id_len + 1]u8 = .{'x'} ** (session_id.max_id_len + 1);
+    var too_long: [session_id.max_id_len + 1]u8 = @splat('x');
     try std.testing.expect(!validMessageId(&too_long));
     // The `ck_chat` boundary in `src/sandbox/host.zig` answers with this same
     // predicate, so the two must not drift into disagreeing about one id.
@@ -1702,9 +1702,9 @@ test "append trims to max_history and keeps the newest lines" {
         _ = try append(env.tmp.dir, io, std.testing.allocator, arena, "", &cfg, .{
             .room = "dev",
             .from = "test-clanker",
-            .text = try std.fmt.allocPrint(arena, "line {d}", .{i}),
+            .text = try arena.print("line {d}", .{i}),
             .ts = @as(i64, @intCast(i)),
-            .id = try std.fmt.allocPrint(arena, "m{d}", .{i}),
+            .id = try arena.print("m{d}", .{i}),
         });
     }
 
@@ -1736,7 +1736,7 @@ test "append still trims and dedups when the retained window exceeds 1 MiB" {
     // them already exceed the old fixed 1 MiB read cap, so the append read
     // truncated, the line count under-counted, the trim never ran, and the
     // log grew without bound past max_history.
-    const text = "x" ** 4096;
+    const text = &@as([4096]u8, @splat('x'));
     var i: usize = 0;
     while (i < 300) : (i += 1) {
         _ = try append(env.tmp.dir, io, std.testing.allocator, arena, "", &cfg, .{
@@ -1744,7 +1744,7 @@ test "append still trims and dedups when the retained window exceeds 1 MiB" {
             .from = "test-clanker",
             .text = text,
             .ts = @as(i64, @intCast(i + 1)),
-            .id = try std.fmt.allocPrint(arena, "m{d}", .{i}),
+            .id = try arena.print("m{d}", .{i}),
         });
     }
 
@@ -1861,7 +1861,7 @@ test "inbox cursor drains a capped same-timestamp burst without loss" {
 
     var i: usize = 0;
     while (i < inbox_limit + 2) : (i += 1) {
-        const id = try std.fmt.allocPrint(arena, "burst-{d}", .{i});
+        const id = try arena.print("burst-{d}", .{i});
         _ = try append(env.tmp.dir, io, std.testing.allocator, arena, "", &cfg, .{
             .room = "dev",
             .from = "peer",
@@ -2061,7 +2061,7 @@ test "messages from concurrent senders are all kept" {
             const arena = arena_state.allocator();
             var i: usize = 0;
             while (i < per_sender) : (i += 1) {
-                const id = std.fmt.allocPrint(arena, "s{d}-{d}", .{ self.id, i }) catch return;
+                const id = arena.print("s{d}-{d}", .{ self.id, i }) catch return;
                 _ = append(self.dir, self.io, self.gpa, arena, "state", self.cfg, .{
                     .room = "dev",
                     .from = "tester",
@@ -2167,13 +2167,13 @@ test "the cooldown table refuses what it cannot hold instead of truncating" {
     defer resetCooldowns(io);
 
     const now = std.Io.Timestamp.now(io, .awake).nanoseconds;
-    const too_long = "p" ** (max_cooldown_name + 1);
+    const too_long = &@as([max_cooldown_name + 1]u8, @splat('p'));
     try std.testing.expectEqual(@as(i64, 0), recordFailure(io, too_long, now));
     try std.testing.expect(!inCooldown(io, too_long));
 
     var buf: [16]u8 = undefined;
     for (0..max_cooldown_peers) |i| {
-        const name = try std.fmt.bufPrint(&buf, "peer-{d}", .{i});
+        const name = try std.mem.print(&buf, "peer-{d}", .{i});
         try std.testing.expectEqual(@as(i64, 5), recordFailure(io, name, now));
     }
     try std.testing.expectEqual(@as(i64, 0), recordFailure(io, "one-too-many", now));
@@ -2293,13 +2293,13 @@ test "pins stay bounded and a missing meta file is not an error" {
 
     var i: usize = 0;
     while (i < max_pins_per_room + 5) : (i += 1) {
-        _ = try togglePin(env.tmp.dir, io, std.testing.allocator, arena, "", "dev", try std.fmt.allocPrint(arena, "m{d}", .{i}));
+        _ = try togglePin(env.tmp.dir, io, std.testing.allocator, arena, "", "dev", try arena.print("m{d}", .{i}));
     }
     const pins = (try getPins(env.tmp.dir, io, arena, "", "dev")).?;
     try std.testing.expectEqual(max_pins_per_room, pins.len);
     // Oldest dropped, newest kept.
     try std.testing.expectEqualStrings("m5", pins[0]);
-    try std.testing.expectEqualStrings(try std.fmt.allocPrint(arena, "m{d}", .{max_pins_per_room + 4}), pins[pins.len - 1]);
+    try std.testing.expectEqualStrings(try arena.print("m{d}", .{max_pins_per_room + 4}), pins[pins.len - 1]);
 }
 
 test "serialiseMessage scales past the former 64 KiB stack buffer" {

@@ -179,7 +179,7 @@ fn readByLine(out: *lib.Out, path: []const u8, start_line: usize, count: usize, 
             // Built as a string first: print writes raw text, which is right
             // for a number and produces an unquoted value for a message.
             var nbuf: [160]u8 = undefined;
-            const msg = std.fmt.bufPrint(&nbuf, "the file has {d} line(s), so line {d} is past its end", .{ total, first }) catch
+            const msg = std.mem.print(&nbuf, "the file has {d} line(s), so line {d} is past its end", .{ total, first }) catch
                 "that line is past the end of the file";
             try s.write(msg);
         } else {

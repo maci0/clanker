@@ -59,21 +59,21 @@ fn isImproveLog(name: []const u8) bool {
 fn removable(state_dir: []const u8, path: []const u8) bool {
     if (std.mem.find(u8, path, "..") != null) return false;
     var buf: [512]u8 = undefined;
-    const staging_prefix = std.fmt.bufPrint(&buf, "{s}/staging/imp-", .{state_dir}) catch return false;
+    const staging_prefix = std.mem.print(&buf, "{s}/staging/imp-", .{state_dir}) catch return false;
     if (std.mem.startsWith(u8, path, staging_prefix)) {
         return isImpId(path[staging_prefix.len - "imp-".len ..]);
     }
     var buf2: [512]u8 = undefined;
-    const runs_prefix = std.fmt.bufPrint(&buf2, "{s}/runs/", .{state_dir}) catch return false;
+    const runs_prefix = std.mem.print(&buf2, "{s}/runs/", .{state_dir}) catch return false;
     if (std.mem.startsWith(u8, path, runs_prefix)) return isRunGraph(path[runs_prefix.len..]);
     var buf3: [512]u8 = undefined;
-    const logs_prefix = std.fmt.bufPrint(&buf3, "{s}/logs/", .{state_dir}) catch return false;
+    const logs_prefix = std.mem.print(&buf3, "{s}/logs/", .{state_dir}) catch return false;
     if (std.mem.startsWith(u8, path, logs_prefix)) return isImproveLog(path[logs_prefix.len..]);
     var buf4: [512]u8 = undefined;
-    const locks_prefix = std.fmt.bufPrint(&buf4, "{s}/locks/", .{state_dir}) catch return false;
+    const locks_prefix = std.mem.print(&buf4, "{s}/locks/", .{state_dir}) catch return false;
     if (std.mem.startsWith(u8, path, locks_prefix)) return isCasLock(path[locks_prefix.len..]);
     var buf5: [512]u8 = undefined;
-    const spills_prefix = std.fmt.bufPrint(&buf5, "{s}/spills/", .{state_dir}) catch return false;
+    const spills_prefix = std.mem.print(&buf5, "{s}/spills/", .{state_dir}) catch return false;
     if (std.mem.startsWith(u8, path, spills_prefix)) {
         // `<session>/<id>.txt`, one level deep and no deeper: the session
         // segment is checked with the same rule the guest writes under, so a
@@ -121,10 +121,10 @@ fn dirSize(a: std.mem.Allocator, path: []const u8) u64 {
                 const name = item.string;
                 if (name.len == 0) continue;
                 if (name[name.len - 1] == '/') {
-                    const sub = std.fmt.allocPrint(a, "{s}/{s}", .{ path, name[0 .. name.len - 1] }) catch continue;
+                    const sub = a.print("{s}/{s}", .{ path, name[0 .. name.len - 1] }) catch continue;
                     total += dirSize(a, sub);
                 } else {
-                    const sub = std.fmt.allocPrint(a, "{s}/{s}", .{ path, name }) catch continue;
+                    const sub = a.print("{s}/{s}", .{ path, name }) catch continue;
                     const st = lib.fsStat(sub) catch continue;
                     const sv = std.json.parseFromSliceLeaky(std.json.Value, a, st, .{}) catch continue;
                     if (sv == .object) {
@@ -161,7 +161,7 @@ fn scan(a: std.mem.Allocator, state_dir: []const u8) []const Candidate {
     var out: std.ArrayList(Candidate) = .empty;
 
     // Orphaned staging directories.
-    const staging_rel = std.fmt.allocPrint(a, "{s}/staging", .{state_dir}) catch return &.{};
+    const staging_rel = a.print("{s}/staging", .{state_dir}) catch return &.{};
     const staging_listing = lib.fsList(staging_rel) catch "";
     if (staging_listing.len > 0) {
         const entries = std.json.parseFromSliceLeaky(std.json.Value, a, staging_listing, .{}) catch null;
@@ -172,7 +172,7 @@ fn scan(a: std.mem.Allocator, state_dir: []const u8) []const Candidate {
                     var name = item.string;
                     if (name.len > 0 and name[name.len - 1] == '/') name = name[0 .. name.len - 1];
                     if (!isImpId(name)) continue;
-                    const rel = std.fmt.allocPrint(a, "{s}/{s}", .{ staging_rel, name }) catch continue;
+                    const rel = a.print("{s}/{s}", .{ staging_rel, name }) catch continue;
                     out.append(a, .{
                         .path = rel,
                         .bytes = dirSize(a, rel),
@@ -201,7 +201,7 @@ fn scan(a: std.mem.Allocator, state_dir: []const u8) []const Candidate {
 /// names carry no order for a newest-N rule to sort by. A file whose stat
 /// cannot be read is left alone rather than treated as ancient.
 fn collectAgedSpills(a: std.mem.Allocator, state_dir: []const u8, out: *std.ArrayList(Candidate)) void {
-    const root = std.fmt.allocPrint(a, "{s}/spills", .{state_dir}) catch return;
+    const root = a.print("{s}/spills", .{state_dir}) catch return;
     const raw = lib.fsList(root) catch return;
     const sessions = std.json.parseFromSliceLeaky(std.json.Value, a, raw, .{}) catch return;
     if (sessions != .array) return;
@@ -215,14 +215,14 @@ fn collectAgedSpills(a: std.mem.Allocator, state_dir: []const u8, out: *std.Arra
         session = session[0 .. session.len - 1];
         if (!session_id.validSessionId(session)) continue;
 
-        const dir = std.fmt.allocPrint(a, "{s}/{s}", .{ root, session }) catch continue;
+        const dir = a.print("{s}/{s}", .{ root, session }) catch continue;
         const listing = lib.fsList(dir) catch continue;
         const names = std.json.parseFromSliceLeaky(std.json.Value, a, listing, .{}) catch continue;
         if (names != .array) continue;
         for (names.array.items) |item| {
             if (item != .string) continue;
             if (!spill_logic.isSpillFileName(item.string)) continue;
-            const path = std.fmt.allocPrint(a, "{s}/{s}", .{ dir, item.string }) catch continue;
+            const path = a.print("{s}/{s}", .{ dir, item.string }) catch continue;
             const st = lib.fsStat(path) catch continue;
             const sv = std.json.parseFromSliceLeaky(std.json.Value, a, st, .{}) catch continue;
             if (sv != .object) continue;
@@ -253,7 +253,7 @@ fn collectAgedSpills(a: std.mem.Allocator, state_dir: []const u8, out: *std.Arra
 /// A record that cannot be read is left alone. Treating it as timestamp zero
 /// would date it to 1970 and sweep the whole directory, live locks included.
 fn collectAgedLocks(a: std.mem.Allocator, state_dir: []const u8, out: *std.ArrayList(Candidate)) void {
-    const rel = std.fmt.allocPrint(a, "{s}/locks", .{state_dir}) catch return;
+    const rel = a.print("{s}/locks", .{state_dir}) catch return;
     const raw = lib.fsList(rel) catch return;
     const names = std.json.parseFromSliceLeaky(std.json.Value, a, raw, .{}) catch return;
     if (names != .array) return;
@@ -263,7 +263,7 @@ fn collectAgedLocks(a: std.mem.Allocator, state_dir: []const u8, out: *std.Array
         if (item != .string) continue;
         const name = item.string;
         if (!std.mem.endsWith(u8, name, ".lock")) continue;
-        const path = std.fmt.allocPrint(a, "{s}/{s}", .{ rel, name }) catch continue;
+        const path = a.print("{s}/{s}", .{ rel, name }) catch continue;
         const record = lib.fsRead(path) catch continue;
         // The rule itself is in the shared record module, where `zig build
         // test` can reach it: a guest carries no test block, and this decision
@@ -286,21 +286,21 @@ fn collectOldest(
     kind: Candidate.Kind,
     out: *std.ArrayList(Candidate),
 ) void {
-    const rel = std.fmt.allocPrint(a, "{s}/{s}", .{ state_dir, sub }) catch return;
+    const rel = a.print("{s}/{s}", .{ state_dir, sub }) catch return;
     const names = namesMatching(a, rel, match);
     if (names.len <= keep) return;
     for (names[0 .. names.len - keep]) |name| {
-        const path = std.fmt.allocPrint(a, "{s}/{s}", .{ rel, name }) catch continue;
+        const path = a.print("{s}/{s}", .{ rel, name }) catch continue;
         const size = dirSize(a, path);
         out.append(a, .{ .path = path, .bytes = size, .kind = kind }) catch continue;
     }
 }
 
 fn human(buf: []u8, bytes: u64) []const u8 {
-    if (bytes >= 1024 * 1024 * 1024) return std.fmt.bufPrint(buf, "{d:.1} GB", .{@as(f64, @floatFromInt(bytes)) / (1024.0 * 1024.0 * 1024.0)}) catch "?";
-    if (bytes >= 1024 * 1024) return std.fmt.bufPrint(buf, "{d:.1} MB", .{@as(f64, @floatFromInt(bytes)) / (1024.0 * 1024.0)}) catch "?";
-    if (bytes >= 1024) return std.fmt.bufPrint(buf, "{d} KB", .{bytes / 1024}) catch "?";
-    return std.fmt.bufPrint(buf, "{d} B", .{bytes}) catch "?";
+    if (bytes >= 1024 * 1024 * 1024) return std.mem.print(buf, "{d:.1} GB", .{@as(f64, @floatFromInt(bytes)) / (1024.0 * 1024.0 * 1024.0)}) catch "?";
+    if (bytes >= 1024 * 1024) return std.mem.print(buf, "{d:.1} MB", .{@as(f64, @floatFromInt(bytes)) / (1024.0 * 1024.0)}) catch "?";
+    if (bytes >= 1024) return std.mem.print(buf, "{d} KB", .{bytes / 1024}) catch "?";
+    return std.mem.print(buf, "{d} B", .{bytes}) catch "?";
 }
 
 const quips = [_][]const u8{
@@ -390,13 +390,13 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
     }
 
     var hbuf: [32]u8 = undefined;
-    try text.appendSlice(a, try std.fmt.allocPrint(a, "{s}\n\n", .{quip(candidates.len)}));
-    try text.appendSlice(a, try std.fmt.allocPrint(a, "{s} reclaimable\n", .{human(&hbuf, total)}));
-    if (staging_n > 0) try text.appendSlice(a, try std.fmt.allocPrint(a, "  {d} orphaned staging director{s} (a killed improve run leaves its copy behind)\n", .{ staging_n, if (staging_n == 1) @as([]const u8, "y") else "ies" }));
-    if (runs_n > 0) try text.appendSlice(a, try std.fmt.allocPrint(a, "  {d} run graphs beyond the newest {d}\n", .{ runs_n, keep_runs }));
-    if (logs_n > 0) try text.appendSlice(a, try std.fmt.allocPrint(a, "  {d} improve logs beyond the newest {d}\n", .{ logs_n, keep_logs }));
-    if (locks_n > 0) try text.appendSlice(a, try std.fmt.allocPrint(a, "  {d} compare-and-swap lock file{s} unused for {d}h (the target is gone or was never rewritten)\n", .{ locks_n, if (locks_n == 1) @as([]const u8, "") else "s", @divTrunc(keep_lock_ms, 60 * 60 * 1000) }));
-    if (spills_n > 0) try text.appendSlice(a, try std.fmt.allocPrint(a, "  {d} spilled tool result{s} older than {d}h (the run that could ask for them is over)\n", .{ spills_n, if (spills_n == 1) @as([]const u8, "") else "s", @divTrunc(spill_logic.keep_spill_ms, 60 * 60 * 1000) }));
+    try text.appendSlice(a, try a.print("{s}\n\n", .{quip(candidates.len)}));
+    try text.appendSlice(a, try a.print("{s} reclaimable\n", .{human(&hbuf, total)}));
+    if (staging_n > 0) try text.appendSlice(a, try a.print("  {d} orphaned staging director{s} (a killed improve run leaves its copy behind)\n", .{ staging_n, if (staging_n == 1) @as([]const u8, "y") else "ies" }));
+    if (runs_n > 0) try text.appendSlice(a, try a.print("  {d} run graphs beyond the newest {d}\n", .{ runs_n, keep_runs }));
+    if (logs_n > 0) try text.appendSlice(a, try a.print("  {d} improve logs beyond the newest {d}\n", .{ logs_n, keep_logs }));
+    if (locks_n > 0) try text.appendSlice(a, try a.print("  {d} compare-and-swap lock file{s} unused for {d}h (the target is gone or was never rewritten)\n", .{ locks_n, if (locks_n == 1) @as([]const u8, "") else "s", @divTrunc(keep_lock_ms, 60 * 60 * 1000) }));
+    if (spills_n > 0) try text.appendSlice(a, try a.print("  {d} spilled tool result{s} older than {d}h (the run that could ask for them is over)\n", .{ spills_n, if (spills_n == 1) @as([]const u8, "") else "s", @divTrunc(spill_logic.keep_spill_ms, 60 * 60 * 1000) }));
 
     if (!apply) {
         try text.appendSlice(a, "\nNothing was deleted. Re-run with --yes to remove it.\n");
@@ -433,14 +433,14 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
         removed += c.bytes;
     }
     const closing = quip(candidates.len + 1);
-    try text.appendSlice(a, try std.fmt.allocPrint(a, "\n{s}\nRemoved {s}.", .{ closing, human(&hbuf, removed) }));
+    try text.appendSlice(a, try a.print("\n{s}\nRemoved {s}.", .{ closing, human(&hbuf, removed) }));
 
     var said: [256]u8 = undefined;
-    if (std.fmt.bufPrint(&said, "{s} Was {s} on floor. Is clean now.", .{ closing, human(&hbuf, removed) })) |line| {
+    if (std.mem.print(&said, "{s} Was {s} on floor. Is clean now.", .{ closing, human(&hbuf, removed) })) |line| {
         announce(a, line);
     } else |_| {}
 
-    if (failed > 0) try text.appendSlice(a, try std.fmt.allocPrint(a, " {d} could not be removed.", .{failed}));
+    if (failed > 0) try text.appendSlice(a, try a.print(" {d} could not be removed.", .{failed}));
     try text.appendSlice(a, "\n");
     return lib.okText(out, text.items);
 }

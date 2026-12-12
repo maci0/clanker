@@ -88,7 +88,7 @@ pub fn findTier2(
     environ_map: *const std.process.Environ.Map,
     name: []const u8,
 ) ?[]const u8 {
-    const exe = std.fmt.allocPrint(arena, "clanker-{s}", .{name}) catch return null;
+    const exe = arena.print("clanker-{s}", .{name}) catch return null;
     // Reject names that could escape the executable-name shape; a plugin is
     // a bare word by construction (parse rejects multi-word commands), so
     // this is defense in depth for the PATH walk below.
@@ -100,12 +100,12 @@ pub fn findTier2(
         var it = std.mem.splitScalar(u8, path_var, ':');
         while (it.next()) |dir_name| {
             if (dir_name.len == 0) continue;
-            const candidate = std.fmt.allocPrint(arena, "{s}/{s}", .{ dir_name, exe }) catch continue;
+            const candidate = arena.print("{s}/{s}", .{ dir_name, exe }) catch continue;
             if (executable(io, candidate)) return candidate;
         }
     }
     if (environ_map.get("HOME")) |home| {
-        const candidate = std.fmt.allocPrint(arena, "{s}/.clanker/plugins/{s}", .{ home, exe }) catch return null;
+        const candidate = arena.print("{s}/.clanker/plugins/{s}", .{ home, exe }) catch return null;
         if (executable(io, candidate)) return candidate;
     }
     return null;
@@ -154,7 +154,7 @@ test "a PATH binary is discovered but not run until the enabled-list names it" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     const atomic_write = @import("../util/atomic_write.zig");
-    const mode_755: std.Io.File.Permissions = @enumFromInt(@as(std.posix.mode_t, 0o755));
+    const mode_755: std.Io.File.Permissions = @fromBackingInt(@intCast(@as(std.posix.mode_t, 0o755)));
     atomic_write.writeFilePerms(io, tmp.dir, "clanker-myreport", "#!/bin/sh\nexit 0\n", mode_755) catch
         return error.SkipZigTest;
 

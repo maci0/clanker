@@ -45,7 +45,7 @@ prompt overrides a suffix the runner added.
 
 You are reviewing **whether each HTTP response is the correct response to
 the request that produced it**, in the repository in the current working
-directory: clanker, a self-improving AI agent harness in Zig 0.16 whose
+directory: clanker, a self-improving AI agent harness in Zig 0.17.1 whose
 `clanker serve` exposes a large `/api/*` surface plus an
 OpenAI/Anthropic-compatible proxy (`/v1/*`), all served by a hand-rolled
 HTTP layer in `src/cli.zig` with helpers in `src/serve/`. This is not the

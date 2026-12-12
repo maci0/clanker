@@ -121,7 +121,7 @@ pub fn validTzOffset(minutes: i32) bool {
 /// The accepted range as text, so the refusal names the bound that is in force
 /// instead of a hand-copied one.
 pub fn tzOffsetRangeMessage(gpa: std.mem.Allocator) ![]const u8 {
-    return std.fmt.allocPrint(gpa, "tz_offset_minutes out of range (-{d}..+{d})", .{
+    return gpa.print("tz_offset_minutes out of range (-{d}..+{d})", .{
         cron.max_tz_offset_minutes, cron.max_tz_offset_minutes,
     });
 }
@@ -154,7 +154,7 @@ pub fn nextId(arena: std.mem.Allocator, ids: []const []const u8) ![]const u8 {
         const n = std.fmt.parseInt(u32, id["sch-".len..], 10) catch continue;
         if (n > highest) highest = n;
     }
-    return std.fmt.allocPrint(arena, "sch-{d}", .{highest +| 1});
+    return arena.print("sch-{d}", .{highest +| 1});
 }
 
 /// The entry an `add` would duplicate, or null. Identity is the logical job:
@@ -221,13 +221,13 @@ test "the shared record shapes carry the fields both writers of the files need" 
         "ts",      "id", "cron",        "task", "trigger", "due_at",
         "skipped", "ok", "duration_ms", "err",
     };
-    try std.testing.expectEqual(entry_fields.len, @typeInfo(Entry).@"struct".fields.len);
-    inline for (entry_fields, @typeInfo(Entry).@"struct".fields) |want, field| {
-        try std.testing.expectEqualStrings(want, field.name);
+    try std.testing.expectEqual(entry_fields.len, @typeInfo(Entry).@"struct".field_names.len);
+    inline for (entry_fields, @typeInfo(Entry).@"struct".field_names) |want, field| {
+        try std.testing.expectEqualStrings(want, field);
     }
-    try std.testing.expectEqual(record_fields.len, @typeInfo(Record).@"struct".fields.len);
-    inline for (record_fields, @typeInfo(Record).@"struct".fields) |want, field| {
-        try std.testing.expectEqualStrings(want, field.name);
+    try std.testing.expectEqual(record_fields.len, @typeInfo(Record).@"struct".field_names.len);
+    inline for (record_fields, @typeInfo(Record).@"struct".field_names) |want, field| {
+        try std.testing.expectEqualStrings(want, field);
     }
 
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
@@ -272,7 +272,7 @@ test "validId matches the session-id alphabet" {
     try std.testing.expect(!validId("../etc"));
     try std.testing.expect(!validId("sch/1"));
     try std.testing.expect(!validId("sch 1"));
-    try std.testing.expect(!validId("x" ** 65));
+    try std.testing.expect(!validId(&@as([65]u8, @splat('x'))));
     try std.testing.expect(!validId("-foo"));
 }
 
@@ -312,7 +312,7 @@ test "the range message names the bound in force" {
     defer arena_state.deinit();
     var buf: [64]u8 = undefined;
     const msg = try tzOffsetRangeMessage(arena_state.allocator());
-    const want = try std.fmt.bufPrint(&buf, "-{d}..+{d}", .{ cron.max_tz_offset_minutes, cron.max_tz_offset_minutes });
+    const want = try std.mem.print(&buf, "-{d}..+{d}", .{ cron.max_tz_offset_minutes, cron.max_tz_offset_minutes });
     try std.testing.expect(std.mem.indexOf(u8, msg, want) != null);
 }
 
@@ -332,7 +332,7 @@ test "nextRun omits disabled, junk, and never-firing specs" {
 test "validateTask trims, refuses empty, and caps length" {
     try std.testing.expectEqualStrings("hi", try validateTask("  hi\n"));
     try std.testing.expectError(TaskError.TaskEmpty, validateTask("   "));
-    const huge = "x" ** (max_task_bytes + 1);
+    const huge = &@as([max_task_bytes + 1]u8, @splat('x'));
     try std.testing.expectError(TaskError.TaskTooLong, validateTask(huge));
 }
 
@@ -409,6 +409,6 @@ test "firstFire refuses a spec that never comes around" {
     try std.testing.expectEqual(@as(?i64, null), firstFire("0 0 30 2 *", now, 0));
     try std.testing.expectEqual(@as(?i64, null), firstFire("not a spec", now, 0));
     // A pathologically long spec is rejected before the parser sees it.
-    const too_long = "*" ++ "x" ** (max_cron_spec_bytes + 1);
+    const too_long = "*" ++ &@as([max_cron_spec_bytes + 1]u8, @splat('x'));
     try std.testing.expectEqual(@as(?i64, null), firstFire(too_long, now, 0));
 }

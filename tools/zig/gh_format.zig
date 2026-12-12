@@ -26,7 +26,7 @@ fn append(out: *std.ArrayList(u8), gpa: std.mem.Allocator, s: []const u8) !void 
 
 fn appendInt(out: *std.ArrayList(u8), gpa: std.mem.Allocator, n: i64) !void {
     var buf: [24]u8 = undefined;
-    try append(out, gpa, std.fmt.bufPrint(&buf, "{d}", .{n}) catch "?");
+    try append(out, gpa, std.mem.print(&buf, "{d}", .{n}) catch "?");
 }
 
 /// A string field, or "" for absent, null, or a non-string.
@@ -240,7 +240,7 @@ pub fn isoFromUnix(buf: *[20]u8, secs: i64) ?[]const u8 {
     const year_day = es.getEpochDay().calculateYearDay();
     const month_day = year_day.calculateMonthDay();
     const day_secs = es.getDaySeconds();
-    return std.fmt.bufPrint(buf, "{d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}Z", .{
+    return std.mem.print(buf, "{d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}Z", .{
         year_day.year,
         month_day.month.numeric(),
         month_day.day_index + 1,
@@ -260,23 +260,23 @@ pub fn statusMessage(gpa: std.mem.Allocator, url: []const u8, status: u16, body:
         if (reset_epoch) |secs| {
             var buf: [20]u8 = undefined;
             if (isoFromUnix(&buf, secs)) |iso| {
-                return std.fmt.allocPrint(gpa, "GitHub rate limit exhausted; resets at {s}", .{iso});
+                return gpa.print("GitHub rate limit exhausted; resets at {s}", .{iso});
             }
         }
         return gpa.dupe(u8, "GitHub rate limit exhausted");
     }
     return switch (status) {
-        404 => std.fmt.allocPrint(gpa, "not found: {s}", .{url}),
+        404 => gpa.print("not found: {s}", .{url}),
         401 => gpa.dupe(u8, "GITHUB_TOKEN rejected by GitHub (401); the token is invalid or expired"),
         // A 403 without a rate-limit body is a permission answer: a private
         // repository the token cannot see, or SAML/SSO not authorized.
-        403 => std.fmt.allocPrint(gpa, "forbidden: {s} (token lacks access, or SSO is not authorized)", .{url}),
+        403 => gpa.print("forbidden: {s} (token lacks access, or SSO is not authorized)", .{url}),
         else => blk: {
             const msg = apiMessage(body);
             if (msg.len > 0) {
-                break :blk std.fmt.allocPrint(gpa, "{s}: HTTP {d}: {s}", .{ url, status, msg });
+                break :blk gpa.print("{s}: HTTP {d}: {s}", .{ url, status, msg });
             }
-            break :blk std.fmt.allocPrint(gpa, "{s}: HTTP {d}", .{ url, status });
+            break :blk gpa.print("{s}: HTTP {d}", .{ url, status });
         },
     };
 }

@@ -1,5 +1,3 @@
-diff --git a/src/Cell.zig b/src/Cell.zig
-index b496a0e..65c810e 100644
 --- a/src/Cell.zig
 +++ b/src/Cell.zig
 @@ -1,10 +1,15 @@
@@ -18,11 +16,9 @@ index b496a0e..65c810e 100644
  default: bool = false,
  /// Set to true if this cell is the last cell printed in a row before wrap. Vaxis will determine if
  /// it should rely on the terminal's autowrap feature which can help with primary screen resizes
-diff --git a/src/Loop.zig b/src/Loop.zig
-index 7906358..b854520 100644
 --- a/src/Loop.zig
 +++ b/src/Loop.zig
-@@ -269,7 +269,8 @@ pub fn handleEventGeneric(self: anytype, vx: *Vaxis, cache: *GraphemeCache, Even
+@@ -351,7 +351,8 @@
                          return self.postEvent(.{ .key_release = mut_key });
                      }
                  },
@@ -32,7 +28,7 @@ index 7906358..b854520 100644
                      std.Io.futexWake(vx.io, std.atomic.Value(u32), &vx.query_futex, 10);
                      vx.queries_done.store(true, .unordered);
                  },
-@@ -406,6 +407,15 @@ pub fn handleEventGeneric(self: anytype, vx: *Vaxis, cache: *GraphemeCache, Even
+@@ -471,6 +472,15 @@
                      log.info("pixel mouse capability detected", .{});
                      vx.caps.sgr_pixels = true;
                  },
@@ -48,9 +44,9 @@ index 7906358..b854520 100644
                  .cap_color_scheme_updates => {
                      log.info("color_scheme_updates capability detected", .{});
                      vx.caps.color_scheme_updates = true;
-@@ -414,7 +424,8 @@ pub fn handleEventGeneric(self: anytype, vx: *Vaxis, cache: *GraphemeCache, Even
-                     log.info("multi cursor capability detected", .{});
-                     vx.caps.multi_cursor = true;
+@@ -483,7 +493,8 @@
+                     log.info("program status capability detected", .{});
+                     vx.caps.program_status = true;
                  },
 -                .cap_da1 => {
 +                .cap_da1 => |da1| {
@@ -58,11 +54,9 @@ index 7906358..b854520 100644
                      std.Io.futexWake(vx.io, std.atomic.Value(u32), &vx.query_futex, 10);
                      vx.queries_done.store(true, .unordered);
                  },
-diff --git a/src/Parser.zig b/src/Parser.zig
-index d16f1a2..b7d42e0 100644
 --- a/src/Parser.zig
 +++ b/src/Parser.zig
-@@ -2,6 +2,7 @@ const std = @import("std");
+@@ -2,6 +2,7 @@
  const testing = std.testing;
  const Color = @import("Cell.zig").Color;
  const Event = @import("event.zig").Event;
@@ -70,7 +64,7 @@ index d16f1a2..b7d42e0 100644
  const Key = @import("Key.zig");
  const Mouse = @import("Mouse.zig");
  const uucode = @import("uucode");
-@@ -356,6 +357,25 @@ inline fn parseCsi(input: []const u8, text_buf: []u8) Result {
+@@ -411,6 +412,25 @@
      const null_event: Result = .{ .event = null, .n = sequence.len };
  
      const final = sequence[sequence.len - 1];
@@ -93,10 +87,10 @@ index d16f1a2..b7d42e0 100644
 +        };
 +    }
 +
-     switch (final) {
-         'A', 'B', 'C', 'D', 'E', 'F', 'H', 'P', 'Q', 'R', 'S' => {
-             // Legacy keys
-@@ -504,7 +524,18 @@ inline fn parseCsi(input: []const u8, text_buf: []u8) Result {
+     if (final == 'R') report: {
+         const pending = cursor_position_requests orelse break :report;
+         if (pending.pending() == 0) break :report;
+@@ -578,7 +598,18 @@
              // Primary DA (CSI ? Pm c)
              std.debug.assert(sequence.len >= 4); // ESC [ ? c == 4 bytes
              switch (input[2]) {
@@ -116,25 +110,25 @@ index d16f1a2..b7d42e0 100644
                  else => return null_event,
              }
          },
-@@ -1221,7 +1252,7 @@ test "parse(csi): primary da" {
+@@ -1417,12 +1448,69 @@
      const input = "\x1b[?c";
-     const result = parseCsi(input, &buf);
+     const result = parseCsi(input, &buf, null);
      const expected: Result = .{
 -        .event = .cap_da1,
 +        .event = .{ .cap_da1 = .{} },
          .n = input.len,
      };
  
-@@ -1229,6 +1260,63 @@ test "parse(csi): primary da" {
+     try testing.expectEqual(expected.n, result.n);
      try testing.expectEqual(expected.event, result.event);
- }
- 
++}
++
 +test "parse(csi): primary da reports the sixel attribute" {
 +    var buf: [1]u8 = undefined;
 +    // xterm with sixel compiled in: attribute 4 among the others.
 +    {
 +        const input = "\x1b[?62;4;6;9;22c";
-+        const result = parseCsi(input, &buf);
++        const result = parseCsi(input, &buf, null);
 +        try testing.expectEqual(input.len, result.n);
 +        try testing.expect(result.event.?.cap_da1.sixel);
 +    }
@@ -142,14 +136,14 @@ index d16f1a2..b7d42e0 100644
 +    // a 4: the attributes are whole numbers, not digits.
 +    {
 +        const input = "\x1b[?62;14;40;22c";
-+        const result = parseCsi(input, &buf);
++        const result = parseCsi(input, &buf, null);
 +        try testing.expectEqual(input.len, result.n);
 +        try testing.expect(!result.event.?.cap_da1.sixel);
 +    }
 +    // A single bare attribute.
 +    {
 +        const input = "\x1b[?4c";
-+        const result = parseCsi(input, &buf);
++        const result = parseCsi(input, &buf, null);
 +        try testing.expect(result.event.?.cap_da1.sixel);
 +    }
 +}
@@ -158,7 +152,7 @@ index d16f1a2..b7d42e0 100644
 +    var buf: [1]u8 = undefined;
 +    {
 +        const input = "\x1b[?2;0;800;480S";
-+        const result = parseCsi(input, &buf);
++        const result = parseCsi(input, &buf, null);
 +        const expected: Result = .{
 +            .event = .{ .cap_sixel_geometry = .{ .width = 800, .height = 480 } },
 +            .n = input.len,
@@ -174,26 +168,30 @@ index d16f1a2..b7d42e0 100644
 +        "\x1b[?1;0;800;480S",
 +        "\x1b[?2;0S",
 +    }) |input| {
-+        const result = parseCsi(input, &buf);
++        const result = parseCsi(input, &buf, null);
 +        try testing.expectEqual(input.len, result.n);
 +        try testing.expectEqual(@as(?Event, null), result.event);
 +    }
 +    // The plain F4 key shares the final byte and must still parse as a key.
 +    {
 +        const input = "\x1b[1;2S";
-+        const result = parseCsi(input, &buf);
++        const result = parseCsi(input, &buf, null);
 +        try testing.expectEqual(Key.f4, result.event.?.key_press.codepoint);
 +    }
-+}
-+
+ }
+ 
  test "parse(csi): dsr" {
-     var buf: [1]u8 = undefined;
-     {
-diff --git a/src/Vaxis.zig b/src/Vaxis.zig
-index 47aa49b..997d1c2 100644
+@@ -1689,5 +1777,5 @@
+     try testing.expectEqual(10, result.n);
+     try testing.expectEqual(@as(?Event, .cap_program_status), result.event);
+     const rest = try parser.parse(input[result.n..], null);
+-    try testing.expectEqual(@as(?Event, .cap_da1), rest.event);
+-}
++    try testing.expectEqual(@as(?Event, .{ .cap_da1 = .{} }), rest.event);
++}
 --- a/src/Vaxis.zig
 +++ b/src/Vaxis.zig
-@@ -13,6 +13,7 @@ const Screen = @import("Screen.zig");
+@@ -13,6 +13,7 @@
  const Cursor = Screen.Cursor;
  const unicode = @import("unicode.zig");
  const Window = @import("Window.zig");
@@ -201,7 +199,7 @@ index 47aa49b..997d1c2 100644
  
  const Hyperlink = Cell.Hyperlink;
  const KittyFlags = Key.KittyFlags;
-@@ -32,6 +33,10 @@ const log = std.log.scoped(.vaxis);
+@@ -32,6 +33,10 @@
  pub const Capabilities = struct {
      kitty_keyboard: bool = false,
      kitty_graphics: bool = false,
@@ -212,8 +210,8 @@ index 47aa49b..997d1c2 100644
      no_color: bool = false,
      rgb: bool = false,
      unicode: gwidth.Method = .wcwidth,
-@@ -42,6 +47,29 @@ pub const Capabilities = struct {
-     multi_cursor: bool = false,
+@@ -44,6 +49,29 @@
+     program_status: bool = false,
  };
  
 +/// A cell rectangle occupied by a sixel raster.
@@ -242,10 +240,11 @@ index 47aa49b..997d1c2 100644
  pub const Options = struct {
      kitty_keyboard_flags: KittyFlags = .{},
      /// When supplied, this allocator will be used for system clipboard
-@@ -78,6 +106,24 @@ queries_done: atomic.Value(bool) = atomic.Value(bool).init(true),
+@@ -83,6 +111,24 @@
+ 
  // images
  next_img_id: u32 = 1,
- 
++
 +/// The maximum sixel raster the terminal reported, or null if it never
 +/// answered the geometry query.
 +sixel_geometry: ?@import("event.zig").SixelGeometry = null,
@@ -263,11 +262,10 @@ index 47aa49b..997d1c2 100644
 +sixel_last_rect: ?Rect = null,
 +/// What was last sent, so an unchanged raster is not streamed again.
 +sixel_last_placement: ?sixel.Placement = null,
-+
+ 
  sgr: enum {
      standard,
-     legacy,
-@@ -124,6 +170,7 @@ pub fn deinit(self: *Vaxis, alloc: ?std.mem.Allocator, tty: *std.Io.Writer) void
+@@ -131,6 +177,7 @@
      self.resetState(tty) catch {};
  
      if (alloc) |a| {
@@ -275,7 +273,7 @@ index 47aa49b..997d1c2 100644
          if (self.state.prev_cursor_secondary.ptr != self.screen.cursor_secondary.ptr)
              a.free(self.state.prev_cursor_secondary);
          a.free(self.screen.cursor_secondary);
-@@ -164,6 +211,9 @@ pub fn resetState(self: *Vaxis, tty: *std.Io.Writer) !void {
+@@ -171,6 +218,9 @@
          }
          try tty.writeAll(ctlseqs.erase_below_cursor);
      }
@@ -285,27 +283,27 @@ index 47aa49b..997d1c2 100644
      if (self.state.color_scheme_updates) {
          try tty.writeAll(ctlseqs.color_scheme_reset);
          self.state.color_scheme_updates = false;
-@@ -199,6 +249,9 @@ pub fn resize(
-     winsize: Winsize,
- ) !void {
-     log.debug("resizing screen: width={d} height={d}", .{ winsize.cols, winsize.rows });
+@@ -215,6 +265,9 @@
+         break :blk .{ .screen = screen, .screen_last = screen_last };
+     };
+ 
 +    // Rasters are encoded for one cell geometry, and a resize can change the
 +    // pixel size of a cell, so every loaded sixel is stale here.
 +    self.clearSixelImages(alloc);
      self.screen.deinit(alloc);
-     self.screen = try Screen.init(alloc, winsize);
-     self.screen.width_method = self.caps.unicode;
-@@ -319,6 +372,9 @@ pub fn queryTerminalSend(vx: *Vaxis, tty: *std.Io.Writer) !void {
+     self.screen_last.deinit(alloc);
+     self.screen = replacements.screen;
+@@ -337,6 +390,9 @@
          ctlseqs.xtversion ++
          ctlseqs.csi_u_query ++
          ctlseqs.kitty_graphics_query ++
 +        // Before the device attributes on purpose: DA1 is what ends the query
 +        // phase, and the sixel decision needs this answer already in hand.
 +        ctlseqs.sixel_geometry_query ++
+         // Must precede DA1: a DA1 reply arriving first means no support
+         ctlseqs.program_status_query ++
          ctlseqs.primary_device_attrs);
- 
-     try tty.flush();
-@@ -457,6 +513,13 @@ pub fn render(self: *Vaxis, tty: *std.Io.Writer) !void {
+@@ -477,6 +533,13 @@
          try startRender.run(self, tty, &cursor_pos, &reposition, &started, &sync_active);
      }
  
@@ -319,7 +317,7 @@ index 47aa49b..997d1c2 100644
      var i: usize = 0;
      while (i < self.screen.buf.len) {
          const cell = self.screen.buf[i];
-@@ -506,6 +569,9 @@ pub fn render(self: *Vaxis, tty: *std.Io.Writer) !void {
+@@ -526,6 +589,9 @@
              try startRender.run(self, tty, &cursor_pos, &reposition, &started, &sync_active);
          }
          self.screen_last.buf[i].skipped = false;
@@ -329,7 +327,7 @@ index 47aa49b..997d1c2 100644
          defer {
              cursor = cell.style;
              link = cell.link;
-@@ -788,6 +854,81 @@ pub fn render(self: *Vaxis, tty: *std.Io.Writer) !void {
+@@ -808,6 +874,81 @@
          cursor_pos.col = col + w;
          cursor_pos.row = row;
      }
@@ -411,10 +409,12 @@ index 47aa49b..997d1c2 100644
      if (!started) return;
      if (self.screen.cursor_vis) {
          if (self.state.alt_screen) {
-@@ -1102,6 +1243,136 @@ pub fn loadImage(
+@@ -1237,6 +1378,136 @@
+     };
+     defer img.deinit(alloc);
      return self.transmitImage(alloc, tty, &img, .png);
- }
- 
++}
++
 +/// Applies the primary device attributes. Sixel needs both halves: the
 +/// attribute bit claims the protocol, and the geometry report proves the
 +/// terminal answered a graphics query -- a multiplexer can forward the bit
@@ -543,14 +543,12 @@ index 47aa49b..997d1c2 100644
 +        try tty.print(ctlseqs.cup, .{ row + r + 1, col + 1 });
 +        try tty.print(ctlseqs.erase_chars, .{cols});
 +    }
-+}
-+
+ }
+ 
  /// deletes an image from the terminal's memory
- pub fn freeImage(_: Vaxis, tty: *std.Io.Writer, id: u32) void {
-     tty.print("\x1b_Ga=d,d=I,i={d};\x1b\\", .{id}) catch |err| {
-@@ -1530,3 +1801,291 @@ test "render: no output when no changes" {
-     defer std.testing.allocator.free(output);
-     try std.testing.expectEqual(@as(usize, 0), output.len);
+@@ -1902,3 +2173,291 @@
+     try vx.clearProgramStatus(&writer.writer, "deploy/us-east");
+     try std.testing.expectEqualStrings("\x1b]7501;state=clear:id=deploy/us-east\x1b\\", writer.written());
  }
 +
 +/// A Vaxis with a `cols` x `rows` screen, 10x20 pixel cells, and sixel
@@ -840,11 +838,9 @@ index 47aa49b..997d1c2 100644
 +    try vx.render(&w.writer);
 +    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, w.written(), "\x1bP0;1;0q"));
 +}
-diff --git a/src/ctlseqs.zig b/src/ctlseqs.zig
-index 4f97567..07a5629 100644
 --- a/src/ctlseqs.zig
 +++ b/src/ctlseqs.zig
-@@ -10,6 +10,7 @@ pub const decrqm_unicode = "\x1b[?2027$p";
+@@ -10,6 +10,7 @@
  pub const decrqm_color_scheme = "\x1b[?2031$p";
  pub const csi_u_query = "\x1b[?u";
  pub const kitty_graphics_query = "\x1b_Gi=1,a=q\x1b\\";
@@ -852,7 +848,7 @@ index 4f97567..07a5629 100644
  pub const sixel_geometry_query = "\x1b[?2;1;0S";
  pub const cursor_position_request = "\x1b[6n";
  pub const explicit_width_query = "\x1b]66;w=1; \x1b\\";
-@@ -72,6 +73,12 @@ pub const show_secondary_cursor = "\x1b[>29;2:{d}:{d} q";
+@@ -73,6 +74,12 @@
  
  // Erase
  pub const erase_below_cursor = "\x1b[J";
@@ -865,14 +861,13 @@ index 4f97567..07a5629 100644
  
  // alt screen
  pub const smcup = "\x1b[?1049h";
-diff --git a/src/event.zig b/src/event.zig
-index 38e5cf3..fa1a559 100644
 --- a/src/event.zig
 +++ b/src/event.zig
-@@ -3,6 +3,18 @@ pub const Mouse = @import("Mouse.zig");
+@@ -2,6 +2,18 @@
+ pub const Mouse = @import("Mouse.zig");
  pub const Color = @import("Cell.zig").Color;
  pub const Winsize = @import("main.zig").Winsize;
- 
++
 +/// Primary device attributes, reduced to the bits Vaxis acts on.
 +pub const Da1 = struct {
 +    /// Attribute 4: sixel graphics.
@@ -884,11 +879,10 @@ index 38e5cf3..fa1a559 100644
 +    width: u16,
 +    height: u16,
 +};
-+
+ 
  /// The events that Vaxis emits internally
  pub const Event = union(enum) {
-     key_press: Key,
-@@ -24,7 +36,11 @@ pub const Event = union(enum) {
+@@ -26,7 +38,11 @@
      cap_rgb,
      cap_sgr_pixels,
      cap_unicode,
@@ -900,12 +894,10 @@ index 38e5cf3..fa1a559 100644
 +    cap_da1: Da1,
      cap_color_scheme_updates,
      cap_multi_cursor,
- };
-diff --git a/src/main.zig b/src/main.zig
-index 535b94a..cf9b89d 100644
+     cap_program_status,
 --- a/src/main.zig
 +++ b/src/main.zig
-@@ -18,6 +18,7 @@ pub const PrintOptions = Window.PrintOptions;
+@@ -18,6 +18,7 @@
  pub const Style = Cell.Style;
  pub const Color = Cell.Color;
  pub const Image = @import("Image.zig");
@@ -913,9 +905,6 @@ index 535b94a..cf9b89d 100644
  pub const Mouse = @import("Mouse.zig");
  pub const Screen = @import("Screen.zig");
  pub const AllocatingScreen = @import("InternalScreen.zig");
-diff --git a/src/sixel.zig b/src/sixel.zig
-new file mode 100644
-index 0000000..efd536d
 --- /dev/null
 +++ b/src/sixel.zig
 @@ -0,0 +1,477 @@
@@ -1396,3 +1385,23 @@ index 0000000..efd536d
 +test {
 +    testing.refAllDecls(@This());
 +}
+--- a/src/c_api.zig
++++ b/src/c_api.zig
+@@ -133,6 +133,7 @@
+     cap_multi_cursor = 20,
+     cursor_position = 21,
+     cap_program_status = 22,
++    cap_sixel_geometry = 23,
+ };
+ 
+ comptime {
+--- a/include/vaxis.h
++++ b/include/vaxis.h
+@@ -93,6 +93,7 @@
+ 
+   VAXIS_EVENT_CURSOR_POSITION = 21,
+   VAXIS_EVENT_CAP_PROGRAM_STATUS = 22, /* OSC 7501 program status */
++  VAXIS_EVENT_CAP_SIXEL_GEOMETRY = 23,
+ 
+   /* Sentinel to pin the enum to int width; never produced. */
+   VAXIS_EVENT_TYPE_MAX_VALUE = VAXIS_ENUM_MAX_VALUE,

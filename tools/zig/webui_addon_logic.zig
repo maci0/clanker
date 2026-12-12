@@ -152,7 +152,7 @@ test "validName is a path-safe slug" {
     try std.testing.expect(!validName(""));
     try std.testing.expect(!validName("a/b"));
     try std.testing.expect(!validName("../x"));
-    try std.testing.expect(!validName("x" ** 65));
+    try std.testing.expect(!validName(&@as([65]u8, @splat('x'))));
 }
 
 test "validGroup is one of the three rail sections" {
@@ -262,10 +262,10 @@ test "inherit_on keeps schedule after a pre-migration enabled list" {
 }
 
 test "titleLenOk and descLenOk count characters, not bytes" {
-    try std.testing.expect(titleLenOk("\u{65e5}" ** 64));
-    try std.testing.expect(!titleLenOk("\u{65e5}" ** 65));
+    try std.testing.expect(titleLenOk(std.mem.asBytes(&@as([64]["\u{65e5}".len]u8, @splat("\u{65e5}".*)))));
+    try std.testing.expect(!titleLenOk(std.mem.asBytes(&@as([65]["\u{65e5}".len]u8, @splat("\u{65e5}".*)))));
     try std.testing.expect(!titleLenOk(""));
-    try std.testing.expect(titleLenOk("a" ** 64));
-    try std.testing.expect(descLenOk("\u{65e5}" ** 240));
-    try std.testing.expect(!descLenOk("\u{65e5}" ** 241));
+    try std.testing.expect(titleLenOk(&@as([64]u8, @splat('a'))));
+    try std.testing.expect(descLenOk(std.mem.asBytes(&@as([240]["\u{65e5}".len]u8, @splat("\u{65e5}".*)))));
+    try std.testing.expect(!descLenOk(std.mem.asBytes(&@as([241]["\u{65e5}".len]u8, @splat("\u{65e5}".*)))));
 }

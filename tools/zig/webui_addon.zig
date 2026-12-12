@@ -50,13 +50,13 @@ fn actionList(out: *lib.Out) !void {
             var name = item.string;
             if (name.len > 0 and name[name.len - 1] == '/') name = name[0 .. name.len - 1];
             if (!logic.validName(name)) continue;
-            const manifest_path = try std.fmt.allocPrint(lib.alloc, "{s}/{s}/plugin.json", .{ plugins_dir, name });
+            const manifest_path = try lib.alloc.print("{s}/{s}/plugin.json", .{ plugins_dir, name });
             const raw_m = lib.fsRead(manifest_path) catch continue;
             const m = std.json.parseFromSliceLeaky(Manifest, lib.alloc, raw_m, .{ .ignore_unknown_fields = true }) catch |err| {
                 // Surface the broken manifest instead of silently dropping it:
                 // an addon whose plugin.json does not parse is listed with a
                 // diagnostic description so its owner can see why it vanished.
-                const diag = std.fmt.allocPrint(lib.alloc, "plugin.json failed to parse ({s})", .{@errorName(err)}) catch continue;
+                const diag = lib.alloc.print("plugin.json failed to parse ({s})", .{@errorName(err)}) catch continue;
                 try addons.append(lib.alloc, .{
                     .name = name,
                     .title = name,
@@ -72,7 +72,7 @@ fn actionList(out: *lib.Out) !void {
                 // capabilities is still not a grant (the row ships disabled,
                 // so its assets keep 404ing), but the addon stays listed with
                 // the rejection to read instead of vanishing from System.
-                const diag = std.fmt.allocPrint(lib.alloc, "plugin.json rejected: {s}", .{why}) catch continue;
+                const diag = lib.alloc.print("plugin.json rejected: {s}", .{why}) catch continue;
                 try addons.append(lib.alloc, .{
                     .name = name,
                     .title = if (m.title.len > 0) m.title else name,
@@ -91,7 +91,7 @@ fn actionList(out: *lib.Out) !void {
             const description = if (group_ok or m.group.len == 0)
                 m.description
             else
-                std.fmt.allocPrint(lib.alloc, "{s}{s}(group \"{s}\" is not Work, Watch, or Set up; shown under Watch)", .{
+                lib.alloc.print("{s}{s}(group \"{s}\" is not Work, Watch, or Set up; shown under Watch)", .{
                     m.description,
                     if (m.description.len > 0) " " else "",
                     m.group,
@@ -125,7 +125,7 @@ const Listed = struct {
 };
 
 fn hasCss(name: []const u8) bool {
-    const css_path = std.fmt.allocPrint(lib.alloc, "{s}/{s}/app.css", .{ plugins_dir, name }) catch return false;
+    const css_path = lib.alloc.print("{s}/{s}/app.css", .{ plugins_dir, name }) catch return false;
     if (lib.fsStat(css_path)) |_| return true else |_| return false;
 }
 
@@ -133,7 +133,7 @@ fn hasCss(name: []const u8) bool {
 /// view. A manifest that is missing or will not parse reads as not-a-module,
 /// which is the stricter answer: it keeps the `registerView` requirement on.
 fn addonIsModule(name: []const u8) bool {
-    const manifest_path = std.fmt.allocPrint(lib.alloc, "{s}/{s}/plugin.json", .{ plugins_dir, name }) catch return false;
+    const manifest_path = lib.alloc.print("{s}/{s}/plugin.json", .{ plugins_dir, name }) catch return false;
     const raw = lib.fsRead(manifest_path) catch return false;
     const m = std.json.parseFromSliceLeaky(Manifest, lib.alloc, raw, .{ .ignore_unknown_fields = true }) catch return false;
     return m.module;
@@ -172,7 +172,7 @@ fn writeList(out: *lib.Out, addons: []const Listed, state: State) !void {
         try s.objectField("module");
         try s.write(a.module);
         try s.objectField("path");
-        try s.write(try std.fmt.allocPrint(lib.alloc, "ui/plugins/{s}/", .{a.name}));
+        try s.write(try lib.alloc.print("ui/plugins/{s}/", .{a.name}));
         try s.endObject();
     }
     try s.endArray();
@@ -230,8 +230,8 @@ fn actionCreate(obj: std.json.Value, out: *lib.Out) !void {
     if (css.len > 1024 * 1024) return lib.fail(out, "css exceeds the 1 MiB limit for a single create call");
     if (logic.cssRejected(css)) |why| return lib.fail(out, why);
 
-    const dir = try std.fmt.allocPrint(lib.alloc, "{s}/{s}", .{ plugins_dir, name });
-    const manifest_path = try std.fmt.allocPrint(lib.alloc, "{s}/plugin.json", .{dir});
+    const dir = try lib.alloc.print("{s}/{s}", .{ plugins_dir, name });
+    const manifest_path = try lib.alloc.print("{s}/plugin.json", .{dir});
     if (!overwrite) {
         if (lib.fsStat(manifest_path)) |_| {
             return lib.fail(out, "addon already exists; pass overwrite:true to replace it");
@@ -244,10 +244,10 @@ fn actionCreate(obj: std.json.Value, out: *lib.Out) !void {
 
     const manifest = try writeManifestJson(name, title, description, group, eager, is_module);
     lib.fsWrite(manifest_path, manifest) catch |err| return lib.failErr(out, err, "writing plugin.json");
-    const js_path = try std.fmt.allocPrint(lib.alloc, "{s}/app.js", .{dir});
+    const js_path = try lib.alloc.print("{s}/app.js", .{dir});
     lib.fsWrite(js_path, js) catch |err| return lib.failErr(out, err, "writing app.js");
     if (css.len > 0) {
-        const css_path = try std.fmt.allocPrint(lib.alloc, "{s}/app.css", .{dir});
+        const css_path = try lib.alloc.print("{s}/app.css", .{dir});
         lib.fsWrite(css_path, css) catch |err| return lib.failErr(out, err, "writing app.css");
     }
     if (enable) setEnabled(name, true) catch |err| return lib.failErr(out, err, "enabling the addon");
@@ -261,7 +261,7 @@ fn actionPut(obj: std.json.Value, out: *lib.Out) !void {
     const file = lib.optStr(obj, "file") orelse return lib.fail(out, "put needs file (app.js, app.css, or plugin.json)");
     if (!logic.validFile(file)) return lib.fail(out, "file must be app.js, app.css, or plugin.json");
     const content = lib.optStr(obj, "content") orelse return lib.fail(out, "put needs content");
-    if (content.len == 0) return lib.fail(out, std.fmt.allocPrint(lib.alloc, "{s} must not be empty", .{file}) catch "content must not be empty");
+    if (content.len == 0) return lib.fail(out, lib.alloc.print("{s} must not be empty", .{file}) catch "content must not be empty");
     if (content.len > 1024 * 1024) return lib.fail(out, "content exceeds the 1 MiB limit for a single put call");
     if (std.mem.eql(u8, file, "app.js")) {
         if (logic.jsRejected(content, addonIsModule(name))) |why| return lib.fail(out, why);
@@ -277,13 +277,13 @@ fn actionPut(obj: std.json.Value, out: *lib.Out) !void {
         if (!logic.validGroup(m.group)) return lib.fail(out, "group must be Work, Watch, or Set up");
         if (m.eager and m.module) return lib.fail(out, "plugin.json: eager and module are mutually exclusive; an addon cannot both run at page load and be a non-view module");
     }
-    const dir = try std.fmt.allocPrint(lib.alloc, "{s}/{s}", .{ plugins_dir, name });
+    const dir = try lib.alloc.print("{s}/{s}", .{ plugins_dir, name });
     if (lib.fsStat(dir)) |_| {} else |_| return lib.fail(out, "no such addon (create it first)");
     if (!std.mem.eql(u8, file, "plugin.json")) {
-        const manifest_check = try std.fmt.allocPrint(lib.alloc, "{s}/plugin.json", .{dir});
+        const manifest_check = try lib.alloc.print("{s}/plugin.json", .{dir});
         if (lib.fsStat(manifest_check)) |_| {} else |_| return lib.fail(out, "no plugin.json in this addon; create it before putting files");
     }
-    const path = try std.fmt.allocPrint(lib.alloc, "{s}/{s}", .{ dir, file });
+    const path = try lib.alloc.print("{s}/{s}", .{ dir, file });
     lib.fsWrite(path, content) catch |err| return lib.failErr(out, err, "writing the file");
     const st = loadState();
     return writeOk(out, name, logic.addonEnabled(st.enabled, st.disabled, name));
@@ -292,10 +292,10 @@ fn actionPut(obj: std.json.Value, out: *lib.Out) !void {
 fn actionShow(obj: std.json.Value, out: *lib.Out) !void {
     const name = lib.optStr(obj, "name") orelse return lib.fail(out, "show needs name");
     if (!logic.validName(name)) return lib.fail(out, "bad addon name");
-    const dir = try std.fmt.allocPrint(lib.alloc, "{s}/{s}", .{ plugins_dir, name });
-    const manifest_path = try std.fmt.allocPrint(lib.alloc, "{s}/plugin.json", .{dir});
-    const js_path = try std.fmt.allocPrint(lib.alloc, "{s}/app.js", .{dir});
-    const css_path = try std.fmt.allocPrint(lib.alloc, "{s}/app.css", .{dir});
+    const dir = try lib.alloc.print("{s}/{s}", .{ plugins_dir, name });
+    const manifest_path = try lib.alloc.print("{s}/plugin.json", .{dir});
+    const js_path = try lib.alloc.print("{s}/app.js", .{dir});
+    const css_path = try lib.alloc.print("{s}/app.css", .{dir});
     const manifest = lib.fsRead(manifest_path) catch return lib.fail(out, "no such addon");
     const js = lib.fsRead(js_path) catch "";
     const css = lib.fsRead(css_path) catch "";
@@ -322,10 +322,10 @@ fn actionShow(obj: std.json.Value, out: *lib.Out) !void {
 fn actionToggle(obj: std.json.Value, out: *lib.Out, on: bool) !void {
     const name = lib.optStr(obj, "name") orelse return lib.fail(out, "needs name");
     if (!logic.validName(name)) return lib.fail(out, "bad addon name");
-    const manifest_path = try std.fmt.allocPrint(lib.alloc, "{s}/{s}/plugin.json", .{ plugins_dir, name });
+    const manifest_path = try lib.alloc.print("{s}/{s}/plugin.json", .{ plugins_dir, name });
     if (lib.fsStat(manifest_path)) |_| {} else |_| return lib.fail(out, "no such addon");
     if (on) {
-        const js_path = try std.fmt.allocPrint(lib.alloc, "{s}/{s}/app.js", .{ plugins_dir, name });
+        const js_path = try lib.alloc.print("{s}/{s}/app.js", .{ plugins_dir, name });
         if (lib.fsStat(js_path)) |_| {} else |_| return lib.fail(out, "no app.js in this addon; create it before enabling");
     }
     setEnabled(name, on) catch |err| return lib.failErr(out, err, "updating plugin state");
@@ -343,7 +343,7 @@ fn writeOk(out: *lib.Out, name: []const u8, enabled: bool) !void {
     try s.objectField("enabled");
     try s.write(enabled);
     try s.objectField("path");
-    try s.write(try std.fmt.allocPrint(lib.alloc, "ui/plugins/{s}/", .{name}));
+    try s.write(try lib.alloc.print("ui/plugins/{s}/", .{name}));
     try s.objectField("next");
     try s.write("The addon is on disk. If this page is already open, System → Web UI plugins → Refresh (or reload) loads the new script.");
     try s.endObject();
@@ -398,7 +398,7 @@ fn loadState() State {
 
 fn warnBadState(what: []const u8, err: anyerror) void {
     var buf: [192]u8 = undefined;
-    const msg = std.fmt.bufPrint(
+    const msg = std.mem.print(
         &buf,
         "{s} {s} ({s}); treating both enabled and disabled lists as empty (all addons off) until the next toggle rewrites it",
         .{ state_path, what, @errorName(err) },

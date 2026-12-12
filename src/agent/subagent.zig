@@ -126,7 +126,7 @@ pub fn runNested(
     // second, and one graph would silently overwrite the other. The "sub-"
     // prefix makes a nested run recognizable in state/runs/, and
     // parent_run_id is the upward link to the caller's timeline.
-    const sub_run_id = try std.fmt.allocPrint(arena, "sub-{d}", .{std.Io.Timestamp.now(io, .real).nanoseconds});
+    const sub_run_id = try arena.print("sub-{d}", .{std.Io.Timestamp.now(io, .real).nanoseconds});
     a.run_id_override = sub_run_id;
     a.parent_run_id = parent_run_id;
 
@@ -135,8 +135,6 @@ pub fn runNested(
     var todos = private_todos.List{ .alloc = arena };
     a.private_todos = &todos;
 
-    var messages: std.ArrayList(types.Message) = .empty;
-    var err_detail: ?[]const u8 = null;
     // The run's own lifecycle, which nothing outside this function records: the
     // parent's `subagent` tool line names the call and how long it took, and
     // `sub-<ns>.json` is the run's graph, but neither carries the other id. The
@@ -152,7 +150,7 @@ pub fn runNested(
     });
     // Named rather than swallowed: the error itself travels back to the parent
     // tool call, which logs it too, but without this id.
-    errdefer |err| {
+    const out = runWithTodos(&a, &todos, gpa, arena, task, brief, cfg.modules.graphs, sub_run_id) catch |err| {
         _ = subagent_errors_total.fetchAdd(1, .monotonic);
         log.log(.warn, "subagent failed run={s} parent={s} ms={d} err={s}", .{
             sub_run_id,
@@ -160,30 +158,8 @@ pub fn runNested(
             elapsed.since(io, run_started),
             @errorName(err),
         });
-    }
-    const resp = try a.run(&messages, try briefedTask(arena, task, brief), &err_detail);
-    const content = resp.message.content orelse "";
-    var answer: std.ArrayList(u8) = .empty;
-    try answer.appendSlice(arena, content);
-    // Surface how far the run got: with items still open (iteration cap,
-    // usually) the summary is the parent's only view of the remaining work.
-    const todo_summary = try private_todos.summary(&todos, arena);
-    if (todo_summary.len > 0) {
-        try answer.appendSlice(arena, "\n\n");
-        try answer.appendSlice(arena, todo_summary);
-    }
-    // The link down: the parent's graph node records this result as its
-    // output preview, so the sub-run id riding on the answer is what lets a
-    // viewer walk from the parent's timeline into the nested one. Only when
-    // a graph was actually persisted, a note pointing at nothing is noise.
-    if (cfg.modules.graphs) {
-        try answer.appendSlice(arena, "\n\n[subagent run: ");
-        try answer.appendSlice(arena, sub_run_id);
-        try answer.append(arena, ']');
-    }
-    // gpa-owned so the caller (ckSubagent) can use it after this fn's arena
-    // is gone; the caller frees it.
-    const out = try gpa.dupe(u8, answer.items);
+        return err;
+    };
     _ = subagent_completions_total.fetchAdd(1, .monotonic);
     log.log(.debug, "subagent finished run={s} parent={s} ms={d} bytes={d}", .{
         sub_run_id,
@@ -192,6 +168,43 @@ pub fn runNested(
         out.len,
     });
     return out;
+}
+
+fn runWithTodos(
+    a: *Agent,
+    todos: *const private_todos.List,
+    gpa: std.mem.Allocator,
+    arena: std.mem.Allocator,
+    task: []const u8,
+    brief: Brief,
+    graphs: bool,
+    sub_run_id: []const u8,
+) ![]const u8 {
+    var messages: std.ArrayList(types.Message) = .empty;
+    var err_detail: ?[]const u8 = null;
+    const resp = try a.run(&messages, try briefedTask(arena, task, brief), &err_detail);
+    const content = resp.message.content orelse "";
+    var answer: std.ArrayList(u8) = .empty;
+    try answer.appendSlice(arena, content);
+    // Surface how far the run got: with items still open (iteration cap,
+    // usually) the summary is the parent's only view of the remaining work.
+    const todo_summary = try private_todos.summary(todos, arena);
+    if (todo_summary.len > 0) {
+        try answer.appendSlice(arena, "\n\n");
+        try answer.appendSlice(arena, todo_summary);
+    }
+    // The link down: the parent's graph node records this result as its
+    // output preview, so the sub-run id riding on the answer is what lets a
+    // viewer walk from the parent's timeline into the nested one. Only when
+    // a graph was actually persisted, a note pointing at nothing is noise.
+    if (graphs) {
+        try answer.appendSlice(arena, "\n\n[subagent run: ");
+        try answer.appendSlice(arena, sub_run_id);
+        try answer.append(arena, ']');
+    }
+    // gpa-owned so the caller (ckSubagent) can use it after this fn's arena
+    // is gone; the caller frees it.
+    return gpa.dupe(u8, answer.items);
 }
 
 test "the brief tells a sub-agent what it cannot see" {

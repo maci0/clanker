@@ -217,7 +217,7 @@ fn writeEntries(o: *std.Io.Writer, preamble: []const u8, prompt: []const u8, ent
     try o.print("QUESTION\n{s}\n", .{try pq.quote(alloc, "", prompt)});
     for (entrants) |e| {
         if (!e.ok) continue;
-        try o.print("\n{s}\n", .{try pq.quote(alloc, try std.fmt.allocPrint(alloc, "ANSWER {s}", .{b.labelAt(e.pos)}), e.answer)});
+        try o.print("\n{s}\n", .{try pq.quote(alloc, try alloc.print("ANSWER {s}", .{b.labelAt(e.pos)}), e.answer)});
     }
 }
 
@@ -418,7 +418,7 @@ const Doc = struct {
 };
 
 fn comparisonPath(id: []const u8) ![]const u8 {
-    return std.fmt.allocPrint(alloc, state_dir ++ "/{s}.json", .{id});
+    return alloc.print(state_dir ++ "/{s}.json", .{id});
 }
 
 fn writeDoc(s: *std.json.Stringify, doc: Doc) !void {

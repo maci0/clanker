@@ -6,7 +6,7 @@ const std = @import("std");
 const harness = @import("harness.zig");
 
 test "operator journey: help and config dump report stdout write failures" {
-    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    if (@import("builtin").target.os.tag != .linux) return error.SkipZigTest;
     const gpa = std.testing.allocator;
     var threaded = std.Io.Threaded.init(gpa, .{});
     defer threaded.deinit();
@@ -39,7 +39,7 @@ test "operator journey: help and config dump report stdout write failures" {
 
         var argv: std.ArrayList([]const u8) = .empty;
         defer argv.deinit(gpa);
-        try argv.append(gpa, @import("e2e_options").clanker_bin);
+        try argv.append(gpa, harness.bin());
         try argv.appendSlice(gpa, args);
         const diagnostic = try tmp.dir.createFile(io, "stderr", .{});
         defer diagnostic.close(io);

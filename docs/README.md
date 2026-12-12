@@ -16,7 +16,7 @@ threats, and the controls that do or do not exist) is [docs/THREAT_MODEL.md](THR
 
 ## Architecture
 
-clanker is a self-improving AI agent harness written in Zig 0.16. It runs tools as sandboxed WebAssembly modules via zwasm and improves its own source through a gated loop.
+clanker is a self-improving AI agent harness written in Zig 0.17.1. It runs tools as sandboxed WebAssembly modules via zwasm and improves its own source through a gated loop.
 
 ### Agent loop (`src/agent/loop.zig`)
 
@@ -400,7 +400,7 @@ Deterministic evals live in `src/evals/` (harness) with task definitions in `eva
 - `selfhost_tests`: `zig build test`
 - `selfhost_tools`: `zig build tools`
 - `test-root-coverage`: every `src/**/*.zig` holding a top-level `test` block
-  is referenced from the comptime import block in `src/main.zig`. Zig 0.16
+  is referenced from the comptime import block in `src/main.zig`. Zig 0.17.1
   runs test blocks only in the root file, so a module missing from that list
   compiles and its tests never run; `zig build test` stays green either way,
   which is why this is a gate and not a convention.
@@ -667,7 +667,7 @@ changes as tools are added.
 | `note_forget` | `state` | Remove learnings matching a substring, with `dry_run` to see what would go |
 | `repo_search` | `.` (read-only) | Search this project via `{"engine": "rg" \| "ast-grep" \| "semcode", "query", "path"}` |
 | `symbols` | none | Find the Zig declaration site of a fn, const, struct, enum, or union |
-| `zig_std` | none | Look up a Zig 0.16 std signature and docs before writing code against it |
+| `zig_std` | none | Look up a Zig 0.17.1 std signature and docs before writing code against it |
 | `sourcegraph_search` | none | Search open-source code through Sourcegraph |
 | `context7` | none | Fetch library documentation (markdown plus examples) from context7.com |
 | `web_fetch` | none | HTTP GET a URL and return a truncated body; the host must be allowlisted |

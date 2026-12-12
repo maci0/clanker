@@ -55,7 +55,7 @@ Style and hot-path rules from AGENTS.md still apply where they interact
 
 ### Key framing: what can actually be wrong
 
-clanker pins Zig 0.16 and `zig build` is green, so genuinely **removed** APIs
+The pinned compiler is newer than 0.16, so APIs **removed in 0.16**
 cannot exist in the tree. The review hunts:
 
 1. **Deprecated-but-present** APIs the changelog flags (`@intFromFloat`,

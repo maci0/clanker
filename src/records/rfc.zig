@@ -195,7 +195,7 @@ fn recommend(arena: std.mem.Allocator, opts: Options, tool: Tool) ![]const u8 {
     });
 
     const result = try common.callTool(arena, "rfc", tool, input);
-    return std.fmt.allocPrint(arena, "recommended on {s} at confidence {d}/10\n", .{
+    return arena.print("recommended on {s} at confidence {d}/10\n", .{
         json_util.strFieldOrEmpty(result.object, "path"),
         common.unsignedField(result, "confidence"),
     });
@@ -321,7 +321,7 @@ pub fn renderChecklist(
         if (ask.len > 0) {
             // The "ask:" label wraps with the question instead of sitting on
             // a line of its own.
-            const labelled = try std.fmt.allocPrint(arena, "ask: {s}", .{ask});
+            const labelled = try arena.print("ask: {s}", .{ask});
             try common.wrapInto(&w.writer, labelled, "      ", common.help_columns);
         }
         try w.writer.writeByte('\n');

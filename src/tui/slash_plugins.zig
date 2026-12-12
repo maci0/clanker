@@ -103,7 +103,7 @@ pub fn scanAll(
             continue;
         }
         // A plugin name colliding with a built-in is refused, not shadowed.
-        const slash_name = try std.fmt.allocPrint(arena, "/{s}", .{m.command});
+        const slash_name = try arena.print("/{s}", .{m.command});
         var collides = false;
         for (builtin_names) |b| {
             if (std.mem.eql(u8, b, slash_name)) {

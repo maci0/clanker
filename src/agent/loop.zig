@@ -230,7 +230,7 @@ fn applySteerFraming(arena: std.mem.Allocator, messages: []types.Message) !void 
         if (!m.steered) continue;
         const text = m.content orelse continue;
         if (std.mem.startsWith(u8, text, steer_frame_sentence)) continue;
-        m.content = try std.fmt.allocPrint(arena, "{s}\n\n{s}", .{ steer_frame_sentence, text });
+        m.content = try arena.print("{s}\n\n{s}", .{ steer_frame_sentence, text });
     }
 }
 
@@ -548,7 +548,7 @@ pub const Agent = struct {
     fn presetPromptSuffix(alloc: std.mem.Allocator, preset: ?*const preset_mod.Preset) []const u8 {
         const p = preset orelse return "";
         if (p.system_prompt_append.len == 0) return "";
-        return std.fmt.allocPrint(alloc, "\n\n{s}", .{p.system_prompt_append}) catch "";
+        return alloc.print("\n\n{s}", .{p.system_prompt_append}) catch "";
     }
 
     pub fn init(
@@ -619,7 +619,7 @@ pub const Agent = struct {
         // PRD 0033 non-goal: the preset persona is appended after clanker's
         // own prompt, never a replacement. `refreshSystemPrompt` re-appends
         // it every turn from `self.preset`, so it survives a rebuild.
-        var prompt_text = try std.fmt.allocPrint(arena, "{s}{s}{s}", .{ base_prompt, exact_format_suffix, presetPromptSuffix(arena, preset) });
+        var prompt_text = try arena.print("{s}{s}{s}", .{ base_prompt, exact_format_suffix, presetPromptSuffix(arena, preset) });
         const lifecycle_hooks = if (cfg.hooks.enabled)
             hooks_config.load(ctx.io, arena, std.Io.Dir.cwd(), cfg.hooks.config_path, cfg.hooks.default_timeout_ms) catch |err| blk: {
                 log.log(.warn, "hooks: disabling '{s}' for this agent: {s}", .{ cfg.hooks.config_path, @errorName(err) });
@@ -650,7 +650,7 @@ pub const Agent = struct {
             const payload = try result.hookPayload(.SessionStart, "", "", "");
             const hook_result = try result.runLifecycleHook(.SessionStart, "", payload);
             if (hook_result.context.len > 0) {
-                prompt_text = try std.fmt.allocPrint(arena, "{s}\n\n[SessionStart hook context]\n{s}", .{ prompt_text, hook_result.context });
+                prompt_text = try arena.print("{s}\n\n[SessionStart hook context]\n{s}", .{ prompt_text, hook_result.context });
                 result.system_prompt_text = prompt_text;
                 result.session_start_context = hook_result.context;
             }
@@ -767,8 +767,8 @@ pub const Agent = struct {
             log.log(.warn, "refreshSystemPrompt: system_prompt.build failed: {s}", .{@errorName(err)});
             return;
         };
-        const session_hook_suffix = if (self.session_start_context.len > 0) std.fmt.allocPrint(scratch, "\n\n[SessionStart hook context]\n{s}", .{self.session_start_context}) catch "" else "";
-        const draft = std.fmt.allocPrint(scratch, "{s}{s}{s}{s}{s}{s}", .{ base_prompt, exact_format_suffix, presetPromptSuffix(scratch, self.preset), if (self.plan_mode) plan_mode_suffix else "", if (self.research_mode) research_mode_suffix else "", session_hook_suffix }) catch |err| {
+        const session_hook_suffix = if (self.session_start_context.len > 0) scratch.print("\n\n[SessionStart hook context]\n{s}", .{self.session_start_context}) catch "" else "";
+        const draft = scratch.print("{s}{s}{s}{s}{s}{s}", .{ base_prompt, exact_format_suffix, presetPromptSuffix(scratch, self.preset), if (self.plan_mode) plan_mode_suffix else "", if (self.research_mode) research_mode_suffix else "", session_hook_suffix }) catch |err| {
             log.log(.warn, "refreshSystemPrompt: allocPrint failed: {s}", .{@errorName(err)});
             return;
         };
@@ -884,7 +884,7 @@ pub const Agent = struct {
             // overwrite the other -- the same collision that moved sub-agent
             // ids to nanoseconds (src/agent/subagent.zig). Listing, retention,
             // /api/runs and the web picker all read both widths.
-            .run_id = self.run_id_override orelse try std.fmt.allocPrint(self.arena, "run-{d}", .{started_ns}),
+            .run_id = self.run_id_override orelse try self.arena.print("run-{d}", .{started_ns}),
             .parent_run_id = self.parent_run_id,
             // The run records the task verbatim, so it is also the run's
             // copy of the conversation: stamping the session is what lets a
@@ -1057,7 +1057,7 @@ pub const Agent = struct {
             // dying as MaxIterationsExceeded with everything discarded.
             const remaining = self.max_iterations - iteration;
             if (remaining == wrap_up_warning_iterations and self.max_iterations > wrap_up_warning_iterations) {
-                const warn_text = try std.fmt.allocPrint(self.arena, "[iteration budget] {d} tool iterations remain before this run must stop. Wrap up: finish only what is essential and prepare your final answer.", .{remaining});
+                const warn_text = try self.arena.print("[iteration budget] {d} tool iterations remain before this run must stop. Wrap up: finish only what is essential and prepare your final answer.", .{remaining});
                 try messages.append(self.arena, .{ .role = .system, .content = warn_text });
             }
             if (remaining == 1) {
@@ -1155,11 +1155,11 @@ pub const Agent = struct {
                         if (self.stop_flag) |f| f.store(false, .release);
                         ttsr_retries += 1;
                         rule.fires += 1;
-                        const tag = try std.fmt.allocPrint(self.arena, "\n[ttsr:{s}]\n{s}\n[/ttsr]\n", .{ rule.name, rule.inject });
+                        const tag = try self.arena.print("\n[ttsr:{s}]\n{s}\n[/ttsr]\n", .{ rule.name, rule.inject });
                         if (messages.items.len > 0 and messages.items[0].role == .system) {
                             const cur = messages.items[0].content orelse "";
                             if (std.mem.find(u8, cur, tag) == null) {
-                                messages.items[0].content = try std.fmt.allocPrint(self.arena, "{s}{s}", .{ cur, tag });
+                                messages.items[0].content = try self.arena.print("{s}{s}", .{ cur, tag });
                             }
                         }
                         log.log(.info, "ttsr: rule '{s}' fired; retrying turn ({d}/{d})", .{ rule.name, ttsr_retries, self.cfg.ttsr.max_retries_per_turn });
@@ -1430,7 +1430,7 @@ pub const Agent = struct {
                 if (image) |iv| {
                     try messages.append(self.arena, .{
                         .role = .user,
-                        .content = try std.fmt.allocPrint(self.arena, "[attached image: {s}]", .{tc.name}),
+                        .content = try self.arena.print("[attached image: {s}]", .{tc.name}),
                         .images = try self.arena.alloc(types.ImagePart, 1),
                     });
                     const last = &messages.items[messages.items.len - 1];
@@ -1439,7 +1439,7 @@ pub const Agent = struct {
             }
             for (repeat_events.items) |event| {
                 const reminder = if (event.detailed)
-                    try std.fmt.allocPrint(self.arena, "[loop guard] You have called tool `{s}` with the same canonical arguments {d} consecutive times. Reassess the approach before repeating it. Arguments: {s}", .{ event.tool_name, event.count, loop_guard.argsPreview(event.canonical_args) })
+                    try self.arena.print("[loop guard] You have called tool `{s}` with the same canonical arguments {d} consecutive times. Reassess the approach before repeating it. Arguments: {s}", .{ event.tool_name, event.count, loop_guard.argsPreview(event.canonical_args) })
                 else
                     "[loop guard] You have repeated the same tool call several times. Reassess the approach before calling it again.";
                 try messages.append(self.arena, .{ .role = .system, .content = reminder });
@@ -2031,7 +2031,7 @@ pub const Agent = struct {
         // The summary never exceeds the cap plus this header, so one
         // reallocation-free build fits in the initial capacity.
         buf.ensureTotalCapacity(self.ctx.gpa, local_summary_max_bytes + hdr_buf.len) catch {};
-        const hdr = std.fmt.bufPrint(&hdr_buf, "[conversation summary: {d} earlier messages compacted (extractive)]\n", .{msgs.len}) catch return null;
+        const hdr = std.mem.print(&hdr_buf, "[conversation summary: {d} earlier messages compacted (extractive)]\n", .{msgs.len}) catch return null;
         buf.appendSlice(self.ctx.gpa, hdr) catch return null;
 
         // Cap the total summary size so it does not itself blow the context.
@@ -2216,8 +2216,7 @@ pub const Agent = struct {
         // Track the summarization cost.
         if (resp.usage) |u| self.recordUsage(u);
         log.log(.info, "compaction summary: {d} messages -> {d} byte summary", .{ msgs.len, content.len });
-        return try std.fmt.allocPrint(
-            self.arena,
+        return try self.arena.print(
             "[conversation summary: {d} earlier messages compacted]\n{s}",
             .{ msgs.len, content },
         );
@@ -2540,7 +2539,7 @@ pub const Agent = struct {
 
         var applied: std.ArrayList([]const u8) = .empty;
         for (chain) |t| {
-            const input = try std.fmt.allocPrint(self.arena, "{f}", .{std.json.fmt(.{
+            const input = try self.arena.print("{f}", .{std.json.fmt(.{
                 .tool = tool_name,
                 .phase = @tagName(phase),
                 .payload = current,
@@ -2565,7 +2564,7 @@ pub const Agent = struct {
         // they never collide with the wrapped tool's own module in
         // `self.modules`; repeated invocations skip recompilation (the modules
         // are deinitialized by the run() defer like any other cached module).
-        const cache_key = try std.fmt.allocPrint(self.arena, "transform:{s}", .{tool.name});
+        const cache_key = try self.arena.print("transform:{s}", .{tool.name});
         // moduleFor logs the specific load failure; returning the error lets
         // runChain note it and pass the payload through unchanged.
         const mod = try self.moduleFor(cache_key, tool);
@@ -2719,7 +2718,7 @@ pub const Agent = struct {
             for (phases) |phase| {
                 const chain = self.reg.transformsFor(self.arena, tc.name, phase) catch continue;
                 for (chain) |t| {
-                    const cache_key = std.fmt.allocPrint(self.arena, "transform:{s}", .{t.name}) catch continue;
+                    const cache_key = self.arena.print("transform:{s}", .{t.name}) catch continue;
                     self.precompileModule(cache_key, t);
                 }
             }
@@ -3647,7 +3646,7 @@ test "trimReasoningLog rewrites the log owner-only" {
     try tmp.dir.writeFile(io, .{ .sub_path = "state/reasoning.jsonl", .data = "{\"ts\":1,\"task\":\"my email is user@example.test\"}\n" });
     try Agent.trimReasoningLog(tmp.dir, io, std.testing.allocator);
     const st = try tmp.dir.statFile(io, "state/reasoning.jsonl", .{});
-    try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @intFromEnum(st.permissions)) & 0o777);
+    try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @backingInt(st.permissions)) & 0o777);
 }
 
 test "forgetReasoningForSession drops only that session's traces, owner-only" {
@@ -3669,7 +3668,7 @@ test "forgetReasoningForSession drops only that session's traces, owner-only" {
 
     Agent.forgetReasoningForSession(tmp.dir, io, std.testing.allocator, "a");
     const st = try tmp.dir.statFile(io, "state/reasoning.jsonl", .{});
-    try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @intFromEnum(st.permissions)) & 0o777);
+    try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), @as(std.posix.mode_t, @backingInt(st.permissions)) & 0o777);
 
     const after = try tmp.dir.readFileAlloc(io, "state/reasoning.jsonl", std.testing.allocator, .limited(1 << 20));
     defer std.testing.allocator.free(after);
@@ -3915,7 +3914,7 @@ pub fn chatWithFallbackChain(
 
         const next = nextFallbackProvider(cfg, ctx.environ_map, arena, p.provider.name, cfg.agent.fallback_providers, names_tried.items, &chain_i) orelse {
             if (reports.items.len > 0) {
-                err_detail.* = try std.fmt.allocPrint(arena, "fallback chain exhausted: {s}", .{reports.items});
+                err_detail.* = try arena.print("fallback chain exhausted: {s}", .{reports.items});
             }
             return last_err;
         };
@@ -4057,7 +4056,7 @@ pub const parallel_tool_stack_floor_bytes: usize = 32 * 1024 * 1024;
 const max_tool_result_bytes: usize = 32768;
 
 fn toolErrorJson(arena: std.mem.Allocator, comptime fmt: []const u8, args: anytype) ![]const u8 {
-    return std.fmt.allocPrint(arena, "{{\"ok\":false,\"error\":\"" ++ fmt ++ "\"}}", args);
+    return arena.print("{{\"ok\":false,\"error\":\"" ++ fmt ++ "\"}}", args);
 }
 
 /// Neutralizes fence markers in a tool result, then caps it to
@@ -4079,7 +4078,7 @@ fn capToolResult(arena: std.mem.Allocator, content: []const u8) ![]const u8 {
     const marker_overhead = 200;
     if (safe.len <= max_tool_result_bytes + marker_overhead) return safe;
     const preview = utf8.cap(safe, max_tool_result_bytes);
-    return try std.fmt.allocPrint(arena, "{s}\n\n[... result truncated: {d} bytes total, showing first {d}. Ask for specific parts (offset, line range) if you need more. ...]", .{ preview, content.len, preview.len });
+    return try arena.print("{s}\n\n[... result truncated: {d} bytes total, showing first {d}. Ask for specific parts (offset, line range) if you need more. ...]", .{ preview, content.len, preview.len });
 }
 
 /// Render the `[chatroom inbox]` block for messages a peer delivered since the
@@ -4107,7 +4106,7 @@ fn buildChatroomInbox(arena: std.mem.Allocator, scratch: std.mem.Allocator, inbo
         const preview = prompt_fence.neutralize(arena, utf8.cap(m.text, max_chat_inbox_preview_bytes));
         const room_s = prompt_fence.neutralize(arena, m.room);
         const from_s = prompt_fence.neutralize(arena, m.from);
-        const line = try std.fmt.allocPrint(scratch, "- [{s}] {s}: \"{s}\"\n", .{ room_s, from_s, preview });
+        const line = try scratch.print("- [{s}] {s}: \"{s}\"\n", .{ room_s, from_s, preview });
         defer scratch.free(line);
         try chat_buf.appendSlice(scratch, line);
     }
@@ -4261,11 +4260,11 @@ fn confirmArgsPreview(args: []const u8) []const u8 {
 
 test confirmArgsPreview {
     try std.testing.expectEqualStrings("short", confirmArgsPreview("short"));
-    const long = "x" ** 500;
+    const long = &@as([500]u8, @splat('x'));
     try std.testing.expectEqual(tool_out.args_preview_cap, confirmArgsPreview(long).len);
     // A multi-byte code point straddling the cap is dropped whole.
-    const emoji = ("y" ** 399) ++ "\u{1F600}";
-    try std.testing.expectEqualStrings("y" ** 399, confirmArgsPreview(emoji));
+    const emoji = (&@as([399]u8, @splat('y'))) ++ "\u{1F600}";
+    try std.testing.expectEqualStrings(&@as([399]u8, @splat('y')), confirmArgsPreview(emoji));
 }
 
 /// The error message out of a failed tool result ({"ok":false,"error":"..."}),
@@ -4335,8 +4334,8 @@ test errorDetail {
     try std.testing.expectEqualStrings("", errorDetail(arena, "[1,2]"));
     try std.testing.expectEqualStrings("", errorDetail(arena, "not json"));
     // Long messages are capped without splitting a code point.
-    const long = "{\"ok\":false,\"error\":\"" ++ ("z" ** 199) ++ "\u{1F600}\"}";
-    try std.testing.expectEqualStrings("z" ** 199, errorDetail(arena, long));
+    const long = "{\"ok\":false,\"error\":\"" ++ (&@as([199]u8, @splat('z'))) ++ "\u{1F600}\"}";
+    try std.testing.expectEqualStrings(&@as([199]u8, @splat('z')), errorDetail(arena, long));
 }
 
 /// Strips trailing punctuation from a candidate exact-match answer only when
@@ -4470,8 +4469,8 @@ fn unwrapJsonAnswer(arena: std.mem.Allocator, json_str: []const u8) ?[]const u8 
     const ans = parsed.object.get("answer") orelse return null;
     switch (ans) {
         .string => return ans.string,
-        .integer => return std.fmt.allocPrint(arena, "{d}", .{ans.integer}) catch null,
-        .float => return std.fmt.allocPrint(arena, "{d}", .{ans.float}) catch null,
+        .integer => return arena.print("{d}", .{ans.integer}) catch null,
+        .float => return arena.print("{d}", .{ans.float}) catch null,
         .bool => return if (ans.bool) "true" else "false",
         else => return null,
     }
@@ -4539,7 +4538,7 @@ test "wasmBytes reads each wasm path from disk only once (cached slice)" {
     // bytes. A per-test temp dir removes the collision.
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const path = try std.fmt.allocPrint(arena_state.allocator(), ".zig-cache/tmp/{s}/test_wasm_bytes_cache.tmp", .{tmp.sub_path});
+    const path = try arena_state.allocator().print(".zig-cache/tmp/{s}/test_wasm_bytes_cache.tmp", .{tmp.sub_path});
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = "fake-wasm-bytes" });
     defer std.Io.Dir.cwd().deleteFile(io, path) catch {};
 
@@ -4583,7 +4582,7 @@ test "wasmBytes drops a module whose file changed mid-session instead of serving
 
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const path = try std.fmt.allocPrint(arena_state.allocator(), ".zig-cache/tmp/{s}/test_wasm_bytes_rotate.tmp", .{tmp.sub_path});
+    const path = try arena_state.allocator().print(".zig-cache/tmp/{s}/test_wasm_bytes_rotate.tmp", .{tmp.sub_path});
     // The replacement has a different length, so the size half of the stamp
     // differs even on a filesystem with coarse mtime resolution.
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = "fake-wasm-bytes" });
@@ -4637,7 +4636,7 @@ test "moduleFor recompiles a compiled module whose wasm file changed mid-run" {
 
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const path = try std.fmt.allocPrint(arena, ".zig-cache/tmp/{s}/module_for_swap.wasm", .{tmp.sub_path});
+    const path = try arena.print(".zig-cache/tmp/{s}/module_for_swap.wasm", .{tmp.sub_path});
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = tiny });
     defer std.Io.Dir.cwd().deleteFile(io, path) catch {};
 
@@ -4953,7 +4952,7 @@ test "executeCalls bands distinct tools and lands every result in its own slot" 
             tc.* = .{
                 .id = "t",
                 .name = c.name,
-                .arguments = try std.fmt.allocPrint(arena, "{{\"text\":\"{s}\"}}", .{c.text}),
+                .arguments = try arena.print("{{\"text\":\"{s}\"}}", .{c.text}),
             };
         }
 
@@ -4978,7 +4977,7 @@ test "maybeCompactMessages drops the middle, keeps the system prompt and the rec
     // and compactMiddle (the drop/preserve rewrite). A regression in either
     // an inverted budget check, the wrong messages dropped, compaction
     // silently disabled, or the system prompt evicted, fails here.
-    const filler = "x" ** 256;
+    const filler = &@as([256]u8, @splat('x'));
     var messages: std.ArrayList(types.Message) = .empty;
     try messages.append(arena, .{ .role = .system, .content = "system prompt" });
     var i: usize = 0;
@@ -5223,7 +5222,7 @@ test "a threshold below what compaction can deliver is raised, with headroom" {
 
 test "immovableTokens counts the system message, the kept tail and the summary" {
     const msgs = [_]types.Message{
-        .{ .role = .system, .content = "0123456789" ** 40 }, // 400 chars -> 100 tokens + 4
+        .{ .role = .system, .content = std.mem.asBytes(&@as([40]["0123456789".len]u8, @splat("0123456789".*))) }, // 400 chars -> 100 tokens + 4
         .{ .role = .user, .content = "dropped" },
         .{ .role = .assistant, .content = "dropped" },
         .{ .role = .user, .content = "0123" }, // tail starts here
@@ -5271,7 +5270,7 @@ test "compactionKeepStart returns null when the history is too short to compact"
 }
 
 test "request-only pruning can relieve compaction pressure" {
-    const large = "x" ** 9000;
+    const large = &@as([9000]u8, @splat('x'));
     const messages = [_]types.Message{
         .{ .role = .system, .content = "sys" },
         .{ .role = .assistant, .content = "calling" },
@@ -5297,7 +5296,7 @@ test "max_history_tokens feeds into compaction threshold" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const filler = "x" ** 256;
+    const filler = &@as([256]u8, @splat('x'));
     var messages: std.ArrayList(types.Message) = .empty;
     try messages.append(arena, .{ .role = .system, .content = "system prompt" });
     var i: usize = 0;
@@ -5526,7 +5525,7 @@ test "parentAnswerPrompt clips the transcript to a bounded recent tail" {
     var messages: std.ArrayList(types.Message) = .empty;
     var i: usize = 0;
     while (i < 30) : (i += 1) {
-        const text = try std.fmt.allocPrint(arena, "msg-{d}", .{i});
+        const text = try arena.print("msg-{d}", .{i});
         try messages.append(arena, .{ .role = .user, .content = text });
     }
     const long = try arena.alloc(u8, 1000);
@@ -5634,8 +5633,8 @@ test "the fallback chain advances after the primary exhausts its own retries" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const down_url = try std.fmt.allocPrint(arena, "http://127.0.0.1:{d}", .{down.port});
-    const up_url = try std.fmt.allocPrint(arena, "http://127.0.0.1:{d}", .{up.port});
+    const down_url = try arena.print("http://127.0.0.1:{d}", .{down.port});
+    const up_url = try arena.print("http://127.0.0.1:{d}", .{up.port});
 
     var cfg = config.Config{};
     // The deadline watchdog is a separate mechanism with its own tests; a
@@ -5700,7 +5699,7 @@ test "answerAsParent answers through the parent's provider" {
     defer env.deinit();
     try env.put("MOCK_ANTHROPIC_KEY", "sk-test");
 
-    const base_url = try std.fmt.allocPrint(gpa, "http://127.0.0.1:{d}", .{mock.port});
+    const base_url = try gpa.print("http://127.0.0.1:{d}", .{mock.port});
     defer gpa.free(base_url);
     var arena_state = std.heap.ArenaAllocator.init(gpa);
     defer arena_state.deinit();
@@ -5891,7 +5890,7 @@ test "auto-thinking classifies once per turn and skips a blank submit" {
     var arena_state = std.heap.ArenaAllocator.init(gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const base_url = try std.fmt.allocPrint(arena, "http://127.0.0.1:{d}", .{mock.port});
+    const base_url = try arena.print("http://127.0.0.1:{d}", .{mock.port});
 
     var p = try config.Provider.single(arena, "classifier", base_url, .anthropic, "tiny", .{ .max_tokens = 8 });
     p.api_key_env = "MOCK_CLASSIFIER_KEY";
@@ -6093,7 +6092,7 @@ test "the compaction count handed to on_compact is the messages the placeholder 
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const filler = "x" ** 256;
+    const filler = &@as([256]u8, @splat('x'));
     var messages: std.ArrayList(types.Message) = .empty;
     try messages.append(arena, .{ .role = .system, .content = "system prompt" });
     var i: usize = 0;

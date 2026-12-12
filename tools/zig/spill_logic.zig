@@ -61,7 +61,7 @@ pub fn validId(id: []const u8) bool {
 }
 
 pub fn pathFor(session_id: []const u8, id: []const u8, buf: []u8) ![]u8 {
-    return std.fmt.bufPrint(buf, "state/spills/{s}/{s}.txt", .{ session_id, id });
+    return std.mem.print(buf, "state/spills/{s}/{s}.txt", .{ session_id, id });
 }
 
 /// The directory holding one session's spills, which is what erasing that
@@ -69,7 +69,7 @@ pub fn pathFor(session_id: []const u8, id: []const u8, buf: []u8) ![]u8 {
 /// from that conversation, so deleting only `state/sessions/<id>.db` leaves
 /// the same content readable under this path.
 pub fn dirFor(session_id: []const u8, buf: []u8) ![]u8 {
-    return std.fmt.bufPrint(buf, "state/spills/{s}", .{session_id});
+    return std.mem.print(buf, "state/spills/{s}", .{session_id});
 }
 
 /// How long a spilled tool result is kept after it was last written.
@@ -167,7 +167,7 @@ test "only 8-hex .txt names under a spill directory are sweepable" {
     // The id a live run just derived is by construction a sweepable name.
     const id = idFor("some oversized tool result", 7);
     var buf: [16]u8 = undefined;
-    try std.testing.expect(isSpillFileName(try std.fmt.bufPrint(&buf, "{s}.txt", .{&id})));
+    try std.testing.expect(isSpillFileName(try std.mem.print(&buf, "{s}.txt", .{&id})));
 }
 
 test "a spill ages out only once it is older than the window" {

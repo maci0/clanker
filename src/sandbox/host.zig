@@ -559,7 +559,7 @@ fn boardConfig(
     tool_config: []const u8,
     workspace_id: []const u8,
 ) ![]const u8 {
-    const room = try std.fmt.allocPrint(arena, "ws:{s}", .{workspace_id});
+    const room = try arena.print("ws:{s}", .{workspace_id});
     var obj: std.json.ObjectMap = if (std.json.parseFromSliceLeaky(std.json.Value, arena, tool_config, .{})) |v| blk: {
         if (v == .object) break :blk v.object;
         break :blk std.json.ObjectMap.empty;
@@ -1641,7 +1641,7 @@ fn harnessConfigJSON(arena: std.mem.Allocator, cfg: *const config_mod.Config, ac
             const pname = pkv.key_ptr.*;
             var mm = pkv.value_ptr.models.iterator();
             while (mm.next()) |mkv| {
-                const key = try std.fmt.allocPrint(arena, "{s}/{s}", .{ pname, mkv.key_ptr.* });
+                const key = try arena.print("{s}/{s}", .{ pname, mkv.key_ptr.* });
                 try s.objectField(key);
                 try writeModelJson(&s, mkv.value_ptr, pname);
             }
@@ -1775,7 +1775,7 @@ fn writeNamesOnly(s: *std.json.Stringify, entries: []const []const u8, separator
             continue;
         };
         // Over-long name: the marker alone still says the entry is set.
-        const redacted = std.fmt.bufPrint(&buf, "{s}{c}<redacted>", .{ entry[0..cut], separator }) catch "<redacted>";
+        const redacted = std.mem.print(&buf, "{s}{c}<redacted>", .{ entry[0..cut], separator }) catch "<redacted>";
         try s.write(redacted);
     }
     try s.endArray();
@@ -1958,10 +1958,10 @@ fn dockerSocketCandidates(arena: std.mem.Allocator, env: *const std.process.Envi
         if (std.mem.startsWith(u8, dh, "unix://")) try list.append(arena, dh["unix://".len..]);
     }
     if (env.get("XDG_RUNTIME_DIR")) |xdir| {
-        try list.append(arena, try std.fmt.allocPrint(arena, "{s}/docker.sock", .{xdir}));
+        try list.append(arena, try arena.print("{s}/docker.sock", .{xdir}));
     }
     if (env.get("HOME")) |home| {
-        try list.append(arena, try std.fmt.allocPrint(arena, "{s}/.docker/run/docker.sock", .{home}));
+        try list.append(arena, try arena.print("{s}/.docker/run/docker.sock", .{home}));
     }
     try list.append(arena, "/var/run/docker.sock");
     return list.items;
@@ -2007,7 +2007,7 @@ pub fn ckDocker(caller: *zwasm.Caller, path_ptr: u32, path_len: u32) u32 {
     const method = methodFromDockerInput(obj);
 
     // Connect to the first Docker Unix socket that answers (std.Io.net API in
-    // Zig 0.16). The location is per install mode, not per OS name: see
+    // Zig 0.17.1). The location is per install mode, not per OS name: see
     // dockerSocketCandidates.
     var last_connect_err: ?anyerror = null;
     var found: ?std.Io.net.Stream = null;
@@ -2029,7 +2029,7 @@ pub fn ckDocker(caller: *zwasm.Caller, path_ptr: u32, path_len: u32) u32 {
     defer stream.close(h.sandbox.io);
 
     // Build and send the HTTP request.
-    const req = std.fmt.allocPrint(h.sandbox.gpa, "{s} {s} HTTP/1.1\r\nHost: docker\r\nConnection: close\r\n\r\n", .{ method, path }) catch return Err.invalid;
+    const req = h.sandbox.gpa.print("{s} {s} HTTP/1.1\r\nHost: docker\r\nConnection: close\r\n\r\n", .{ method, path }) catch return Err.invalid;
     defer h.sandbox.gpa.free(req);
     var wbuf: [8192]u8 = undefined;
     var w = stream.writer(h.sandbox.io, &wbuf);
@@ -2119,7 +2119,7 @@ pub fn ckKernel(caller: *zwasm.Caller, ptr: u32, len: u32) u32 {
         else => 10000,
     };
     const sid = if (h.sandbox.session_id.len > 0) h.sandbox.session_id else "default";
-    const cwd_rel = std.fmt.allocPrint(arena, "{s}/kernels/{s}/{s}", .{ h.sandbox.state_dir, sid, kind }) catch
+    const cwd_rel = arena.print("{s}/kernels/{s}/{s}", .{ h.sandbox.state_dir, sid, kind }) catch
         return h.writeResult(bytes, kernel_mod.errorJson(arena, "out of memory"));
     const base = h.sandbox.state_base_dir orelse std.Io.Dir.cwd();
     ensure_dir.ensureDir(base, h.sandbox.io, cwd_rel) catch
@@ -2284,7 +2284,7 @@ fn runPythonCellSandboxed(sb: *const Sandbox, arena: std.mem.Allocator, cfg: *co
     defer sb.gpa.free(out.stderr);
     if (out.stdout.len == 0) {
         const msg = if (out.stderr.len > 0) out.stderr else "no output";
-        return std.fmt.allocPrint(arena, "{{\"ok\":false,\"error\":{f}}}", .{std.json.fmt(msg, .{})});
+        return arena.print("{{\"ok\":false,\"error\":{f}}}", .{std.json.fmt(msg, .{})});
     }
     return arena.dupe(u8, out.stdout);
 }
@@ -3145,7 +3145,7 @@ pub fn ckImproveHistory(caller: *zwasm.Caller) u32 {
 
     const base = h.sandbox.state_base_dir orelse std.Io.Dir.cwd();
     const state_dir = std.mem.trimEnd(u8, if (h.sandbox.state_dir.len > 0) h.sandbox.state_dir else "state", "/");
-    const path = std.fmt.allocPrint(arena, "{s}/improvements.jsonl", .{state_dir}) catch return Err.too_large;
+    const path = arena.print("{s}/improvements.jsonl", .{state_dir}) catch return Err.too_large;
 
     // A ledger that is not there yet is not an error: a checkout that has
     // never run improve-self has no file, and "no history yet" is the right
@@ -3313,7 +3313,7 @@ fn httpFetchTask(args: HttpFetchArgs, abort: *client.Abort, done: *std.Io.Event)
         else => .{ .transport = @errorName(err) },
     };
 
-    const status = @intFromEnum(result.status);
+    const status = @backingInt(result.status);
     if (status >= 400) return .{ .status = .{ .code = status, .len = w.end } };
     return .{ .ok = w.end };
 }
@@ -3768,7 +3768,7 @@ fn httpFetchHeadTask(args: HttpFetchArgs, hdr_out: []u8, abort: *client.Abort, d
 
     // Redirects are refused, so no redirect buffer is needed or wanted.
     var response = req.receiveHead(&.{}) catch |err| return .{ .transport = @errorName(err) };
-    const status = @intFromEnum(response.head.status);
+    const status = @backingInt(response.head.status);
     // Render the headers before reading the body: `head.bytes` is borrowed from
     // the connection's read buffer, and streaming the body is what overwrites
     // it. Rendering after the read returned an object of empty strings.
@@ -3853,7 +3853,7 @@ test "httpWithTimeout gives up on a host that accepts and never answers" {
     const port = server.socket.address.getPort();
 
     var url_buf: [64]u8 = undefined;
-    const url = try std.fmt.bufPrint(&url_buf, "http://127.0.0.1:{d}/", .{port});
+    const url = try std.mem.print(&url_buf, "http://127.0.0.1:{d}/", .{port});
 
     var out: [1024]u8 = undefined;
     const started = std.Io.Timestamp.now(io, .awake);
@@ -3890,7 +3890,7 @@ fn oneShotStatusServer(
     // socket buffer. A short read is fine: we do not care what it asked for.
     _ = std.posix.read(stream.socket.handle, &tmp) catch {};
     var resp_buf: [4096]u8 = undefined;
-    const resp = std.fmt.bufPrint(
+    const resp = std.mem.print(
         &resp_buf,
         "HTTP/1.1 {s}\r\nContent-Length: {d}\r\nConnection: close\r\n\r\n{s}",
         .{ status, body.len, body },
@@ -3926,7 +3926,7 @@ test "a >= 400 response keeps its status and body for the guest" {
     var future = try io.concurrent(oneShotStatusServer, .{ io, &server, "404 Not Found", error_body });
 
     var url_buf: [64]u8 = undefined;
-    const url = try std.fmt.bufPrint(&url_buf, "http://127.0.0.1:{d}/x", .{port});
+    const url = try std.mem.print(&url_buf, "http://127.0.0.1:{d}/x", .{port});
     var out: [4096]u8 = undefined;
     const outcome = httpWithTimeout(io, .{
         .io = io,
@@ -3970,7 +3970,7 @@ test "writeHttpFailure parks a marked status envelope in the result slot" {
     // An error body far past the cap is truncated rather than refused: the
     // status is the load-bearing part and must survive a server that answers
     // a 500 with a page of HTML.
-    const huge = [_]u8{'z'} ** (http_failure_body_cap * 4);
+    const huge: [http_failure_body_cap * 4]u8 = @splat('z');
     host.reset();
     writeHttpFailure(&host, &mem, arena_state.allocator(), 500, &huge);
     try std.testing.expect(host.result_len > 0);
@@ -4012,7 +4012,7 @@ fn probeHeadFetch(io: std.Io, allocator: std.mem.Allocator, response: []const u8
 
     var future = try io.concurrent(oneShotRawServer, .{ io, &server, response });
     var url_buf: [64]u8 = undefined;
-    const url = try std.fmt.bufPrint(&url_buf, "http://127.0.0.1:{d}/x", .{port});
+    const url = try std.mem.print(&url_buf, "http://127.0.0.1:{d}/x", .{port});
     const outcome = httpHeadWithTimeout(io, .{
         .io = io,
         .gpa = allocator,
@@ -4114,7 +4114,7 @@ test "the enveloped fetch decompresses a gzip body" {
     // `content_encoding=identity`, measured, so the live check proved TLS and
     // real headers and *not* this. Serve a genuinely gzip-compressed body so
     // the branch is covered by something rather than assumed.
-    const plain = "{\"items\":[1,2,3],\"note\":\"gzip round trip\"}" ** 8;
+    const plain = std.mem.asBytes(&@as([8]["{\"items\":[1,2,3],\"note\":\"gzip round trip\"}".len]u8, @splat("{\"items\":[1,2,3],\"note\":\"gzip round trip\"}".*)));
     const window = try allocator.alloc(u8, std.compress.flate.max_window_len);
     defer allocator.free(window);
     var gz_buf: [4096]u8 = undefined;
@@ -4125,7 +4125,7 @@ test "the enveloped fetch decompresses a gzip body" {
     const gz = gz_w.buffered();
 
     var resp_buf: [8192]u8 = undefined;
-    const head = try std.fmt.bufPrint(&resp_buf, "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nETag: \"gz1\"\r\nContent-Length: {d}\r\nConnection: close\r\n\r\n", .{gz.len});
+    const head = try std.mem.print(&resp_buf, "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nETag: \"gz1\"\r\nContent-Length: {d}\r\nConnection: close\r\n\r\n", .{gz.len});
     @memcpy(resp_buf[head.len..][0..gz.len], gz);
     const response = resp_buf[0 .. head.len + gz.len];
 
@@ -4152,9 +4152,9 @@ test "an over-long header value is capped rather than refused" {
     // in the guest's result arena. Truncating keeps the useful prefix of a long
     // `Link`; refusing would lose the whole response over a header the guest
     // may not even read.
-    const long = [_]u8{'u'} ** (max_exposed_header_value * 2);
+    const long: [max_exposed_header_value * 2]u8 = @splat('u');
     var resp_buf: [max_exposed_header_value * 2 + 256]u8 = undefined;
-    const resp = try std.fmt.bufPrint(&resp_buf, "HTTP/1.1 200 OK\r\nETag: {s}\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx", .{&long});
+    const resp = try std.mem.print(&resp_buf, "HTTP/1.1 200 OK\r\nETag: {s}\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx", .{&long});
 
     var body_buf: [4096]u8 = undefined;
     var hdr_buf: [exposed_headers_buf_len]u8 = undefined;
@@ -4299,7 +4299,7 @@ pub fn ckFsList(caller: *zwasm.Caller, path_ptr: u32, path_len: u32) u32 {
         // "still valid JSON" promise holds for non-UTF-8 names too.
         if (w.end + entry.name.len * 3 + 5 > h.sandbox.max_fs_bytes) break;
         if (entry.kind == .directory) {
-            const name_slash = std.fmt.allocPrint(h.sandbox.gpa, "{s}/", .{entry.name}) catch return Err.too_large;
+            const name_slash = h.sandbox.gpa.print("{s}/", .{entry.name}) catch return Err.too_large;
             defer h.sandbox.gpa.free(name_slash);
             utf8.writeJsonString(h.sandbox.gpa, &s, name_slash) catch return Err.too_large;
         } else {
@@ -4363,7 +4363,7 @@ const fs_find_max_depth: u32 = 12;
 const fs_find_max_results: u32 = 200;
 
 fn joinRel(gpa: std.mem.Allocator, prefix: []const u8, name: []const u8) ![]u8 {
-    return std.fmt.allocPrint(gpa, "{s}{s}{s}", .{
+    return gpa.print("{s}{s}{s}", .{
         prefix,
         if (prefix.len > 0) "/" else "",
         name,
@@ -4653,7 +4653,7 @@ fn fsCopyImpl(h: *Host, mem_bytes: []u8, src_sub: []const u8, dst_sub: []const u
     };
 
     var buf: [64]u8 = undefined;
-    const json = std.fmt.bufPrint(&buf, "{{\"ok\":true,\"bytes\":{d}}}", .{data.len}) catch return Err.too_large;
+    const json = std.mem.print(&buf, "{{\"ok\":true,\"bytes\":{d}}}", .{data.len}) catch return Err.too_large;
     return h.writeResult(mem_bytes, json);
 }
 
@@ -4952,7 +4952,7 @@ fn fsWriteImpl(h: *Host, mem_bytes: []u8, sub_path: []const u8, data: []const u8
     // Report {"ok":true,"bytes":N} so a tool authoring a file gets the
     // same confirmation contract as the requested write_file built-in.
     var buf: [64]u8 = undefined;
-    const json = std.fmt.bufPrint(&buf, "{{\"ok\":true,\"bytes\":{d}}}", .{data.len}) catch return Err.too_large;
+    const json = std.mem.print(&buf, "{{\"ok\":true,\"bytes\":{d}}}", .{data.len}) catch return Err.too_large;
     return h.writeResult(mem_bytes, json);
 }
 
@@ -5092,9 +5092,9 @@ fn casLockPath(sb: *Sandbox, base: std.Io.Dir, full: []const u8) ![]u8 {
     // real `state/locks`, 328 of the 387 files there on 2026-08-17.
     const root = std.mem.trimEnd(u8, if (sb.shared_root.len > 0) sb.shared_root else sb.root_dir, "/");
     const dir = if (root.len == 0 or (state_dir.len > 0 and state_dir[0] == '/'))
-        try std.fmt.allocPrint(sb.gpa, "{s}/locks", .{state_dir})
+        try sb.gpa.print("{s}/locks", .{state_dir})
     else
-        try std.fmt.allocPrint(sb.gpa, "{s}/{s}/locks", .{ root, state_dir });
+        try sb.gpa.print("{s}/{s}/locks", .{ root, state_dir });
     defer sb.gpa.free(dir);
     const state_base = sb.state_base_dir orelse base;
     // ensureDir, not createDirPath: an isolated run's `state` is a symlink to
@@ -5660,7 +5660,7 @@ fn resolveExecPath(gpa: std.mem.Allocator, io: std.Io, environ_map: *std.process
     var it = std.mem.splitScalar(u8, path_val, ':');
     while (it.next()) |dir| {
         if (dir.len == 0) continue;
-        const candidate = std.fmt.allocPrint(gpa, "{s}/{s}", .{ dir, cmd }) catch return null;
+        const candidate = gpa.print("{s}/{s}", .{ dir, cmd }) catch return null;
         std.Io.Dir.accessAbsolute(io, candidate, .{ .execute = true }) catch {
             gpa.free(candidate);
             continue;
@@ -5779,7 +5779,7 @@ fn runsAShell(cmd: []const u8) bool {
     return false;
 }
 
-/// ck_std_api: look up a symbol name in the Zig 0.16 standard library source
+/// ck_std_api: look up a symbol name in the Zig 0.17.1 standard library source
 /// tree and return up to 40 matching lines (signatures, doc comments, usage).
 ///
 /// Use this to verify that a function, type, or field actually exists in
@@ -5801,7 +5801,7 @@ pub fn ckStdApi(caller: *zwasm.Caller, sym_ptr: u32, sym_len: u32) u32 {
     // tool works in capability evals and sub-agents too. See std_api evaluation.
     const rg = resolveExecPath(h.sandbox.gpa, h.sandbox.io, h.sandbox.environ_map, "rg") orelse return Err.not_found;
     defer h.sandbox.gpa.free(rg);
-    const std_dir = std.fmt.allocPrint(h.sandbox.gpa, "{s}/std", .{lib_dir}) catch return Err.invalid;
+    const std_dir = h.sandbox.gpa.print("{s}/std", .{lib_dir}) catch return Err.invalid;
     defer h.sandbox.gpa.free(std_dir);
     const argv = [_][]const u8{ rg, "-n", "-F", "--max-count", "40", sym, std_dir };
     const res = std.process.run(h.sandbox.gpa, h.sandbox.io, .{ .argv = &argv }) catch return Err.invalid;
@@ -6404,7 +6404,7 @@ pub fn ckSubagent(caller: *zwasm.Caller, json_ptr: u32, json_len: u32) u32 {
         };
         const sid = if (h.sandbox.session_id.len > 0) h.sandbox.session_id else "default";
         var out_buf: [128]u8 = undefined;
-        const out = std.fmt.bufPrint(&out_buf, "{{\"ok\":true,\"job\":{f},\"status\":\"running\"}}", .{std.json.fmt(id_row, .{})}) catch {
+        const out = std.mem.print(&out_buf, "{{\"ok\":true,\"job\":{f},\"status\":\"running\"}}", .{std.json.fmt(id_row, .{})}) catch {
             // Joined: the worker ran to completion and released its copies;
             // only the caller's are left.
             th.join();
@@ -6505,7 +6505,7 @@ pub fn ckJob(caller: *zwasm.Caller, ptr: u32, len: u32) u32 {
         const kind = jobs_mod.startExec(h.sandbox.io, h.sandbox.gpa, reg, sid, h.sandbox.root_dir, &child_env, argv.items) catch return Err.invalid;
         defer h.sandbox.gpa.free(kind);
         var out_buf: [160]u8 = undefined;
-        const out = std.fmt.bufPrint(&out_buf, "{{\"ok\":true,\"id\":{f}}}", .{std.json.fmt(kind, .{})}) catch return Err.invalid;
+        const out = std.mem.print(&out_buf, "{{\"ok\":true,\"id\":{f}}}", .{std.json.fmt(kind, .{})}) catch return Err.invalid;
         return h.writeResult(bytes, out);
     }
     if (std.mem.eql(u8, op, "kill")) {
@@ -6978,7 +6978,7 @@ fn writeExecResult(gpa: std.mem.Allocator, w: *std.Io.Writer, code: u32, stdout:
         try s.write(true);
         try s.objectField("note");
         var note_buf: [160]u8 = undefined;
-        const note = std.fmt.bufPrint(&note_buf, "output was {d} bytes and was cut to {d}; narrow the pattern or the path to see the rest", .{ stdout.len, exec_stdout_keep }) catch "output was cut; narrow the pattern or the path to see the rest";
+        const note = std.mem.print(&note_buf, "output was {d} bytes and was cut to {d}; narrow the pattern or the path to see the rest", .{ stdout.len, exec_stdout_keep }) catch "output was cut; narrow the pattern or the path to see the rest";
         try s.write(note);
     }
     try s.endObject();
@@ -7530,7 +7530,7 @@ fn safeJoin(sb: *const Sandbox, sub_path: []const u8) ![]u8 {
         if (!fsPrefixAllows(sb.fs_prefixes, sel.rest)) return error.PathOutsideSandbox;
         const base = std.mem.trimEnd(u8, sel.root.path, "/");
         if (sel.rest.len == 0) return sb.gpa.dupe(u8, base);
-        return std.fmt.allocPrint(sb.gpa, "{s}/{s}", .{ base, sel.rest });
+        return sb.gpa.print("{s}/{s}", .{ base, sel.rest });
     }
     // An empty list is no authority, not unlimited authority. This used to
     // skip the check entirely, so a descriptor written as "fs_prefixes":
@@ -7539,7 +7539,7 @@ fn safeJoin(sb: *const Sandbox, sub_path: []const u8) ![]u8 {
     // sandbox root instead. Least privilege has to be the default that
     // costs nothing to ask for.
     if (!fsPrefixAllows(sb.fs_prefixes, sub_path)) return error.PathOutsideSandbox;
-    return std.fmt.allocPrint(sb.gpa, "{s}/{s}", .{ std.mem.trimEnd(u8, rootForPath(sb, sub_path), "/"), sub_path });
+    return sb.gpa.print("{s}/{s}", .{ std.mem.trimEnd(u8, rootForPath(sb, sub_path), "/"), sub_path });
 }
 
 /// An absolute guest path is allowed only when some `fs_prefixes` entry is
@@ -8447,7 +8447,7 @@ test "safeJoin admits paths under a granted prefix and refuses everything else" 
             const joined = try safeJoin(&sb, path);
             defer std.testing.allocator.free(joined);
             var want_buf: [128]u8 = undefined;
-            const want = try std.fmt.bufPrint(&want_buf, "/tmp/sandbox/{s}", .{path});
+            const want = try std.mem.print(&want_buf, "/tmp/sandbox/{s}", .{path});
             try std.testing.expectEqualStrings(want, joined);
         }
         for (case.denied) |path| {
@@ -8782,7 +8782,7 @@ test "Host.writeResult enforces the arena cap and memory bounds" {
     try std.testing.expectEqual(@as(u32, short.len), host.arena_cur);
 
     // A payload longer than host_arena_cap is rejected without moving the cursor.
-    const oversized = [_]u8{0} ** (host_arena_cap + 1);
+    const oversized: [host_arena_cap + 1]u8 = @splat(0);
     const cur_before = host.arena_cur;
     try std.testing.expectEqual(Err.too_large, host.writeResult(&mem, &oversized));
     try std.testing.expectEqual(cur_before, host.arena_cur);
@@ -8811,7 +8811,7 @@ test "Host.writeResult honours a guest-declared arena larger than the default" {
     try std.testing.expectEqual(@as(u32, host_arena_cap), host.arena_cap);
 
     const big_cap = host_arena_cap * 2;
-    const payload = [_]u8{'z'} ** (host_arena_cap + 1);
+    const payload: [host_arena_cap + 1]u8 = @splat('z');
     var mem: [big_cap + 64]u8 = undefined;
 
     // Over the default cap, so it is refused until the guest asks for more.
@@ -8857,7 +8857,7 @@ test "writeExecResult truncation note is a JSON string" {
     // repo_search then writeAll'd that blob and the agent warned
     // malformed JSON (run-1787001820, query "repair", 65148 bytes).
     var buf: [80 * 1024]u8 = undefined;
-    const big = "x" ** (exec_stdout_keep + 64);
+    const big = &@as([exec_stdout_keep + 64]u8, @splat('x'));
     var w: std.Io.Writer = .fixed(&buf);
     try writeExecResult(std.testing.allocator, &w, 0, big, "");
     const parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, buf[0..w.end], .{});
@@ -8887,7 +8887,7 @@ test "clipOutput stops on a codepoint boundary when no line boundary is in range
     // 60 KiB of "é" and no newline: the old cut at exactly `keep` bytes could
     // end on the 0xA9 continuation byte of an "é" and produced invalid UTF-8.
     // An odd `keep` is the case that bit; an even one is already a lead byte.
-    const text = "\u{E9}" ** (exec_stdout_keep + 1);
+    const text = std.mem.asBytes(&@as([exec_stdout_keep + 1]["\u{E9}".len]u8, @splat("\u{E9}".*)));
     const head = clipOutput(text, exec_stdout_keep - 1);
     try std.testing.expect(head.len <= exec_stdout_keep - 1);
     try std.testing.expect(std.unicode.utf8ValidateSlice(head));
@@ -8899,7 +8899,7 @@ test "clipOutput stops on a codepoint boundary when no line boundary is in range
     try std.testing.expect(std.unicode.utf8ValidateSlice(head_even));
 
     // A newline in range still wins over the codepoint walk-back.
-    const mixed = "caf\u{E9}\n" ++ ("x" ** (exec_stdout_keep + 1));
+    const mixed = "caf\u{E9}\n" ++ (&@as([exec_stdout_keep + 1]u8, @splat('x')));
     const cut = clipOutput(mixed, exec_stdout_keep);
     try std.testing.expectEqualStrings("caf\u{E9}\n", cut);
     try std.testing.expect(std.unicode.utf8ValidateSlice(cut));
@@ -9524,7 +9524,7 @@ test "fsWriteIfImpl refuses when a parent component is a plain file, not a silen
     // Nothing was written under the blocker (stat through a plain file is
     // ENOTDIR, which proves the child path never came to exist). std's
     // non-Linux stat maps ENOTDIR to FileNotFound; Linux statx keeps NotDir.
-    const not_dir = if (@import("builtin").os.tag == .linux) error.NotDir else error.FileNotFound;
+    const not_dir = if (@import("builtin").target.os.tag == .linux) error.NotDir else error.FileNotFound;
     try std.testing.expectError(not_dir, fixture.tmp.dir.statFile(io, "blocker/child.txt", .{}));
 
     // And a fresh nested path still scaffolds its parents and writes.
@@ -9584,7 +9584,7 @@ test "safeJoinSecure refuses a symlinked component unless the sandbox opts in" {
     // safeJoinSecure stats through `std.Io.Dir.cwd()`, so the root has to be a
     // path that resolves from the process cwd rather than a handle. tmpDir
     // creates its directory at this fixed place.
-    const root = try std.fmt.allocPrint(gpa, ".zig-cache/tmp/{s}", .{fixture.tmp.sub_path});
+    const root = try gpa.print(".zig-cache/tmp/{s}", .{fixture.tmp.sub_path});
     defer gpa.free(root);
 
     var sb = Sandbox{
@@ -9723,7 +9723,7 @@ test "fsWriteIfImpl leaves no lock sidecar beside the target and no dirs on mism
     // A mismatch is the ordinary contention outcome. It used to run
     // createDirPath before the compare, so a refused write still materialised
     // a directory tree for a file that never existed.
-    const stale = "0" ** 64;
+    const stale = &@as([64]u8, @splat('0'));
     try std.testing.expectEqual(
         Err.mismatch,
         fsWriteIfImpl(&sb, fixture.tmp.dir, "never/written/here.md", stale, "nope"),
@@ -9821,9 +9821,9 @@ test "a CAS write sweeps aged lock files and keeps fresh or held ones" {
 
     const now: i64 = @intCast(@divTrunc(std.Io.Timestamp.now(io, .real).nanoseconds, std.time.ns_per_ms));
     const aged_ms = now - 13 * 60 * 60 * 1000;
-    const aged = "state/locks/" ++ "0" ** 64 ++ ".lock";
-    const fresh = "state/locks/" ++ "1" ** 64 ++ ".lock";
-    const held = "state/locks/" ++ "2" ** 64 ++ ".lock";
+    const aged = "state/locks/" ++ &@as([64]u8, @splat('0')) ++ ".lock";
+    const fresh = "state/locks/" ++ &@as([64]u8, @splat('1')) ++ ".lock";
+    const held = "state/locks/" ++ &@as([64]u8, @splat('2')) ++ ".lock";
 
     var rec: [cas_lock_record.record_len]u8 = undefined;
     cas_lock_record.render(&rec, 1, aged_ms, "reports", "docs/target-that-is-gone.md");
@@ -9865,10 +9865,10 @@ test "a recordless lock file is swept once settled, never while fresh or held" {
     const io = fixture.io();
     try fixture.tmp.dir.createDirPath(io, "state/locks");
 
-    const settled = "state/locks/" ++ "4" ** 64 ++ ".lock";
-    const fresh = "state/locks/" ++ "5" ** 64 ++ ".lock";
-    const held = "state/locks/" ++ "6" ** 64 ++ ".lock";
-    const garbage = "state/locks/" ++ "7" ** 64 ++ ".lock";
+    const settled = "state/locks/" ++ &@as([64]u8, @splat('4')) ++ ".lock";
+    const fresh = "state/locks/" ++ &@as([64]u8, @splat('5')) ++ ".lock";
+    const held = "state/locks/" ++ &@as([64]u8, @splat('6')) ++ ".lock";
+    const garbage = "state/locks/" ++ &@as([64]u8, @splat('7')) ++ ".lock";
     for ([_][]const u8{ settled, fresh, held }) |p| {
         try fixture.tmp.dir.writeFile(io, .{ .sub_path = p, .data = "" });
     }
@@ -9907,7 +9907,7 @@ test "the lock sweep is rate limited by its marker, not run on every CAS write" 
     _ = try fixture.tmp.dir.statFile(io, "state/locks/" ++ cas_lock_sweep_marker, .{});
 
     const now: i64 = @intCast(@divTrunc(std.Io.Timestamp.now(io, .real).nanoseconds, std.time.ns_per_ms));
-    const aged = "state/locks/" ++ "3" ** 64 ++ ".lock";
+    const aged = "state/locks/" ++ &@as([64]u8, @splat('3')) ++ ".lock";
     var rec: [cas_lock_record.record_len]u8 = undefined;
     cas_lock_record.render(&rec, 1, now - 13 * 60 * 60 * 1000, "reports", "docs/gone.md");
     try fixture.tmp.dir.writeFile(io, .{ .sub_path = aged, .data = &rec });

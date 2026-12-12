@@ -35,7 +35,7 @@ const user_tag_close = "</user_message>";
 pub fn classifyPrompt(arena: std.mem.Allocator, user_text: []const u8) ![]const u8 {
     const capped = capUtf8(user_text, max_classify_input_bytes);
     const safe = try pq.neutralizeTag(arena, try pq.neutralizeTag(arena, capped, user_tag_open), user_tag_close);
-    return std.fmt.allocPrint(arena,
+    return arena.print(
         \\Classify the complexity of the user message below for an AI coding agent.
         \\Reply with exactly one word: low, medium, high, or xhigh.
         \\

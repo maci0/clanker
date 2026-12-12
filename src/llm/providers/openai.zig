@@ -96,7 +96,7 @@ fn buildRequest(gpa: std.mem.Allocator, params: api.RequestParams) api.BuildErro
                 try s.objectField("image_url");
                 try s.beginObject();
                 try s.objectField("url");
-                const url = try std.fmt.allocPrint(gpa, "data:{s};base64,{s}", .{ img.mime, img.b64 });
+                const url = try gpa.print("data:{s};base64,{s}", .{ img.mime, img.b64 });
                 defer gpa.free(url);
                 try s.write(url);
                 try s.endObject();

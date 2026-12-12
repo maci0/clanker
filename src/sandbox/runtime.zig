@@ -667,7 +667,7 @@ test "board wasm tool folds a room log longer than one history page completely" 
     // and the oldest cards silently vanished from every kanban_list.
     var i: usize = 1;
     while (i <= 25) : (i += 1) {
-        const args = try std.fmt.allocPrint(std.testing.allocator, "{{\"title\":\"card-{d:0>2}\"}}", .{i});
+        const args = try std.testing.allocator.print("{{\"title\":\"card-{d:0>2}\"}}", .{i});
         defer std.testing.allocator.free(args);
         const out = try boardStep(io, &cfg, &env_map, tmp.dir, wasm, "{\"op\":\"create\"}", args);
         defer std.testing.allocator.free(out);
@@ -679,7 +679,7 @@ test "board wasm tool folds a room log longer than one history page completely" 
     try std.testing.expect(std.mem.find(u8, listed, "\"ok\":true") != null);
     i = 1;
     while (i <= 25) : (i += 1) {
-        const title = try std.fmt.allocPrint(std.testing.allocator, "\"title\":\"card-{d:0>2}\"", .{i});
+        const title = try std.testing.allocator.print("\"title\":\"card-{d:0>2}\"", .{i});
         defer std.testing.allocator.free(title);
         try std.testing.expect(std.mem.find(u8, listed, title) != null);
     }
@@ -725,7 +725,7 @@ test "board wasm tool assigns at creation, and update's assignee reassigns" {
 
     // kanban_update's manifested `assignee` reassigns (it used to be silently
     // dropped by ignore_unknown_fields when only `who` was wired).
-    const upd = try std.fmt.allocPrint(std.testing.allocator, "{{\"id\":\"{s}\",\"assignee\":\"gamma\"}}", .{card_id});
+    const upd = try std.testing.allocator.print("{{\"id\":\"{s}\",\"assignee\":\"gamma\"}}", .{card_id});
     defer std.testing.allocator.free(upd);
     const third = try boardStep(io, &cfg, &env_map, tmp.dir, wasm, "{\"op\":\"update\"}", upd);
     defer std.testing.allocator.free(third);
@@ -767,7 +767,7 @@ test "chat wasm tool routes roomless todo ops to the private list" {
             .environ_map = &env_map,
             .cfg = &cfg,
             .private_todos = &todos,
-            .config_json = try std.fmt.allocPrint(std.testing.allocator, "{{\"op\":\"{s}\"}}", .{step.op}),
+            .config_json = try std.testing.allocator.print("{{\"op\":\"{s}\"}}", .{step.op}),
             .tool_self_name = step.op,
         };
         defer std.testing.allocator.free(@constCast(sb.config_json));
@@ -942,7 +942,7 @@ test "todo_* through the real wasm tool moves List.rev and yields the browser's 
             .environ_map = &env_map,
             .cfg = &cfg,
             .private_todos = &todos,
-            .config_json = try std.fmt.allocPrint(std.testing.allocator, "{{\"op\":\"{s}\"}}", .{step.op}),
+            .config_json = try std.testing.allocator.print("{{\"op\":\"{s}\"}}", .{step.op}),
             .tool_self_name = step.op,
         };
         defer std.testing.allocator.free(@constCast(sb.config_json));
@@ -1000,7 +1000,7 @@ test "webui wasm tool serves every module the asset route names" {
         .{ .path = "/webui/features/prompts.js", .marker = "export" },
         .{ .path = "/webui/features/models.js", .marker = "export" },
     }) |case| {
-        const args = try std.fmt.allocPrint(std.testing.allocator, "{{\"path\":\"{s}\"}}", .{case.path});
+        const args = try std.testing.allocator.print("{{\"path\":\"{s}\"}}", .{case.path});
         defer std.testing.allocator.free(args);
         const out = try mod.executeTool(args);
         defer std.testing.allocator.free(out);
@@ -1044,7 +1044,7 @@ test "webui_addon list surfaces a rejected manifest and falls an unknown group b
         .data = "{\"name\":\"badgroup\",\"title\":\"Bad Group\",\"description\":\"g\",\"group\":\"Setup\"}",
     });
     try tmp.dir.writeFile(io, .{ .sub_path = "ui/plugins/badgroup/app.js", .data = "clanker.registerView({});" });
-    const root = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const root = try std.testing.allocator.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer std.testing.allocator.free(root);
 
     var cfg = config_mod.Config{};
@@ -1212,11 +1212,11 @@ test "graph wasm tool writes and reads back a run graph (ck_fs_write/ck_fs_read 
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     try tmp.dir.createDirPath(io, "state/runs");
-    const root = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const root = try std.testing.allocator.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer std.testing.allocator.free(root);
 
     const run_id = "test-run-cmd-graph-roundtrip";
-    const path = try std.fmt.allocPrint(std.testing.allocator, "{s}/state/runs/{s}.json", .{ root, run_id });
+    const path = try std.testing.allocator.print("{s}/state/runs/{s}.json", .{ root, run_id });
     defer std.testing.allocator.free(path);
     std.Io.Dir.cwd().deleteFile(io, path) catch {};
     defer std.Io.Dir.cwd().deleteFile(io, path) catch {};
@@ -1246,14 +1246,14 @@ test "graph wasm tool writes and reads back a run graph (ck_fs_write/ck_fs_read 
     // opts into its own larger buffer; a write just past that old limit must
     // persist rather than returning ToolScratchTooSmall at run shutdown.
     const large_run_id = "test-run-graph-large-input";
-    const large_path = try std.fmt.allocPrint(std.testing.allocator, "{s}/state/runs/{s}.json", .{ root, large_run_id });
+    const large_path = try std.testing.allocator.print("{s}/state/runs/{s}.json", .{ root, large_run_id });
     defer std.testing.allocator.free(large_path);
     std.Io.Dir.cwd().deleteFile(io, large_path) catch {};
     defer std.Io.Dir.cwd().deleteFile(io, large_path) catch {};
     const large_task = try std.testing.allocator.alloc(u8, 70 * 1024);
     defer std.testing.allocator.free(large_task);
     @memset(large_task, 'x');
-    const large_write_in = try std.fmt.allocPrint(std.testing.allocator, "{{\"write\":{{\"run_id\":\"{s}\",\"task\":\"{s}\"}}}}", .{ large_run_id, large_task });
+    const large_write_in = try std.testing.allocator.print("{{\"write\":{{\"run_id\":\"{s}\",\"task\":\"{s}\"}}}}", .{ large_run_id, large_task });
     defer std.testing.allocator.free(large_write_in);
     const large_write_out = try mod.executeTool(large_write_in);
     defer std.testing.allocator.free(large_write_out);
@@ -1330,17 +1330,17 @@ test "improve_history reads the shared log through an improve worktree's symlink
         ,
     });
 
-    const rel_root = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const rel_root = try std.testing.allocator.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer std.testing.allocator.free(rel_root);
     const cwd = try std.process.currentPathAlloc(io, std.testing.allocator);
     defer std.testing.allocator.free(cwd);
 
     // Absolute, the way linkSharedState writes it.
-    const target = try std.fmt.allocPrint(std.testing.allocator, "{s}/{s}/checkout/state/improvements.jsonl", .{ cwd, rel_root });
+    const target = try std.testing.allocator.print("{s}/{s}/checkout/state/improvements.jsonl", .{ cwd, rel_root });
     defer std.testing.allocator.free(target);
     try tmp.dir.symLink(io, target, "worktree/state/improvements.jsonl", .{});
 
-    const root = try std.fmt.allocPrint(std.testing.allocator, "{s}/worktree", .{rel_root});
+    const root = try std.testing.allocator.print("{s}/worktree", .{rel_root});
     defer std.testing.allocator.free(root);
 
     // The improve run's cwd is the worktree, so the host resolves `state/`
@@ -1401,7 +1401,7 @@ test "sessions and graph report empty when the state dir does not exist" {
     // lazily on first write.
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const root = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const root = try std.testing.allocator.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer std.testing.allocator.free(root);
 
     var sb = host.Sandbox{
@@ -1468,7 +1468,7 @@ test "roadmap wasm tool lists planned items from the real bullet format" {
         \\- Optimize the most-used tools.
         \\
     });
-    const root = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const root = try std.testing.allocator.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer std.testing.allocator.free(root);
 
     var sb = host.Sandbox{
@@ -1550,7 +1550,7 @@ test "reports wasm tool searches report history and current runbooks" {
         \\Copy the missing build input, then run the focused gate.
         \\
     });
-    const root = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const root = try std.testing.allocator.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer std.testing.allocator.free(root);
 
     var sb = host.Sandbox{
@@ -1686,7 +1686,7 @@ test "reports wasm tool rename lists leftover references at paths that exist" {
         \\Diagnosed in 2026-08-14-alpha.md.
         \\
     });
-    const root = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const root = try std.testing.allocator.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer std.testing.allocator.free(root);
 
     var sb = host.Sandbox{
@@ -1776,7 +1776,7 @@ test "research wasm tool plans a sweep and keeps the note it produces" {
         \\## Out-of-the-box options
         \\
     });
-    const root = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const root = try std.testing.allocator.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer std.testing.allocator.free(root);
 
     var sb = host.Sandbox{
@@ -1939,7 +1939,7 @@ test "rfc wasm tool numbers a document, seeds it from research, and bounds its c
         \\State is a flat file; no embedded database.
         \\
     });
-    const root = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const root = try std.testing.allocator.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer std.testing.allocator.free(root);
 
     var sb = host.Sandbox{
@@ -2071,7 +2071,7 @@ test "autolearn wasm tool reports the newest tool_error detail as 'last:'" {
     try tmp.dir.createDirPath(io, "state");
     try tmp.dir.createDirPath(io, "docs");
     const now: i64 = @intCast(@divTrunc(std.Io.Timestamp.now(io, .real).nanoseconds, 1_000_000_000));
-    const log_data = try std.fmt.allocPrint(std.testing.allocator,
+    const log_data = try std.testing.allocator.print(
         \\{{"ts":1,"type":"tool_error","tool":"git","detail":"ancient, outside the window"}}
         \\{{"ts":{d},"type":"tool_error","tool":"git","detail":"git exited 1: usage"}}
         \\{{"ts":{d},"type":"tool_error","tool":"git","detail":""}}
@@ -2081,7 +2081,7 @@ test "autolearn wasm tool reports the newest tool_error detail as 'last:'" {
     , .{ now - 3, now - 2, now - 1, now });
     defer std.testing.allocator.free(log_data);
     try tmp.dir.writeFile(io, .{ .sub_path = "state/autolearn.jsonl", .data = log_data });
-    const root = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const root = try std.testing.allocator.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer std.testing.allocator.free(root);
 
     var sb = host.Sandbox{
@@ -2123,7 +2123,7 @@ test "janitor wasm tool scans and removes only shaped staging directories" {
     try tmp.dir.createDirPath(io, "state/staging/keep-me");
     try tmp.dir.writeFile(io, .{ .sub_path = "state/staging/imp-123/data", .data = "discard" });
     try tmp.dir.writeFile(io, .{ .sub_path = "state/staging/keep-me/data", .data = "preserve" });
-    const root = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const root = try std.testing.allocator.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer std.testing.allocator.free(root);
 
     var sb = host.Sandbox{
@@ -2172,10 +2172,10 @@ test "janitor prune removes a staging tree larger than one ck_fs_list page" {
     var i: usize = 0;
     while (i < 60) : (i += 1) {
         var name_buf: [64]u8 = undefined;
-        const sub = try std.fmt.bufPrint(&name_buf, "state/staging/imp-123/file-{d:0>2}", .{i});
+        const sub = try std.mem.print(&name_buf, "state/staging/imp-123/file-{d:0>2}", .{i});
         try tmp.dir.writeFile(io, .{ .sub_path = sub, .data = "x" });
     }
-    const root = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const root = try std.testing.allocator.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer std.testing.allocator.free(root);
 
     var sb = host.Sandbox{
@@ -2329,7 +2329,7 @@ test "assemblyscript calc_ts tool executes" {
 }
 
 fn loadAsTool(gpa: std.mem.Allocator, io: std.Io, sb: *host.Sandbox, name: []const u8) !*ToolModule {
-    const path = try std.fmt.allocPrint(gpa, "tools/ts/dist/{s}.wasm", .{name});
+    const path = try gpa.print("tools/ts/dist/{s}.wasm", .{name});
     defer gpa.free(path);
     const wasm = try std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(1 << 20));
     defer gpa.free(wasm);
@@ -2480,7 +2480,7 @@ test "assemblyscript csv_json round-trips through both directions" {
 }
 
 fn loadZigOutTool(gpa: std.mem.Allocator, io: std.Io, sb: *host.Sandbox, name: []const u8) !*ToolModule {
-    const path = try std.fmt.allocPrint(gpa, "zig-out/tools/{s}.wasm", .{name});
+    const path = try gpa.print("zig-out/tools/{s}.wasm", .{name});
     defer gpa.free(path);
     const wasm = try std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(1 << 20));
     defer gpa.free(wasm);
@@ -2676,7 +2676,7 @@ test "arena wasm tool refuses a match without two distinct sides" {
 
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const root = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const root = try std.testing.allocator.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer std.testing.allocator.free(root);
 
     const wasm = try std.Io.Dir.cwd().readFileAlloc(io, "zig-out/tools/arena.wasm", std.testing.allocator, .limited(1 << 20));
@@ -2727,7 +2727,7 @@ test "arena wasm tool reports no matches on a fresh sandbox" {
 
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const root = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const root = try std.testing.allocator.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer std.testing.allocator.free(root);
 
     const wasm = try std.Io.Dir.cwd().readFileAlloc(io, "zig-out/tools/arena.wasm", std.testing.allocator, .limited(1 << 20));
@@ -2741,7 +2741,7 @@ test "arena wasm tool reports no matches on a fresh sandbox" {
     // A match id that could climb out of state/arena/ is refused, rather than
     // reported as a missing match.
     for ([_][]const u8{ "../escape", "a/../../b", "a/b", "" }) |bad| {
-        const req = try std.fmt.allocPrint(std.testing.allocator, "{{\"match\":\"{s}\"}}", .{bad});
+        const req = try std.testing.allocator.print("{{\"match\":\"{s}\"}}", .{bad});
         defer std.testing.allocator.free(req);
         const outp = try arenaCall(io, root, wasm, &env_map, req);
         defer std.testing.allocator.free(outp);
@@ -2767,7 +2767,7 @@ test "arena wasm tool finishes a match as forfeits when no provider answers" {
 
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const root = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const root = try std.testing.allocator.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer std.testing.allocator.free(root);
 
     const wasm = try std.Io.Dir.cwd().readFileAlloc(io, "zig-out/tools/arena.wasm", std.testing.allocator, .limited(1 << 20));
@@ -2803,13 +2803,13 @@ test "arena wasm tool finishes a match as forfeits when no provider answers" {
     try std.testing.expectEqual(@as(i64, 100), match.get("combatants").?.array.items[0].object.get("hp").?.integer);
 
     // The match is on disk under its own id, and reads back through the tool.
-    const path = try std.fmt.allocPrint(std.testing.allocator, "state/arena/{s}.json", .{id});
+    const path = try std.testing.allocator.print("state/arena/{s}.json", .{id});
     defer std.testing.allocator.free(path);
     const stored = try tmp.dir.readFileAlloc(io, path, std.testing.allocator, .limited(1 << 20));
     defer std.testing.allocator.free(stored);
     try std.testing.expect(std.mem.find(u8, stored, "queue or direct calls?") != null);
 
-    const req = try std.fmt.allocPrint(std.testing.allocator, "{{\"match\":\"{s}\"}}", .{id});
+    const req = try std.testing.allocator.print("{{\"match\":\"{s}\"}}", .{id});
     defer std.testing.allocator.free(req);
     const read_back = try arenaCall(io, root, wasm, &env_map, req);
     defer std.testing.allocator.free(read_back);
@@ -2863,7 +2863,7 @@ test "compare wasm tool refuses a comparison that is not one, before spending a 
 
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const root = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const root = try std.testing.allocator.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer std.testing.allocator.free(root);
 
     const wasm = try std.Io.Dir.cwd().readFileAlloc(io, "zig-out/tools/compare.wasm", std.testing.allocator, .limited(1 << 20));
@@ -2907,7 +2907,7 @@ test "compare wasm tool lists nothing on a fresh sandbox and refuses a traversin
 
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const root = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const root = try std.testing.allocator.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer std.testing.allocator.free(root);
 
     const wasm = try std.Io.Dir.cwd().readFileAlloc(io, "zig-out/tools/compare.wasm", std.testing.allocator, .limited(1 << 20));
@@ -2927,7 +2927,7 @@ test "compare wasm tool lists nothing on a fresh sandbox and refuses a traversin
     // An id that could climb out of state/compare/ is refused, not reported as
     // a missing comparison.
     for ([_][]const u8{ "../escape", "a/../../b", "a/b" }) |bad| {
-        const req = try std.fmt.allocPrint(std.testing.allocator, "{{\"id\":\"{s}\"}}", .{bad});
+        const req = try std.testing.allocator.print("{{\"id\":\"{s}\"}}", .{bad});
         defer std.testing.allocator.free(req);
         const outp = try compareCall(io, root, wasm, &env_map, req);
         defer std.testing.allocator.free(outp);
@@ -2983,7 +2983,7 @@ test "compare wasm tool keeps a stored comparison blind for a reader who asked t
     try tmp.dir.createDirPath(io, "state/compare");
     try tmp.dir.writeFile(io, .{ .sub_path = "state/compare/" ++ compare_fixture_id ++ ".json", .data = compare_fixture });
     try tmp.dir.writeFile(io, .{ .sub_path = "state/compare/log.jsonl", .data = compare_fixture_ledger ++ "\n" });
-    const root = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const root = try std.testing.allocator.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer std.testing.allocator.free(root);
 
     const wasm = try std.Io.Dir.cwd().readFileAlloc(io, "zig-out/tools/compare.wasm", std.testing.allocator, .limited(1 << 20));
@@ -3034,7 +3034,7 @@ test "compare wasm tool reveals a stored comparison once a pick is recorded" {
     defer tmp.cleanup();
     try tmp.dir.createDirPath(io, "state/compare");
     try tmp.dir.writeFile(io, .{ .sub_path = "state/compare/" ++ compare_fixture_id ++ ".json", .data = compare_fixture });
-    const root = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const root = try std.testing.allocator.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer std.testing.allocator.free(root);
 
     const wasm = try std.Io.Dir.cwd().readFileAlloc(io, "zig-out/tools/compare.wasm", std.testing.allocator, .limited(1 << 20));
@@ -3073,7 +3073,7 @@ test "arena wasm tool runs a battle royale to a verdict when no provider answers
 
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const root = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const root = try std.testing.allocator.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer std.testing.allocator.free(root);
 
     const wasm = try std.Io.Dir.cwd().readFileAlloc(io, "zig-out/tools/arena.wasm", std.testing.allocator, .limited(1 << 20));
@@ -3157,7 +3157,7 @@ test "plugins wasm tool declares each editable key's type from the descriptor de
     // stays the descriptor default's, which is what lets the page heal the
     // override on the next save instead of re-deriving "string" forever.
     try tmp.dir.writeFile(io, .{ .sub_path = "state/plugin_config.json", .data = "{\"fake_tuner\":{\"max_depth\":\"9\"}}" });
-    const root = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const root = try std.testing.allocator.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer std.testing.allocator.free(root);
 
     const wasm = try std.Io.Dir.cwd().readFileAlloc(io, "zig-out/tools/plugins.wasm", std.testing.allocator, .limited(1 << 20));

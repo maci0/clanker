@@ -138,21 +138,19 @@ fn create(obj: std.json.Value, out: *lib.Out) !void {
         null;
 
     const status_line = if (rfc_path.len > 0)
-        try std.fmt.allocPrint(
-            lib.alloc,
+        try lib.alloc.print(
             "Accepted — {s}. Records the decision opened in [{s}](../rfcs/{s}).",
             .{ date, if (rfc_title.len > 0) rfc_title else rfc_path, rfc_path[rfc_dir.len + 1 ..] },
         )
     else
-        try std.fmt.allocPrint(lib.alloc, "Accepted — {s}.", .{date});
+        try lib.alloc.print("Accepted — {s}.", .{date});
 
     // The RFC's recommendation is carried in as a quoted line under the
     // decision rather than replacing it: an ADR that merely restates its RFC
     // has not recorded a decision, and seeing the two together is what makes a
     // divergence obvious while it is still being written.
     const decision_body = if (rfc_recommendation.len > 0)
-        try std.fmt.allocPrint(
-            lib.alloc,
+        try lib.alloc.print(
             "{s}\n\n> The RFC recommended: {s}\n",
             .{ decision, rfc_recommendation },
         )
@@ -176,8 +174,7 @@ fn create(obj: std.json.Value, out: *lib.Out) !void {
         else => return lib.failErr(out, err, "creating the ADR"),
     };
 
-    const entry = try std.fmt.allocPrint(
-        lib.alloc,
+    const entry = try lib.alloc.print(
         "- [ADR {s} — {s}]({s}-{s}.md) — Accepted",
         .{ next.number_text, title, next.number_text, slug },
     );
@@ -357,9 +354,9 @@ fn status(obj: std.json.Value, out: *lib.Out) !void {
     var date_buf: [16]u8 = undefined;
     const date = doc.isoDate(@trunc(lib.nowSeconds()), &date_buf);
     const line = if (note.len > 0)
-        try std.fmt.allocPrint(lib.alloc, "{s} — {s}. {s}", .{ label, date, note })
+        try lib.alloc.print("{s} — {s}. {s}", .{ label, date, note })
     else
-        try std.fmt.allocPrint(lib.alloc, "{s} — {s}.", .{ label, date });
+        try lib.alloc.print("{s} — {s}.", .{ label, date });
 
     var updated: std.Io.Writer.Allocating = .init(lib.alloc);
     defer updated.deinit();

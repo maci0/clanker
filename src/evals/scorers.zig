@@ -175,7 +175,7 @@ fn criterionSatisfied(answer: []const u8, c: Criterion) bool {
                             .bool => |b| break :blk std.mem.eql(u8, if (b) "true" else "false", jk.value),
                             .integer => |i| {
                                 var num_buf: [32]u8 = undefined;
-                                const num = std.fmt.bufPrint(&num_buf, "{d}", .{i}) catch break :blk false;
+                                const num = std.mem.print(&num_buf, "{d}", .{i}) catch break :blk false;
                                 break :blk std.mem.eql(u8, num, jk.value);
                             },
                             else => break :blk false,

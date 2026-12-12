@@ -50,7 +50,7 @@ pub fn hashEmbedInto(text: []const u8, vec: []f32) void {
 }
 
 test "maximum-length token pair cannot overflow the bigram" {
-    const text = ("a" ** max_token_bytes) ++ " " ++ ("b" ** max_token_bytes);
+    const text = (&@as([max_token_bytes]u8, @splat('a'))) ++ " " ++ (&@as([max_token_bytes]u8, @splat('b')));
     var vec: [64]f32 = undefined;
     hashEmbedInto(text, &vec);
     var norm: f64 = 0;

@@ -43,7 +43,7 @@ fn appendFormValue(out: *std.ArrayList(u8), alloc: std.mem.Allocator, value: []c
         ' ' => try out.append(alloc, '+'),
         else => {
             var encoded: [3]u8 = undefined;
-            const slice = std.fmt.bufPrint(&encoded, "%{X:0>2}", .{c}) catch unreachable;
+            const slice = std.mem.print(&encoded, "%{X:0>2}", .{c}) catch unreachable;
             try out.appendSlice(alloc, slice);
         },
     };
@@ -69,7 +69,7 @@ pub fn authorizationUrl(alloc: std.mem.Allocator, plugin: plugin_api.Plugin, pkc
     try appendFormField(&query, alloc, "code_challenge_method", "S256");
     try appendFormField(&query, alloc, "state", state);
     if (plugin.authorize_code_param) try appendFormField(&query, alloc, "code", "true");
-    return std.fmt.allocPrint(alloc, "{s}?{s}", .{ plugin.authorize_url, query.items });
+    return alloc.print("{s}?{s}", .{ plugin.authorize_url, query.items });
 }
 
 fn refreshBody(alloc: std.mem.Allocator, plugin: plugin_api.Plugin, refresh_token: []const u8) ![]const u8 {
@@ -93,13 +93,13 @@ fn codeExchangeBody(alloc: std.mem.Allocator, plugin: plugin_api.Plugin, code: [
 
 fn refreshRequestBody(alloc: std.mem.Allocator, plugin: plugin_api.Plugin, refresh_token: []const u8) ![]const u8 {
     if (plugin.token_encoding == .form) return refreshBody(alloc, plugin, refresh_token);
-    return std.fmt.allocPrint(alloc, "{{\"grant_type\":\"refresh_token\",\"client_id\":{f},\"refresh_token\":{f}}}", .{ std.json.fmt(plugin.client_id, .{}), std.json.fmt(refresh_token, .{}) });
+    return alloc.print("{{\"grant_type\":\"refresh_token\",\"client_id\":{f},\"refresh_token\":{f}}}", .{ std.json.fmt(plugin.client_id, .{}), std.json.fmt(refresh_token, .{}) });
 }
 
 fn exchangeRequestBody(alloc: std.mem.Allocator, plugin: plugin_api.Plugin, code: []const u8, verifier: []const u8, state: []const u8) ![]const u8 {
     if (plugin.token_encoding == .form) return codeExchangeBody(alloc, plugin, code, verifier);
     if (plugin.exchange_state and state.len == 0) return error.MissingOAuthState;
-    return std.fmt.allocPrint(alloc, "{{\"grant_type\":\"authorization_code\",\"client_id\":{f},\"code\":{f},\"redirect_uri\":{f},\"code_verifier\":{f},\"state\":{f}}}", .{ std.json.fmt(plugin.client_id, .{}), std.json.fmt(code, .{}), std.json.fmt(plugin.redirect_uri, .{}), std.json.fmt(verifier, .{}), std.json.fmt(state, .{}) });
+    return alloc.print("{{\"grant_type\":\"authorization_code\",\"client_id\":{f},\"code\":{f},\"redirect_uri\":{f},\"code_verifier\":{f},\"state\":{f}}}", .{ std.json.fmt(plugin.client_id, .{}), std.json.fmt(code, .{}), std.json.fmt(plugin.redirect_uri, .{}), std.json.fmt(verifier, .{}), std.json.fmt(state, .{}) });
 }
 
 fn tokenRecord(alloc: std.mem.Allocator, raw: []const u8, previous_refresh: []const u8, now_ms: i64) !store.Record {
@@ -183,7 +183,7 @@ fn postTask(args: PostArgs, abort: *http_abort.Abort, done: *std.Io.Event) PostO
         },
         .response_writer = &writer,
     }) catch |err| return .{ .transport = @errorName(err) };
-    const status = @intFromEnum(response.status);
+    const status = @backingInt(response.status);
     if (status >= 400) return .{ .status = .{ .code = status, .len = writer.end } };
     return .{ .ok = writer.end };
 }
@@ -336,7 +336,7 @@ pub fn pollDeviceOnce(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocat
 
 pub fn requestCodexDeviceAuthorization(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, plugin: plugin_api.Plugin) !CodexDeviceAuthorization {
     if (plugin.flow != .codex_device) return error.WrongOAuthFlow;
-    const body = try std.fmt.allocPrint(arena, "{{\"client_id\":{f}}}", .{std.json.fmt(plugin.client_id, .{})});
+    const body = try arena.print("{{\"client_id\":{f}}}", .{std.json.fmt(plugin.client_id, .{})});
     var response_buf: [64 * 1024]u8 = undefined;
     const outcome = try requestBytes(io, gpa, plugin.device_code_url, body, "application/json", &response_buf);
     const raw = switch (outcome) {
@@ -348,7 +348,7 @@ pub fn requestCodexDeviceAuthorization(io: std.Io, gpa: std.mem.Allocator, arena
 }
 
 pub fn pollCodexDeviceOnce(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, plugin: plugin_api.Plugin, device: CodexDeviceAuthorization) !?CodexGrant {
-    const body = try std.fmt.allocPrint(arena, "{{\"device_auth_id\":{f},\"user_code\":{f}}}", .{ std.json.fmt(device.device_auth_id, .{}), std.json.fmt(device.user_code, .{}) });
+    const body = try arena.print("{{\"device_auth_id\":{f},\"user_code\":{f}}}", .{ std.json.fmt(device.device_auth_id, .{}), std.json.fmt(device.user_code, .{}) });
     var response_buf: [64 * 1024]u8 = undefined;
     const outcome = try requestBytes(io, gpa, plugin.device_token_url, body, "application/json", &response_buf);
     return switch (outcome) {

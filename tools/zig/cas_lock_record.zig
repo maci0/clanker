@@ -61,7 +61,7 @@ pub fn render(buf: *[record_len]u8, pid: u32, acquired_ms: i64, tool: []const u8
 
     const named = if (tool.len > 0) tool else "host";
     var head: [128]u8 = undefined;
-    const prefix = std.fmt.bufPrint(&head, "pid={d} acquired_ms={d} tool={s} target=", .{
+    const prefix = std.mem.print(&head, "pid={d} acquired_ms={d} tool={s} target=", .{
         pid,
         acquired_ms,
         named[0..@min(named.len, 32)],
@@ -147,7 +147,7 @@ test "a shorter record cannot leave the tail of a longer one behind" {
 
 test "an over-long target keeps its tail, and the record stays exactly one line" {
     var buf: [record_len]u8 = undefined;
-    const long = "/home/u/checkout/" ++ ("d/" ** 120) ++ "final-name.md";
+    const long = "/home/u/checkout/" ++ (std.mem.asBytes(&@as([120]["d/".len]u8, @splat("d/".*)))) ++ "final-name.md";
     render(&buf, 7, 1, "prd", long);
 
     try std.testing.expectEqual(@as(u8, '\n'), buf[record_len - 1]);

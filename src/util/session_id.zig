@@ -53,9 +53,9 @@ test "validSessionId accepts the harness alphabet and refuses escapes" {
     try std.testing.expect(!validSessionId("a b"));
     try std.testing.expect(!validSessionId("sess@id"));
     try std.testing.expect(!validSessionId("a\x00b"));
-    var too_long: [max_id_len + 1]u8 = .{'x'} ** (max_id_len + 1);
+    var too_long: [max_id_len + 1]u8 = @splat('x');
     try std.testing.expect(!validSessionId(&too_long));
-    const max_len: [max_id_len]u8 = .{'x'} ** max_id_len;
+    const max_len: [max_id_len]u8 = @splat('x');
     try std.testing.expect(validSessionId(&max_len));
 }
 

@@ -9,7 +9,7 @@ const harness = @import("harness.zig");
 const raw_http = @import("raw_http");
 
 fn url(buf: []u8, port: u16, path: []const u8) ![]const u8 {
-    return std.fmt.bufPrint(buf, "http://127.0.0.1:{d}{s}", .{ port, path });
+    return std.mem.print(buf, "http://127.0.0.1:{d}{s}", .{ port, path });
 }
 
 test "every webui asset path renders its own body from the shared guest" {
@@ -122,7 +122,7 @@ test "a HEAD request answers headers and no body" {
     const fd = stream.socket.handle;
 
     var req_buf: [160]u8 = undefined;
-    const req = try std.fmt.bufPrint(&req_buf, "HEAD /webui/app.js HTTP/1.1\r\nHost: 127.0.0.1:{d}\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n", .{webui});
+    const req = try std.mem.print(&req_buf, "HEAD /webui/app.js HTTP/1.1\r\nHost: 127.0.0.1:{d}\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n", .{webui});
     try raw_http.writeAll(fd, req);
 
     // Read the header block: poll before each read so a silent server cannot

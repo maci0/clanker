@@ -198,7 +198,7 @@ pub fn instantiate(arena: std.mem.Allocator, body: []const u8, args: []const u8)
     if (std.mem.find(u8, body, "{{") == null and std.mem.find(u8, body, "$ARGUMENTS") == null) {
         if (args.len == 0) return body;
         // No placeholder but args given: append them (Cursor does similarly, extra args become trailing context).
-        return try std.fmt.allocPrint(arena, "{s}\n\n{s}", .{ body, args });
+        return try arena.print("{s}\n\n{s}", .{ body, args });
     }
     var out: std.ArrayList(u8) = .empty;
     var i: usize = 0;
@@ -289,10 +289,10 @@ test "inferDescription: the 120-byte cap never splits a codepoint" {
     // 119 ASCII bytes then a 2-byte é (bytes 119-120): the old raw cut at
     // byte 120 left the é's lead byte dangling, invalid UTF-8 in the
     // description the catalog hands to the model.
-    const raw = "a" ** 119 ++ "é" ++ "\n";
+    const raw = &@as([119]u8, @splat('a')) ++ "é" ++ "\n";
     const wf = try parseWorkflow(arena, "cap", "cap.md", raw);
     try std.testing.expect(std.unicode.utf8ValidateSlice(wf.description));
-    try std.testing.expectEqualStrings("a" ** 119, wf.description);
+    try std.testing.expectEqualStrings(&@as([119]u8, @splat('a')), wf.description);
 }
 
 test "parseWorkflow: quoted description and arg_hint aliases" {

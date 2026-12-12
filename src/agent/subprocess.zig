@@ -55,7 +55,7 @@ pub const Registry = struct {
     }
 
     pub fn key(session_id: []const u8, kind: []const u8, buf: []u8) ![]const u8 {
-        return std.fmt.bufPrint(buf, "{s}/{s}", .{ session_id, kind });
+        return std.mem.print(buf, "{s}/{s}", .{ session_id, kind });
     }
 
     /// Replaces any existing handle for the same session+kind. PID-only:
@@ -703,7 +703,7 @@ test "readStdoutLine refuses a line past max_leftover_bytes instead of buffering
     // bound until OOM; now it must stop at the cap, name the reason, and
     // leave the bounded buffer in place for the caller to terminate on.
     const mib = 1024 * 1024;
-    const script = try std.fmt.allocPrint(std.testing.allocator, "import sys; sys.stdout.buffer.write(b'x' * {d}); sys.stdout.buffer.flush()", .{max_leftover_bytes + mib});
+    const script = try std.testing.allocator.print("import sys; sys.stdout.buffer.write(b'x' * {d}); sys.stdout.buffer.flush()", .{max_leftover_bytes + mib});
     defer std.testing.allocator.free(script);
     const child = std.process.spawn(io, .{
         .argv = &.{ "python3", "-c", script },

@@ -163,7 +163,7 @@ pub fn main(init: std.process.Init) !void {
     // stdout; `std.debug.print` sent it to stderr, where a script capturing
     // the URL never saw it.
     var url_buf: [128]u8 = undefined;
-    if (std.fmt.bufPrint(&url_buf, "http://{s}:{d}/v1\n", .{ host, port })) |line| {
+    if (std.mem.print(&url_buf, "http://{s}:{d}/v1\n", .{ host, port })) |line| {
         std.Io.File.stdout().writeStreamingAll(io, line) catch {};
     } else |_| {}
 
@@ -184,7 +184,7 @@ pub fn main(init: std.process.Init) !void {
             // RED counters a dispatched request uses, so saturation is
             // countable instead of only a log line.
             var sat_id_buf: [24]u8 = undefined;
-            const sat_id = std.fmt.bufPrint(&sat_id_buf, "proxy-{d}", .{request_sequence.fetchAdd(1, .monotonic)}) catch "proxy-unknown";
+            const sat_id = std.mem.print(&sat_id_buf, "proxy-{d}", .{request_sequence.fetchAdd(1, .monotonic)}) catch "proxy-unknown";
             log.setContext(sat_id);
             respond(stream, 503, "Service Unavailable", "{\"ok\":false,\"error\":\"too many concurrent connections\"}");
             log.clearContext();
@@ -274,7 +274,7 @@ fn serveConn(conn: *Conn) void {
 fn handleRequest(conn: *Conn) !void {
     const io = conn.io;
     var request_id_buf: [24]u8 = undefined;
-    const request_id = std.fmt.bufPrint(&request_id_buf, "proxy-{d}", .{request_sequence.fetchAdd(1, .monotonic)}) catch "proxy-unknown";
+    const request_id = std.mem.print(&request_id_buf, "proxy-{d}", .{request_sequence.fetchAdd(1, .monotonic)}) catch "proxy-unknown";
     log.setContext(request_id);
     // Defers run LIFO: clearContext last, so the completion log below still
     // carries this request's id. `data` is declared and its free defer placed
@@ -370,7 +370,7 @@ fn handleRequest(conn: *Conn) !void {
     if (std.mem.eql(u8, method, "GET") and std.mem.eql(u8, path, "/health/ready")) {
         const active = connection_threads.load(.monotonic);
         var rbuf: [160]u8 = undefined;
-        const rbody = std.fmt.bufPrint(&rbuf, "{{\"ok\":{s},\"status\":\"{s}\",\"in_flight\":{d},\"connection_limit\":{d}}}", .{
+        const rbody = std.mem.print(&rbuf, "{{\"ok\":{s},\"status\":\"{s}\",\"in_flight\":{d},\"connection_limit\":{d}}}", .{
             if (active >= max_connection_threads) "false" else "true",
             if (active >= max_connection_threads) "saturated" else "ready",
             active,
@@ -426,9 +426,9 @@ fn respond(stream: std.Io.net.Stream, status: u16, reason: []const u8, body: []c
     var hbuf: [256]u8 = undefined;
     const request_id = if (log.headerSafe(log.getContext())) log.getContext() else "";
     const hdr = if (request_id.len > 0)
-        std.fmt.bufPrint(&hbuf, "HTTP/1.1 {d} {s}\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nX-Content-Type-Options: nosniff\r\nX-Request-ID: {s}\r\nConnection: close\r\n\r\n", .{ status, reason, body.len, request_id }) catch return
+        std.mem.print(&hbuf, "HTTP/1.1 {d} {s}\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nX-Content-Type-Options: nosniff\r\nX-Request-ID: {s}\r\nConnection: close\r\n\r\n", .{ status, reason, body.len, request_id }) catch return
     else
-        std.fmt.bufPrint(&hbuf, "HTTP/1.1 {d} {s}\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n", .{ status, reason, body.len }) catch return;
+        std.mem.print(&hbuf, "HTTP/1.1 {d} {s}\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n", .{ status, reason, body.len }) catch return;
     raw_http.writeAllFd(stream.socket.handle, hdr);
     // RFC 9110 §9.3.2, the rule `respond` in cli.zig and `writeFixed` in
     // serve/proxy.zig carry: a HEAD response sends the headers (Content-Length

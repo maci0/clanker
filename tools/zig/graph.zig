@@ -77,7 +77,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
         try out.writeAll("{\"ok\":true,\"text\":\"(no runs yet; clanker run creates one)\"}");
         return;
     };
-    const path = try std.fmt.allocPrint(lib.alloc, "state/runs/{s}", .{fname});
+    const path = try lib.alloc.print("state/runs/{s}", .{fname});
     defer lib.alloc.free(path);
     const content = lib.fsRead(path) catch |err| return lib.failErr(out, err, "reading the run graph");
     const g = std.json.parseFromSliceLeaky(GraphFile, lib.alloc, content, .{ .ignore_unknown_fields = true }) catch |err| return lib.failErr(out, err, "reading the run graph");
@@ -87,7 +87,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
     try buf.appendSlice(lib.alloc, g.run_id);
     try buf.appendSlice(lib.alloc, ": ");
     try buf.appendSlice(lib.alloc, g.task);
-    const hdr = try std.fmt.allocPrint(lib.alloc, "  ({s}, {d}ms, prompt={d} completion={d})\n", .{ g.provider, g.duration_ms, g.total_prompt_tokens, g.total_completion_tokens });
+    const hdr = try lib.alloc.print("  ({s}, {d}ms, prompt={d} completion={d})\n", .{ g.provider, g.duration_ms, g.total_prompt_tokens, g.total_completion_tokens });
     defer lib.alloc.free(hdr);
     try buf.appendSlice(lib.alloc, hdr);
 
@@ -96,7 +96,7 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
         if (n.iteration != iter_note) {
             iter_note = n.iteration;
             if (iter_note > 1) try buf.append(lib.alloc, '\n');
-            const ih = try std.fmt.allocPrint(lib.alloc, "iter {d}\n", .{n.iteration});
+            const ih = try lib.alloc.print("iter {d}\n", .{n.iteration});
             defer lib.alloc.free(ih);
             try buf.appendSlice(lib.alloc, ih);
         }
@@ -104,17 +104,17 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
             // A retried step is one line with a count, and a step the run came
             // back around to says where it looped from.
             const line = if (n.repeats > 1)
-                try std.fmt.allocPrint(lib.alloc, "  tool {s}  {d} B  x{d}\n", .{ n.label, n.result_bytes, n.repeats })
+                try lib.alloc.print("  tool {s}  {d} B  x{d}\n", .{ n.label, n.result_bytes, n.repeats })
             else if (n.loop_to > 0)
-                try std.fmt.allocPrint(lib.alloc, "  tool {s}  {d} B  (loops back to iter {d})\n", .{ n.label, n.result_bytes, n.loop_to })
+                try lib.alloc.print("  tool {s}  {d} B  (loops back to iter {d})\n", .{ n.label, n.result_bytes, n.loop_to })
             else
-                try std.fmt.allocPrint(lib.alloc, "  tool {s}  {d} B\n", .{ n.label, n.result_bytes });
+                try lib.alloc.print("  tool {s}  {d} B\n", .{ n.label, n.result_bytes });
             defer lib.alloc.free(line);
             try buf.appendSlice(lib.alloc, line);
         } else if (std.mem.eql(u8, n.kind, "check")) {
             // The verdict a run turned on, and where it sent the run back to.
             const mark: []const u8 = if (n.ok) "pass" else "FAIL";
-            const line = try std.fmt.allocPrint(lib.alloc, "  check {s} {s}{s}{s}\n", .{
+            const line = try lib.alloc.print("  check {s} {s}{s}{s}\n", .{
                 n.label,
                 mark,
                 if (n.detail.len > 0) "  " else "",
@@ -125,16 +125,16 @@ fn tool_main(input: []const u8, out: *lib.Out) !void {
         } else if (std.mem.eql(u8, n.kind, "decision")) {
             // What the human chose, and out of what: a run that turned on a
             // human decision reads as unmotivated without it.
-            const line = try std.fmt.allocPrint(lib.alloc, "  ask  {s}\n       -> {s}\n", .{ n.label, n.output });
+            const line = try lib.alloc.print("  ask  {s}\n       -> {s}\n", .{ n.label, n.output });
             defer lib.alloc.free(line);
             try buf.appendSlice(lib.alloc, line);
         } else if (std.mem.eql(u8, n.kind, "final")) {
-            const line = try std.fmt.allocPrint(lib.alloc, "  done {d} B, {s}\n", .{ n.result_bytes, n.detail });
+            const line = try lib.alloc.print("  done {d} B, {s}\n", .{ n.result_bytes, n.detail });
             defer lib.alloc.free(line);
             try buf.appendSlice(lib.alloc, line);
         } else {
             const ntps: f64 = if (n.duration_ms > 0) @as(f64, @floatFromInt(n.completion_tokens)) / (@as(f64, @floatFromInt(n.duration_ms)) / 1000.0) else 0;
-            const line = try std.fmt.allocPrint(lib.alloc, "  llm  {s}  {d}/{d} tok, {d}ms ({d:.1} tok/s)\n", .{ n.label, n.prompt_tokens, n.completion_tokens, n.duration_ms, ntps });
+            const line = try lib.alloc.print("  llm  {s}  {d}/{d} tok, {d}ms ({d:.1} tok/s)\n", .{ n.label, n.prompt_tokens, n.completion_tokens, n.duration_ms, ntps });
             defer lib.alloc.free(line);
             try buf.appendSlice(lib.alloc, line);
         }
@@ -173,7 +173,7 @@ fn answerRun(out: *lib.Out, alloc: std.mem.Allocator, names: std.json.Value, wan
         if (want.len > 0) return lib.fail(out, "no such run");
         return lib.okText(out, "(no runs yet; clanker run creates one)");
     };
-    const path = try std.fmt.allocPrint(alloc, "state/runs/{s}", .{fname});
+    const path = try alloc.print("state/runs/{s}", .{fname});
     defer alloc.free(path);
     const content = lib.fsRead(path) catch |err| return lib.failErr(out, err, "reading the run graph");
     const g = std.json.parseFromSliceLeaky(GraphFile, alloc, content, .{ .ignore_unknown_fields = true }) catch |err| return lib.failErr(out, err, "reading the run graph");
@@ -187,13 +187,13 @@ fn answerRun(out: *lib.Out, alloc: std.mem.Allocator, names: std.json.Value, wan
         defer buf.deinit(alloc);
         if (n.output.len == 0) {
             const why = if (n.detail.len > 0) n.detail else n.label;
-            const msg = try std.fmt.allocPrint(alloc, "(the run recorded an empty final answer: {s})", .{why});
+            const msg = try alloc.print("(the run recorded an empty final answer: {s})", .{why});
             defer alloc.free(msg);
             try buf.appendSlice(alloc, msg);
         } else {
             try buf.appendSlice(alloc, n.output);
             if (n.result_bytes > n.output.len) {
-                const note = try std.fmt.allocPrint(alloc, "\n\n[recorded answer is a preview: first {d} of {d} bytes]", .{ n.output.len, n.result_bytes });
+                const note = try alloc.print("\n\n[recorded answer is a preview: first {d} of {d} bytes]", .{ n.output.len, n.result_bytes });
                 defer alloc.free(note);
                 try buf.appendSlice(alloc, note);
             }
@@ -227,28 +227,28 @@ fn listRuns(out: *lib.Out, alloc: std.mem.Allocator, names: std.json.Value) !voi
     var node_w: usize = 0;
     var graphs: std.ArrayList(GraphFile) = .empty;
     for (page) |fname| {
-        const path = try std.fmt.allocPrint(alloc, "state/runs/{s}", .{fname});
+        const path = try alloc.print("state/runs/{s}", .{fname});
         const g = loadGraphListing(alloc, path, fname);
         id_w = @max(id_w, g.run_id.len);
         var dbuf: [16]u8 = undefined;
-        if (std.fmt.bufPrint(&dbuf, "{d}ms", .{g.duration_ms})) |s| dur_w = @max(dur_w, s.len) else |_| {}
+        if (std.mem.print(&dbuf, "{d}ms", .{g.duration_ms})) |s| dur_w = @max(dur_w, s.len) else |_| {}
         var nbuf: [16]u8 = undefined;
-        if (std.fmt.bufPrint(&nbuf, "{d} nodes", .{listingNodeCount(g)})) |s| node_w = @max(node_w, s.len) else |_| {}
+        if (std.mem.print(&nbuf, "{d} nodes", .{listingNodeCount(g)})) |s| node_w = @max(node_w, s.len) else |_| {}
         try graphs.append(alloc, g);
     }
     var buf: std.ArrayList(u8) = .empty;
     if (start > 0) {
-        try buf.appendSlice(alloc, try std.fmt.allocPrint(alloc, "(newest {d} of {d})\n", .{ list_cap, files.items.len }));
+        try buf.appendSlice(alloc, try alloc.print("(newest {d} of {d})\n", .{ list_cap, files.items.len }));
     }
     for (graphs.items) |g| {
         try buf.appendSlice(alloc, g.run_id);
         var col: usize = g.run_id.len;
         while (col < id_w + 2) : (col += 1) try buf.append(alloc, ' ');
-        const dur_str = try std.fmt.allocPrint(alloc, "{d}ms", .{g.duration_ms});
+        const dur_str = try alloc.print("{d}ms", .{g.duration_ms});
         try buf.appendSlice(alloc, dur_str);
         col = dur_str.len;
         while (col < dur_w + 2) : (col += 1) try buf.append(alloc, ' ');
-        const node_str = try std.fmt.allocPrint(alloc, "{d} nodes", .{listingNodeCount(g)});
+        const node_str = try alloc.print("{d} nodes", .{listingNodeCount(g)});
         try buf.appendSlice(alloc, node_str);
         col = node_str.len;
         while (col < node_w + 2) : (col += 1) try buf.append(alloc, ' ');
@@ -268,11 +268,11 @@ const list_cap: usize = 50;
 
 fn closeJsonBeforeField(alloc: std.mem.Allocator, raw: []const u8, field: []const u8) ?[]const u8 {
     var needle_buf: [32]u8 = undefined;
-    const needle = std.fmt.bufPrint(&needle_buf, ",\"{s}\":", .{field}) catch return null;
+    const needle = std.mem.print(&needle_buf, ",\"{s}\":", .{field}) catch return null;
     const at = std.mem.find(u8, raw, needle) orelse return null;
     const prefix = std.mem.trimEnd(u8, raw[0..at], " \t\r\n");
     if (prefix.len == 0 or prefix[0] != '{') return null;
-    return std.fmt.allocPrint(alloc, "{s}}}", .{prefix}) catch null;
+    return alloc.print("{s}}}", .{prefix}) catch null;
 }
 
 fn loadGraphListing(alloc: std.mem.Allocator, path: []const u8, fname: []const u8) GraphFile {
@@ -318,7 +318,7 @@ fn listRunsJson(out: *lib.Out, alloc: std.mem.Allocator, names: std.json.Value) 
     while (i > 0 and shown < list_cap) {
         i -= 1;
         const fname = files.items[i];
-        const path = try std.fmt.allocPrint(alloc, "state/runs/{s}", .{fname});
+        const path = try alloc.print("state/runs/{s}", .{fname});
         const g = loadGraphListing(alloc, path, fname);
         shown += 1;
         try s.beginObject();
@@ -361,7 +361,7 @@ fn runJson(out: *lib.Out, alloc: std.mem.Allocator, names: std.json.Value, want:
         }
     }
     const fname = found orelse return lib.fail(out, "no such run");
-    const path = try std.fmt.allocPrint(alloc, "state/runs/{s}", .{fname});
+    const path = try alloc.print("state/runs/{s}", .{fname});
     const content = lib.fsRead(path) catch |err| return lib.failErr(out, err, "reading the run graph");
     // Parsed and re-emitted rather than passed through, so a hand-edited file
     // in state/runs/ cannot become the response body verbatim.
@@ -394,7 +394,7 @@ fn writeGraph(out: *lib.Out, alloc: std.mem.Allocator, value: std.json.Value) !v
     var s = std.json.Stringify{ .writer = &enc.writer, .options = .{ .emit_null_optional_fields = false } };
     try s.write(stored);
 
-    const path = try std.fmt.allocPrint(alloc, "state/runs/{s}.json", .{g.run_id});
+    const path = try alloc.print("state/runs/{s}.json", .{g.run_id});
     lib.fsWrite(path, enc.written()) catch |err| return lib.failErr(out, err, "writing the run graph");
     try out.writeAll("{\"ok\":true}");
 }
@@ -426,12 +426,12 @@ fn forgetSession(out: *lib.Out, alloc: std.mem.Allocator, value: std.json.Value)
         for (names.array.items) |item| {
             if (item != .string) continue;
             if (!std.mem.endsWith(u8, item.string, ".json")) continue;
-            const path = try std.fmt.allocPrint(alloc, "state/runs/{s}", .{item.string});
+            const path = try alloc.print("state/runs/{s}", .{item.string});
             defer alloc.free(path);
             if (!ownedBySession(loadGraphListing(alloc, path, item.string), want)) continue;
             lib.fsDelete(path) catch |err| return lib.failErr(out, err, "erasing the run graph");
             removed += 1;
         }
     }
-    try lib.okText(out, try std.fmt.allocPrint(alloc, "{d} run record(s) erased", .{removed}));
+    try lib.okText(out, try alloc.print("{d} run record(s) erased", .{removed}));
 }

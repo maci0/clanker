@@ -156,7 +156,7 @@ test "expandAlloc truncates a file over the cap" {
             return false;
         }
         pub fn readFile(_: @This(), _: []const u8) ?[]const u8 {
-            return "x" ** (per_file_cap + 8);
+            return comptime &@as([per_file_cap + 8]u8, @splat('x'));
         }
     };
     const got = try expandAlloc(std.testing.allocator, "@big.txt", Ctx{});
@@ -175,7 +175,7 @@ test "expandAlloc stops inlining at the whole-message cap" {
         pub fn readFile(_: @This(), _: []const u8) ?[]const u8 {
             // `q` and not `x`: the skip notice says "expanded"/"expansion",
             // and counting `x` counted those too.
-            return "q" ** per_file_cap;
+            return comptime &@as([per_file_cap]u8, @splat('q'));
         }
     };
     const src = "@a @b @c @d @e @f @g @h @i";
@@ -198,8 +198,8 @@ test "expandAlloc truncates the mention that straddles the whole-message cap" {
             return false;
         }
         pub fn readFile(_: @This(), path: []const u8) ?[]const u8 {
-            if (std.mem.eql(u8, path, "small")) return "y" ** (per_file_cap - 16);
-            return "x" ** per_file_cap;
+            if (std.mem.eql(u8, path, "small")) return comptime &@as([per_file_cap - 16]u8, @splat('y'));
+            return comptime &@as([per_file_cap]u8, @splat('x'));
         }
     };
     const got = try expandAlloc(std.testing.allocator, "@small @a @b @c @d @e @f @g @h", Ctx{});
@@ -238,7 +238,7 @@ test "expandAlloc truncates on a UTF-8 boundary" {
             // One ASCII byte first, so every following codepoint starts on an
             // odd offset and a cut at the even `per_file_cap` lands on the
             // second byte of one.
-            return "a" ++ "\u{00e9}" ** (per_file_cap / 2 + 4);
+            return comptime "a" ++ std.mem.asBytes(&@as([per_file_cap / 2 + 4]["\u{00e9}".len]u8, @splat("\u{00e9}".*)));
         }
     };
     const got = try expandAlloc(std.testing.allocator, "@wide.txt", Ctx{});

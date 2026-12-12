@@ -46,7 +46,7 @@ pub fn runZig(
             log.log(.warn, "zig {s} did not finish within {d}ms (killed)", .{ args[0], gate_timeout_ms });
             return .{
                 .ok = false,
-                .stdout = try std.fmt.allocPrint(gpa, "zig {s} timed out after {d}ms", .{ args[0], gate_timeout_ms }),
+                .stdout = try gpa.print("zig {s} timed out after {d}ms", .{ args[0], gate_timeout_ms }),
                 .stderr = &.{},
             };
         },
@@ -59,8 +59,8 @@ pub fn runZig(
     if (!ok) {
         var term_buf: [64]u8 = undefined;
         const term_desc = switch (result.term) {
-            .exited => |c| std.fmt.bufPrint(&term_buf, "exit {d}", .{c}) catch "exit ?",
-            else => |t| std.fmt.bufPrint(&term_buf, "{s}", .{@tagName(t)}) catch "?",
+            .exited => |c| std.mem.print(&term_buf, "exit {d}", .{c}) catch "exit ?",
+            else => |t| std.mem.print(&term_buf, "{s}", .{@tagName(t)}) catch "?",
         };
         log.log(.warn, "zig {s} failed (term={s})", .{ args[0], term_desc });
     }

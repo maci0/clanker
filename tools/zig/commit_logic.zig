@@ -67,7 +67,7 @@ fn neutralizeDelimiters(alloc: std.mem.Allocator, text: []const u8) ![]const u8 
 /// boundary first.
 fn quoteDiff(alloc: std.mem.Allocator, name: []const u8, text: []const u8) ![]const u8 {
     const body = try neutralizeDelimiters(alloc, text);
-    return std.fmt.allocPrint(alloc, "<<<{s}>>>\n{s}\n<<<END {s}>>>", .{ name, body, name });
+    return alloc.print("<<<{s}>>>\n{s}\n<<<END {s}>>>", .{ name, body, name });
 }
 
 /// Byte cap on the diff fed to the grouping call. The guest reads each
@@ -91,7 +91,7 @@ pub fn groupPrompt(alloc: std.mem.Allocator, files: []const []const u8, diff: []
     for (files) |f| try list.appendSlice(alloc, f);
     try list.append(alloc, '\n');
     const capped = utf8.cap(diff, @min(diff.len, max_group_diff_bytes));
-    return std.fmt.allocPrint(alloc,
+    return alloc.print(
         \\Group these changed files into atomic conventional commits. Reply with JSON only:
         \\{{"commits": [{{"message": "<type>: <subject>", "files": ["<path>"]}}]}}
         \\Types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert.
@@ -299,7 +299,7 @@ pub fn sanitizeMessage(alloc: std.mem.Allocator, raw: []const u8) !?[]const u8 {
 pub fn messageOrDefault(alloc: std.mem.Allocator, files: []const []const u8) ![]const u8 {
     if (files.len == 0) return "chore: update staged files";
     const subject = std.mem.trim(u8, files[0], "/");
-    return std.fmt.allocPrint(alloc, "chore: update {s}", .{subject});
+    return alloc.print("chore: update {s}", .{subject});
 }
 
 pub const OrderError = error{ PartialCycle, DegenerateCycle, OutOfMemory };

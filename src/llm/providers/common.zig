@@ -173,9 +173,9 @@ pub fn joinBaseAndPath(gpa: std.mem.Allocator, provider: *const config.Provider,
     var norm_path: ?[]u8 = null;
     defer if (norm_path) |p| gpa.free(p);
     if (path.len == 0 or path[0] != '/') {
-        norm_path = try std.fmt.allocPrint(gpa, "/{s}", .{path});
+        norm_path = try gpa.print("/{s}", .{path});
     }
-    return std.fmt.allocPrint(gpa, "{s}{s}", .{ base, norm_path orelse path });
+    return gpa.print("{s}{s}", .{ base, norm_path orelse path });
 }
 
 /// Overlay `extra_json` (a JSON object) onto `body` (a JSON object), extra
@@ -349,7 +349,7 @@ pub fn parseGoogleErrorMessage(arena: std.mem.Allocator, body: []const u8) ?[]co
         if (e.message.len == 0 and e.status.len == 0) return null;
         if (e.status.len == 0) return e.message;
         if (e.message.len == 0) return e.status;
-        return std.fmt.allocPrint(arena, "{s}: {s}", .{ e.status, e.message }) catch e.message;
+        return arena.print("{s}: {s}", .{ e.status, e.message }) catch e.message;
     }
     // Flat envelope: {"code":403,"message":"...","status":"PERMISSION_DENIED"} —
     // the shape GCP returns when the error is not nested under "error".
@@ -363,7 +363,7 @@ pub fn parseGoogleErrorMessage(arena: std.mem.Allocator, body: []const u8) ?[]co
             if (f.message.len == 0 and f.status.len == 0) return null;
             if (f.status.len == 0) return f.message;
             if (f.message.len == 0) return f.status;
-            return std.fmt.allocPrint(arena, "{s}: {s}", .{ f.status, f.message }) catch f.message;
+            return arena.print("{s}: {s}", .{ f.status, f.message }) catch f.message;
         }
     }
     // Last resort: surface a capped slice of the raw body so the operator
@@ -379,7 +379,7 @@ pub fn parseGoogleErrorMessage(arena: std.mem.Allocator, body: []const u8) ?[]co
     const cap = trimmed[0..end];
     const detail = std.mem.trim(u8, cap, " \t\r\n");
     if (trimmed.len <= 512) return detail;
-    return std.fmt.allocPrint(arena, "{s} [truncated]", .{detail}) catch detail;
+    return arena.print("{s} [truncated]", .{detail}) catch detail;
 }
 
 test "parseGoogleErrorMessage reads the object and array envelopes" {

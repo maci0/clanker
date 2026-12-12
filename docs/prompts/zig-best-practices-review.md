@@ -1,4 +1,4 @@
-# Agent prompt: Zig language best-practices review (clanker / Zig 0.16)
+# Agent prompt: Zig language best-practices review (clanker / Zig 0.17.1)
 
 Your goal is to find code that fights Zig language best practice: folder
 structure and layering, filenames, naming and capitalization, comptime
@@ -53,7 +53,7 @@ belong to those prompts; cite and move on.
 | Source | Use |
 |---|---|
 | `AGENTS.md` (Zig style, architecture, tool ABI) | Canonical house rules |
-| [Zig langref 0.16](https://ziglang.org/documentation/0.16.0/) | Builtin semantics and Zen |
+| [Zig language reference](https://ziglang.org/documentation/0.17.1/) | Builtin semantics and Zen |
 | [Zig 0.16 release notes](https://ziglang.org/download/0.16.0/release-notes.html) | Language changes that reshaped best practice (`@Type` -> `@Int`/`@Enum`/`@Struct`/`@Union`/`@Pointer`/`@Fn`/`@Tuple`/`@EnumLiteral`, `@intFromFloat` deprecated, small-int float coercion) |
 | `docs/README.md` | Architecture map: which subsystem owns what |
 
@@ -71,7 +71,7 @@ zero real ones.
 
 ## Non-negotiable constraints
 
-- **Zig 0.16+** only. Best practice is 0.16-shaped, not blog-Zig-shaped.
+- **Zig 0.17.1** only. Check signatures against the pinned compiler.
 - **No em dashes. No AI attribution** in commits, docs, comments, or PRs.
 - **Keep `zig build && zig build test` green.**
 - **YAGNI + minimal diffs.** A rename is a rename; do not refactor

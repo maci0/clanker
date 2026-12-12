@@ -128,7 +128,7 @@ pub fn sanitizedCost(c: f64) f64 {
 
 fn subPath(arena: std.mem.Allocator, state_dir: []const u8) ![]const u8 {
     if (state_dir.len == 0) return stat_path;
-    return std.fmt.allocPrint(arena, "{s}/{s}", .{ state_dir, stat_path });
+    return arena.print("{s}/{s}", .{ state_dir, stat_path });
 }
 
 // ----------------------------------------------------------------- appending --
@@ -454,7 +454,7 @@ fn aggregateFold(base: std.Io.Dir, io: std.Io, gpa: std.mem.Allocator, path: []c
         if (line.len == 0) continue;
         defer _ = scratch_state.reset(.retain_capacity);
         const r = std.json.parseFromSliceLeaky(Record, scratch, line, .{ .ignore_unknown_fields = true }) catch continue;
-        const key = std.fmt.allocPrint(scratch, "{s}/{s}", .{ r.provider, r.model }) catch continue;
+        const key = scratch.print("{s}/{s}", .{ r.provider, r.model }) catch continue;
         const gop = try by_key.getOrPut(alloc, key);
         if (!gop.found_existing) {
             // The key and both names live in `scratch`, which is about to be
@@ -912,8 +912,8 @@ test "statsJSON serializes more pairs than a fixed buffer held" {
     const stats = try arena.alloc(Stat, pairs);
     for (stats, 0..) |*st, i| {
         st.* = .{
-            .provider = try std.fmt.allocPrint(arena, "openrouter-{d}", .{i}),
-            .model = try std.fmt.allocPrint(arena, "vendor/some-fairly-long-model-name-{d}", .{i}),
+            .provider = try arena.print("openrouter-{d}", .{i}),
+            .model = try arena.print("vendor/some-fairly-long-model-name-{d}", .{i}),
             .calls = 1,
             .total_tokens = 2,
             .ok_calls = 1,

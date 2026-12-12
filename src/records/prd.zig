@@ -325,7 +325,7 @@ pub fn renderChecklist(arena: std.mem.Allocator, requirements: []const std.json.
         if (ask.len > 0) {
             // The "ask:" label wraps with the question rather than sitting on
             // a line of its own.
-            const labelled = try std.fmt.allocPrint(arena, "ask: {s}", .{ask});
+            const labelled = try arena.print("ask: {s}", .{ask});
             try common.wrapInto(&w.writer, labelled, "      ", common.help_columns);
         }
         try w.writer.writeByte('\n');
@@ -540,7 +540,7 @@ fn templateDrift(arena: std.mem.Allocator, doc: []const u8, template: []const u8
     while (it.next()) |sec| {
         for (seen.items) |prior| {
             if (std.mem.eql(u8, prior, sec.heading))
-                return try std.fmt.allocPrint(arena, "'{s}' appears twice", .{trimmed(sec.heading)});
+                return try arena.print("'{s}' appears twice", .{trimmed(sec.heading)});
         }
         try seen.append(arena, sec.heading);
 
@@ -548,7 +548,7 @@ fn templateDrift(arena: std.mem.Allocator, doc: []const u8, template: []const u8
         while (t.next()) |tsec| {
             if (!std.mem.eql(u8, tsec.heading, sec.heading)) continue;
             if (std.mem.eql(u8, trimmed(tsec.body), trimmed(sec.body)))
-                return try std.fmt.allocPrint(arena, "'{s}' is still the template's instruction prose", .{trimmed(sec.heading)});
+                return try arena.print("'{s}' is still the template's instruction prose", .{trimmed(sec.heading)});
         }
     }
     return null;
@@ -639,7 +639,7 @@ test "no PRD in the live checkout carries template boilerplate" {
         // is measured against, and the inventory is a table with no sections.
         if (std.mem.eql(u8, entry.name, "TEMPLATE.md")) continue;
         if (std.mem.eql(u8, entry.name, "README.md")) continue;
-        const path = try std.fmt.allocPrint(arena, "docs/prds/{s}", .{entry.name});
+        const path = try arena.print("docs/prds/{s}", .{entry.name});
         const text = try cwd.readFileAlloc(io, path, arena, .limited(4 << 20));
         checked += 1;
         if (try templateDrift(arena, text, template)) |why| {
