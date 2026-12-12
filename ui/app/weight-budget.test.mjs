@@ -253,47 +253,49 @@ test("eager JS stays inside its weight budget", function () {
      one number format the counts everywhere. Neither added a request, and the
      gz grew by 39 bytes over the 162K line, so the wire cost of both is
      noise. */
-  // Raised to 163 for core/utils.js's `capBytes`, which cuts a board card
-  // title in bytes because the guest enforces that limit in bytes
-  // (cards.max_title_len, counted with `.len` in Zig). The call site it
-  // replaced, `slice(0, 512)`, counts UTF-16 units, so it met the limit for
-  // ASCII only: a 300-character objective of two-byte letters is 600 bytes,
-  // passed the cut whole, and was refused by the guest anyway, pinning the
-  // goal mirror as "requested" forever (~0.4K gz).
-  // Raised to 164 for the plural and unit fixes beside the formatters the
-  // eager set already carries. Call sites glued a count to an English noun
-  // with `fmtInt(n) + " tokens"` (lib/board.js), `"N prompt + M completion"`
-  // (app.js, features/board.js) and a `"N nodes match"` label (lib/graph.js),
-  // so Polish "1 token / 2 tokens / 5 tokens", Arabic and Russian all picked
-  // the wrong CLDR category off a `n === 1` ternary baked into the string, and
-  // lib/graph.js's tool byte count printed a glued `"N B"` where German reads
-  // "1,2 kB". Each now goes through plural() / fmtBytes(), the
-  // Intl.PluralRules and Intl.NumberFormat calls core/utils.js already exports
-  // and that every other count on the page already used (~0.1K gz, and the
-  // three copies of the "msg" forms in app.js are now one literal, which pays
-  // part of it back).
-  // Raised to 164 also for the `#collection` mention picking a collection out
-  // of the composer, which repainted the composer's own knowledge badge. The
-  // pick already reached localStorage and `#knowledge-hint` — a node that
-  // lives inside the Knowledge view — so a user who never opened that view
-  // got no sign on screen that the collection had been included, from the one
-  // place in the app that includes one (~0.2K gz). No new request, no new
-  // module: the call reuses the already-lazy knowledge chunk, and
-  // `webui_strip.zig` drops these comments before the body is written.
-  // Raised to 165 for the command palette's result count. It stopped at forty
-  // rows with nothing saying so, so a query matching more answers than fit
-  // read as a complete one and the operator concluded the thing they were
-  // looking for was not there — and because the entries are pushed view, chat,
-  // run, card, goal, tool in that order, the cut is exactly what removed the
-  // goals and tools. The list now counts what it left out and names the way out
-  // ("N more matches. Type more to narrow the list."), and its no-match line is
-  // a plain note rather than a row wearing the pickable option's classes
-  // (~0.1K gz). core/palette.js now loads lazily on first Ctrl+K,
-  // and the eager key handler it left behind is what bound at startup costs.
-  // Raised to 166 for the dialog names, emoji button names, and chat
-  // search/pins focus restore: executable bytes at 165.2K gz. Deferring
-  // core/palette.js above brings the merged eager set back under 165
-  // (163.6K gz measured), so the budget returns to 165 with those bytes in.
+  /*
+   * Raised to 163 for core/utils.js's `capBytes`, which cuts a board card
+   * title in bytes because the guest enforces that limit in bytes
+   * (cards.max_title_len, counted with `.len` in Zig). The call site it
+   * replaced, `slice(0, 512)`, counts UTF-16 units, so it met the limit for
+   * ASCII only: a 300-character objective of two-byte letters is 600 bytes,
+   * passed the cut whole, and was refused by the guest anyway, pinning the
+   * goal mirror as "requested" forever (~0.4K gz).
+   * Raised to 164 for the plural and unit fixes beside the formatters the
+   * eager set already carries. Call sites glued a count to an English noun
+   * with `fmtInt(n) + " tokens"` (lib/board.js), `"N prompt + M completion"`
+   * (app.js, features/board.js) and a `"N nodes match"` label (lib/graph.js),
+   * so Polish "1 token / 2 tokens / 5 tokens", Arabic and Russian all picked
+   * the wrong CLDR category off a `n === 1` ternary baked into the string, and
+   * lib/graph.js's tool byte count printed a glued `"N B"` where German reads
+   * "1,2 kB". Each now goes through plural() / fmtBytes(), the
+   * Intl.PluralRules and Intl.NumberFormat calls core/utils.js already exports
+   * and that every other count on the page already used (~0.1K gz, and the
+   * three copies of the "msg" forms in app.js are now one literal, which pays
+   * part of it back).
+   * Raised to 164 also for the `#collection` mention picking a collection out
+   * of the composer, which repainted the composer's own knowledge badge. The
+   * pick already reached localStorage and `#knowledge-hint` — a node that
+   * lives inside the Knowledge view — so a user who never opened that view
+   * got no sign on screen that the collection had been included, from the one
+   * place in the app that includes one (~0.2K gz). No new request, no new
+   * module: the call reuses the already-lazy knowledge chunk, and
+   * `webui_strip.zig` drops these comments before the body is written.
+   * Raised to 165 for the command palette's result count. It stopped at forty
+   * rows with nothing saying so, so a query matching more answers than fit
+   * read as a complete one and the operator concluded the thing they were
+   * looking for was not there — and because the entries are pushed view, chat,
+   * run, card, goal, tool in that order, the cut is exactly what removed the
+   * goals and tools. The list now counts what it left out and names the way out
+   * ("N more matches. Type more to narrow the list."), and its no-match line is
+   * a plain note rather than a row wearing the pickable option's classes
+   * (~0.1K gz). core/palette.js now loads lazily on first Ctrl+K,
+   * and the eager key handler it left behind is what bound at startup costs.
+   * Raised to 166 for the dialog names, emoji button names, and chat
+   * search/pins focus restore: executable bytes at 165.2K gz. Deferring
+   * core/palette.js above brings the merged eager set back under 165
+   * (163.6K gz measured), so the budget returns to 165 with those bytes in.
+   */
   assert.ok(eagerJsGz <= 165, `eager JS is ${eagerJsGz.toFixed(1)}K gz; budget is 165K`);
 });
 
@@ -331,23 +333,25 @@ test("the compiled Tailwind sheet stays inside its budget", function () {
 });
 
 test("single large files stay inside their budgets", function () {
-  // The raw figure is disk weight, not wire weight: webui_strip.zig strips
-  // first-party comments before a response is written, and ~63 KB of app.js is
-  // exactly that (the prose above and beside each step). It was tightened to
-  // 264 at 6d4bab05, where app.js stood at 269.5K, and two commits since then
-  // added the channel-topic control and the silent-action/count fixes without
-  // re-tightening it, so the shipped file sat 174 bytes over a line nothing
-  // re-asserted. 265 records that weight; the number moves on purpose, never by
-  // accreting edits nobody looked at.
-  // 266 for the thread-toggle expanded state and the edit-message field name
-  // above (173 raw bytes, no wire growth past the strip), raised on purpose
-  // per that instruction rather than by trimming a needed attribute.
-  // 267 for the chat emoji buttons' spoken names and the search/pins focus
-  // restore (executable bytes, ~0.2K gz on the 165 budget below).
-  // 271 for deferring core/palette.js (~3.5K raw of comments and loader in
-  // app.js, wire weight flat at 163.1K gz eager): the eager handler that
-  // replaced paletteKeyHandler is the price of keeping Tab/Escape on first
-  // paint while the palette chunk itself waits for Ctrl+K.
+  /*
+   * The raw figure is disk weight, not wire weight: webui_strip.zig strips
+   * first-party comments before a response is written, and ~63 KB of app.js is
+   * exactly that (the prose above and beside each step). It was tightened to
+   * 264 at 6d4bab05, where app.js stood at 269.5K, and two commits since then
+   * added the channel-topic control and the silent-action/count fixes without
+   * re-tightening it, so the shipped file sat 174 bytes over a line nothing
+   * re-asserted. 265 records that weight; the number moves on purpose, never by
+   * accreting edits nobody looked at.
+   * 266 for the thread-toggle expanded state and the edit-message field name
+   * above (173 raw bytes, no wire growth past the strip), raised on purpose
+   * per that instruction rather than by trimming a needed attribute.
+   * 267 for the chat emoji buttons' spoken names and the search/pins focus
+   * restore (executable bytes, ~0.2K gz on the 165 budget below).
+   * 271 for deferring core/palette.js (~3.5K raw of comments and loader in
+   * app.js, wire weight flat at 163.1K gz eager): the eager handler that
+   * replaced paletteKeyHandler is the price of keeping Tab/Escape on first
+   * paint while the palette chunk itself waits for Ctrl+K.
+   */
   const appJsRaw = fileBytes("app.js").length / KiB;
   assert.ok(appJsRaw <= 271, `app.js is ${appJsRaw.toFixed(1)}K raw; budget is 271K`);
   const htmlRaw = fileBytes("index.html").length / KiB;
