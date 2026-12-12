@@ -37,6 +37,21 @@ A runner that appends its own execution contract (fix mode, containment
 rules) governs over the review-only default stated above; nothing in this
 prompt overrides a suffix the runner added.
 
+## Non-negotiable
+
+- **No em dashes. No AI attribution.**
+- **Every drift claim cites the source check that disproves it.** "The doc
+  says X" is not a finding until the current source (opened file, empty
+  `rg`, failed command) shows not-X. A claim you cannot check is unverified,
+  and you say so.
+- **The doc moves, never the code.** When prose and source disagree, flag
+  the prose. Proposing a code change to make an aging sentence true belongs
+  to the owning code review, not here.
+- **Never install a tool to prove drift.** Run the project's own checks
+  (`zig build`, the documented `rg` recipes, `clanker --help`); where a
+  check cannot run, mark the claim unverified rather than skipping it
+  silently.
+
 ## Role
 
 You are reviewing **factual drift between rule files and code** in clanker,
@@ -90,7 +105,10 @@ named path when a claim looks like it predates a move.
 ## Search recipes (run early)
 
 ```bash
-# Paths named in AGENTS.md that do not exist
+# Paths named in AGENTS.md that do not exist. Template paths carrying a
+# placeholder (`NNNN-slug`, `<name>`) are not findings: filter them out
+# (`| rg -v 'NNNN|<name>'`) before reporting, or every run re-reports the
+# numbering convention as three missing files.
 rg -o '`(src|tools|ui|docs|evals)/[A-Za-z0-9_/.-]+`' AGENTS.md -N | tr -d '`' | sort -u | while read -r p; do [ -e "$p" ] || echo "missing: $p"; done
 
 # Symbols cited as fn name / call sites, spot-checked where they are claimed to live

@@ -145,6 +145,15 @@ If available, use: the existing `ui/app/contrast.test.ts` and
 checks by eye) and `axe-core` only where a suite already depends on it.
 Where none exists, the non-negotiable above already covers the fallback.
 
+## Finding severity
+
+| Sev | Meaning | Examples |
+|---|---|---|
+| **P0** | A user cannot complete a task on that surface | A control reachable only by mouse; an overlay that traps focus on a removed node; a streamed answer a screen reader never receives |
+| **P1** | The surface works but a named group is blocked or misled | A dialog with no accessible name; meaning carried by color alone in the TUI; help output unusable at 80 columns |
+| **P2** | Friction a specific setting exposes | A missing focus ring on one control; a theme whose muted token is borderline; a spinner with no static fallback |
+| **P3** | Nit | Inconsistent `aria-*` spelling, a missing landmark on a secondary region |
+
 ## Search recipes (run early)
 
 ```bash
@@ -176,15 +185,6 @@ rg -n 'isatty|tty|ansi|\\\\x1b' src/cli.zig src/doctor.zig | head -30
 
 Classify each hit: **blocked today** (a user cannot complete the task) /
 **degraded** (works, with friction) / **already handled by the shared helper**.
-
-## Finding severity
-
-| Sev | Meaning | Examples |
-|---|---|---|
-| **P0** | A user cannot complete a task on that surface | A control reachable only by mouse; an overlay that traps focus on a removed node; a streamed answer a screen reader never receives |
-| **P1** | The surface works but a named group is blocked or misled | A dialog with no accessible name; meaning carried by color alone in the TUI; help output unusable at 80 columns |
-| **P2** | Friction a specific setting exposes | A missing focus ring on one control; a theme whose muted token is borderline; a spinner with no static fallback |
-| **P3** | Nit | Inconsistent `aria-*` spelling, a missing landmark on a secondary region |
 
 ## Response contents
 

@@ -122,7 +122,8 @@ pairing), `docs/` (numbering, stale cross-references), and the repository root
       `main.zig` registry line names. Confirm with a grep before reporting; a
       genuinely orphaned module is dead weight that still has to compile-check.
       (The now-deleted `src/memory/*` and `src/knowledge/store.zig` were this
-      class after their logic moved to WASM tools; look for the next one.)
+      class after their logic moved to WASM tools; those paths are history,
+      confirmed absent, and are not findings when `ls` comes back empty.)
 - [ ] Stray build output tracked or sitting in the tree: `*.o`, `*.so`,
       `*.wasm` outside `zig-out/`, a stray screenshot `*.png` at the root, a
       `*.log`/`*.tmp`/`*.bak`. A tracked one is a finding (delete + gitignore);

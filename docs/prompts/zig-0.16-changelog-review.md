@@ -182,10 +182,13 @@ blindly: it rots). Kept in lockstep with section 7 of
 | `src/agent/subprocess.zig` | `std.posix.poll` | Child-stdout readiness wait with a timeout; bounded poll before read |
 | `src/proxy_main.zig` | `std.posix.read`, `setsockopt(SO.RCVTIMEO)`, raw `fd_t` | Standalone proxy binary's raw socket pump; same shape as `src/cli.zig`'s server |
 | `src/util/run_lock.zig` | `std.posix.kill(pid, 0)` | Stale-owner probe for a pid-file lock; no `std.Io` equivalent |
-| `src/util/raw_http.zig` | raw `fd_t` writer (`writeAllFd`) | The HTTP server's raw-fd write path, moved out of `cli.zig` |
+| `src/util/raw_http.zig` | raw `fd_t` writer (`writeAllFd`), `ignoreSigpipe` (`sigaction`/`sigemptyset`) | The HTTP server's raw-fd write path, moved out of `cli.zig`; SIGPIPE must be ignored before any socket write or one early disconnect kills `serve`/`proxy` whole, and there is no `std.Io` equivalent |
 | `src/sandbox/host.zig` (`ck_http`-adjacent socket read) | `std.posix.read` | Same raw-socket-pump shape as the HTTP server |
 | `src/llm/mock_server.zig` | `std.posix.read`, raw `fd_t` writer | Test-only mock server mirroring the real one's shape |
 | `src/main.zig` | `std.posix.setrlimit(.STACK, ...)` | No `std.Io` equivalent for process rlimits; correct "go lower" case |
+| `src/util/log.zig` (`logPanic`/`writePanicLine`) | raw `write(2)` to `fd_t` (test pipes read back with one `std.posix.read`) | The panic reporter may not touch `std.Io`: a panic raised by the `Io.Threaded` dispatcher re-entering its own flush recursed forever; the line must reach fd 2 through the raw syscall |
+| `src/agent/sqlite.zig` (`chmodOwnerOnly` and the 0644 reset) | `std.posix.system.chmod` | SQLite opens files by C path outside any `std.Io` handle, so owner-only mode (0600 database + sidecars) can only be set by path after open |
+| `std.posix.mode_t` casts (`atomic_write.private_file`, `cli/update.zig`, `cli/cli_plugins.zig`, permission assertions in tests) | `@enumFromInt(@as(std.posix.mode_t, 0o600))` | `std.Io.File.Permissions` is the enum; `mode_t` is the integer spelling it converts from. A cast, not a syscall loop: classifying it as a finding sends the agent to "fix" a correct conversion |
 
 - Every `std.posix.X` call in application code is either (a) in the table
   above, or (b) a finding: prefer `std.Io`, or justify a new residual with a

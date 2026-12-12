@@ -62,6 +62,10 @@ keeps it working; the rest are additive or fixes.
 - Mesh admission honours `[mesh].max_members` (clamped to the fixed table):
   a JOIN into a full table is refused honestly instead of acked and registered
   nowhere; a re-JOIN from an id already in the table reuses its slot.
+- A review prompt for the HTTP surface (`docs/prompts/http-review.md`):
+  route status mapping, HEAD/framing on kept-alive connections, header
+  hygiene, saturation responders, and proxy `/v1/*` fidelity, fenced from
+  the sandbox, plugin-shape, and concurrency reviews.
 
 ### Fixed
 

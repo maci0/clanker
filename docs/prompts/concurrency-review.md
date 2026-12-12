@@ -91,7 +91,9 @@ synthetic race for it wastes a pass.
   style question.
 - **Do not report a lock as missing without reading what the other writer
   actually is.** Check `std.Io.Mutex`, the file-lock helpers
-  (`src/util/file_lock.zig`, `src/util/run_lock.zig`), and atomic appends
+  (`src/util/file_lock.zig` for a plain state-file lock,
+  `src/util/cas_lock.zig` for the `ck_fs_write_if` lock built on it,
+  `src/util/run_lock.zig` for the pid-file run lock), and atomic appends
   before concluding two writers are unprotected.
 - **A fix must keep the owning lifetime.** Removing a race by moving a
   pointer out of an arena that dies with the run is a worse bug; say how the

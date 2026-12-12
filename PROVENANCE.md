@@ -413,3 +413,28 @@ clock-pinned from here, and none was started.
   resolves a vendor module through a sibling worktree path in bun's shared
   cache (`...-l1-lane-6/...` does not exist here); it fails identically with
   none of these files touched and is environmental, not a regression.
+
+## 2026-12-12: review-prompt set fixes (prompts-as-instructions pass)
+
+- `docs/prompts/living-docs-review.md`: was the only prompt with no
+  `## Non-negotiable` section; added it (cite the disproving check, doc
+  moves never code, never install). Its missing-path recipe re-reported
+  the three `NNNN-slug` template paths every run (reproduced); recipe now
+  carries the placeholder filter instruction.
+- `docs/prompts/concurrency-review.md`: named all three lock helpers
+  (`file_lock`, `cas_lock`, `run_lock`) with roles; `cas_lock` was missing.
+- `docs/prompts/structure-review.md`: deleted-path example clarified as
+  history, confirmed absent, not a finding.
+- `docs/prompts/zig-0.16-changelog-review.md` and
+  `docs/prompts/zig-idiomatic-review.md` (lockstep): both `std.posix`
+  residual tables omitted live sites (verified with
+  `rg 'std.posix.' src --type zig`): `logPanic` raw write, `ignoreSigpipe`
+  sigaction, sqlite `system.chmod`, `mode_t` permission casts. Added to both.
+- `docs/prompts/a11y-review.md`, `everything-is-a-plugin-review.md`:
+  severity/`If available` placement moved to the majority convention.
+- `docs/prompts/http-review.md` (new): HTTP wire contract had no owning
+  review. Dispatch needs no registry edit: `gauntlet_logic.Discover`
+  walks `docs/prompts/` for `*-review.md`; `BundledNames` is the runner's
+  own mirror. Named in CHANGELOG Added.
+- Verified: `zig build test -Dtest-filter=gauntlet` passes; scripted
+  cross-checks over all 16 prompts.
