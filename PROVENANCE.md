@@ -571,3 +571,10 @@ clock-pinned from here, and none was started.
 - Clean Linux CI exposed a redundant import move in the vaxis recovery
   patch. The sixel patch already installs the import in its final location.
   Dropped the redundant hunk and verified fresh application and idempotence.
+- Linux E2E exposed zwasm's per-instance native stack limit when the Web UI
+  shared a WASM guest across request workers. The regression test checks that
+  a reused runtime passes immediately above the worker's limit and traps at
+  the limit. The interpreter now caches its limit per thread.
+- The macOS suite exposed two more bugs. Process spawning now uses `.inherit`
+  for the current-directory sentinel and a real dir descriptor for sandbox
+  roots. CLI help now gives the flag collector caller-owned storage.

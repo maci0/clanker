@@ -3,6 +3,7 @@
 
 const std = @import("std");
 const log = @import("../util/log.zig");
+const subprocess = @import("../agent/subprocess.zig");
 
 /// Ceiling on one gate child, mirroring `gate/checks.zig`'s. Without it a
 /// wedged compiler holds the eval harness for the life of the process;
@@ -34,7 +35,7 @@ pub fn runZig(
 
     const result = std.process.run(gpa, io, .{
         .argv = argv.items,
-        .cwd = .{ .dir = cwd },
+        .cwd = subprocess.childCwd(cwd),
         .stdout_limit = .limited(out_cap),
         .stderr_limit = .limited(out_cap),
         .timeout = .{ .deadline = .fromNow(io, .{

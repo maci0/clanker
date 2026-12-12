@@ -163,3 +163,9 @@ The interpreter and JIT check the current native stack before entering a
 WASM call. Linux labels only the main thread's stack in `/proc/self/maps`.
 Use the bundled musl pthread queries for worker threads and keep the
 `RLIMIT_STACK` calculation for the main thread, whose stack can grow.
+
+## zwasm-thread-stack-cache.patch
+
+Cache the interpreter's native stack limit on the executing thread. The Web
+UI guest is shared by HTTP workers, and a limit read on one worker can trap
+a call on another worker or miss its real guard threshold.

@@ -45,7 +45,7 @@ if [ -d "${XDG_CACHE_HOME:-${HOME:-}/.cache}/zig" ]; then roots+=("${XDG_CACHE_H
 # lexically and apply the winch patch before the sixel one. The list is
 # checked against patches/*.patch below, so a patch that lands without a
 # line here fails loudly instead of being silently skipped.
-order=(vaxis-sixel-graphics vaxis-ss3-keypad-enter vaxis-winch-self-pipe zwasm-musl-worker-stack)
+order=(vaxis-sixel-graphics vaxis-ss3-keypad-enter vaxis-winch-self-pipe zwasm-musl-worker-stack zwasm-thread-stack-cache)
 
 # patches/<name>.patch -> the dependency it belongs to: everything before the
 # first `-` in its name, the same rule the dep-patches gate applies

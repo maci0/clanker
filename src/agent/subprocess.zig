@@ -7,6 +7,11 @@ const std = @import("std");
 const session = @import("session.zig");
 const spin_mutex = @import("../util/spin_mutex.zig");
 
+pub fn childCwd(dir: std.Io.Dir) std.process.Child.Cwd {
+    // Darwin's spawn file actions require a real descriptor for .dir.
+    return if (dir.handle == std.Io.Dir.cwd().handle) .inherit else .{ .dir = dir };
+}
+
 /// Bounds each pipe read; the leftover assembly below handles arbitrary
 /// line lengths up to `max_leftover_bytes`, so this only caps how much is
 /// read per syscall.

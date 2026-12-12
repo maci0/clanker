@@ -6871,7 +6871,7 @@ pub fn ckExec(caller: *zwasm.Caller, argv_ptr: u32, argv_len: u32) u32 {
 
     const result = std.process.run(h.sandbox.gpa, h.sandbox.io, .{
         .argv = argv.items,
-        .cwd = .{ .dir = exec_dir },
+        .cwd = subprocess.childCwd(exec_dir),
         // Explicit, not left to the Io backend's own fallback: with this
         // unset the child's env came from the Io instance's memoized copy
         // rather than a live read, and `zig test`/`zig ast-check` failed with
@@ -7080,7 +7080,7 @@ pub fn execUnderPolicy(
     defer if (root_opened) root_dir.close(sb.io);
     const result = std.process.run(sb.gpa, sb.io, .{
         .argv = argv.items,
-        .cwd = .{ .dir = root_dir },
+        .cwd = subprocess.childCwd(root_dir),
         .environ_map = &child_env,
         .stdout_limit = .limited(stdout_limit),
         .stderr_limit = .limited(stderr_limit),
@@ -7151,7 +7151,7 @@ pub fn execUnderPolicyInput(
 
     var child = std.process.spawn(sb.io, .{
         .argv = argv.items,
-        .cwd = .{ .dir = root_dir },
+        .cwd = subprocess.childCwd(root_dir),
         .environ_map = &child_env,
         .stdin = .pipe,
         .stdout = .pipe,
@@ -7246,7 +7246,7 @@ fn execWithStdin(
 
     var child = std.process.spawn(io, .{
         .argv = argv,
-        .cwd = .{ .dir = exec_dir },
+        .cwd = subprocess.childCwd(exec_dir),
         .environ_map = environ_map,
         .stdin = .pipe,
         .stdout = .pipe,

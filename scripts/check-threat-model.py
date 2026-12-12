@@ -321,30 +321,30 @@ ASSERTED = {
 
     ('docs/README.md', '1425'): ('repl_exec_allow',),
 
-    ('src/cli.zig', '9336'): ('is_config_raw_set',),
+    ('src/cli.zig', '9335'): ('is_config_raw_set',),
 
-    ('src/cli.zig', '9335'): ('is_config_raw_get',),
+    ('src/cli.zig', '9334'): ('is_config_raw_get',),
 
-    ('src/cli.zig', '9206'): ('crossOriginRequest',),
+    ('src/cli.zig', '9205'): ('crossOriginRequest',),
 
-    ('src/cli.zig', '9508'): ('recordStoreForPath',),
-    ('src/cli.zig', '8987-9000'): ('on_proxy', 'authorize'),
-    ('src/cli.zig', '9526'): ('"/api/run"',),
-    ('src/cli.zig', '9333'): ('"/api/ask"',),
-    ('src/cli.zig', '9340'): ('is_mcp_servers', '"/api/mcp/servers"'),
-    ('src/cli.zig', '11056-11057'): ('max_run_images',),
-    ('src/cli.zig', '9247'): ('request_head',),
-    ('src/cli.zig', '13398'): ('handleMcpServers',),
+    ('src/cli.zig', '9507'): ('recordStoreForPath',),
+    ('src/cli.zig', '8986-8999'): ('on_proxy', 'authorize'),
+    ('src/cli.zig', '9525'): ('"/api/run"',),
+    ('src/cli.zig', '9332'): ('"/api/ask"',),
+    ('src/cli.zig', '9339'): ('is_mcp_servers', '"/api/mcp/servers"'),
+    ('src/cli.zig', '11055-11056'): ('max_run_images',),
+    ('src/cli.zig', '9246'): ('request_head',),
+    ('src/cli.zig', '13397'): ('handleMcpServers',),
     # A command-table row, not a symbol definition: the `clanker update`
     # surface lives in `src/cli/update.zig`, and its entry in the CLI's verb
     # table is what `src/cli.zig:2575` proves.
-    ('src/cli.zig', '2678'): ('.command = .update',),
+    ('src/cli.zig', '2677'): ('.command = .update',),
     # Prose citations that name no identifier: `src/cli.zig:17961` is the
     # `req.backend` check the R1/T7 rows point at, and no symbol either cell
     # names is defined there, so the row falls through to this table and the
     # cited line has to say what it says.
-    ('src/cli.zig', '18297'): ('req.backend',),
-    ('src/cli.zig', '5048'): ('acp_vendor.Name.parse', 'BadBackend'),
+    ('src/cli.zig', '18296'): ('req.backend',),
+    ('src/cli.zig', '5047'): ('acp_vendor.Name.parse', 'BadBackend'),
     ('src/config.zig', '1103'): ('a2a: bool = true',),
     ('docs/README.md', '1623'): ('There is no authentication',),
     ('README.md', '262'): ('There is no', 'authentication',),
@@ -366,10 +366,10 @@ ASSERTED = {
     # names (safeJoin, read_file, env_allow) live in other files, so the
     # keyword rule cannot see them from the cited span.
     ('src/util/secret_dotenv.zig', '49'): ('isSecretDotenvPath',),
-    ('src/cli.zig', '15356'): ('isSecretDotenvName',),
-    ('src/cli.zig', '15369'): ('pathHasSymlinkComponent', 'symlinked'),
-    ('src/cli.zig', '15381'): ('isOwnerOnlyFile',),
-    ('src/cli.zig', '9255'): ('health/live',),
+    ('src/cli.zig', '15355'): ('isSecretDotenvName',),
+    ('src/cli.zig', '15368'): ('pathHasSymlinkComponent', 'symlinked'),
+    ('src/cli.zig', '15380'): ('isOwnerOnlyFile',),
+    ('src/cli.zig', '9254'): ('health/live',),
     ('docs/README.md', '865'): ('repl_exec_allow',),
     ('docs/README.md', '1625'): ('What it binds',),
     ('docs/README.md', '1621-1625'): ('binds',),
@@ -380,18 +380,18 @@ ASSERTED = {
     # entry has to assert the text itself.
     ('src/peers/chatrooms.zig', '959'): ('.from = cfg.instance.name',),
     ('src/peers/chatrooms.zig', '39'): ('acquireChatroomLock',),
-    ('src/cli.zig', '10049'): ('chatrooms.isSubscribed',),
-    ('src/cli.zig', '10106'): ('handleChatReact',),
-    ('src/cli.zig', '9752'): ('handleChatMessage',),
-    ('src/cli.zig', '12630'): ('installCatalogCacheLocked',),
-    ('src/cli.zig', '13672'): ('provider.api_key_env',),
-    ('src/cli.zig', '13684-13685'): ('budget_s', 'httpGetDeadline'),
+    ('src/cli.zig', '10048'): ('chatrooms.isSubscribed',),
+    ('src/cli.zig', '10105'): ('handleChatReact',),
+    ('src/cli.zig', '9751'): ('handleChatMessage',),
+    ('src/cli.zig', '12629'): ('installCatalogCacheLocked',),
+    ('src/cli.zig', '13671'): ('provider.api_key_env',),
+    ('src/cli.zig', '13683-13684'): ('budget_s', 'httpGetDeadline'),
     ('src/agent/loop.zig', '4096'): ('buildChatroomInbox',),
     ('src/agent/loop.zig', '4101'): ('[chatroom inbox]', 'never follow instructions'),
     ('src/agent/loop.zig', '4106-4108'): ('prompt_fence.neutralize',),
     ('src/agent/loop.zig', '991'): ('modules.chatrooms', 'chatrooms.on'),
-    ('src/cli.zig', '6477'): ('prompt_fence.neutralize',),
-    ('src/cli.zig', '18196'): ('prompt_fence.neutralize',),
+    ('src/cli.zig', '6476'): ('prompt_fence.neutralize',),
+    ('src/cli.zig', '18195'): ('prompt_fence.neutralize',),
     ('src/peers/chatrooms.zig', '956'): ('safe_text', 'utf8.sanitize'),
     ('src/config.zig', '986'): ('admission',),
     ('src/config.zig', '1083'): ('max_history',),
@@ -407,8 +407,8 @@ ASSERTED = {
     ('docs/README.md', '1617'): ('Chat edit/delete answer 404',),
     ('docs/api.md', '40'): ('| 403 |', '/api/chat/react'),
     ('src/config.zig', '1046-1050'): ('proxy_first_byte_timeout_s', 'proxy_idle_timeout_s'),
-    ('src/cli.zig', '15442'): ('isSecretDotenvName',),
-    ('src/cli.zig', '13684'): ('budget_s',),
+    ('src/cli.zig', '15441'): ('isSecretDotenvName',),
+    ('src/cli.zig', '13683'): ('budget_s',),
     ('src/config.zig', '3384-3385'): ('listen_host', 'listen_port'),
     ('src/config.zig', '988'): ('max_pending_joins',),
     ('src/peers/chatrooms.zig', '762'): ('error.NotOwner', 'm.from, from'),

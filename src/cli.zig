@@ -2200,7 +2200,8 @@ fn renderCommandHelp(buf: []u8, cmd: Command) []const u8 {
     // honours and nobody can read about. The check is the same one the
     // "every flag a command accepts is named in that command's --help" test
     // makes, so this list and that guard cannot disagree.
-    const undoc = undocumentedishFlags(s);
+    var flags: [FlagEnumCount]Flag = undefined;
+    const undoc = undocumentedishFlags(s, &flags);
     if (undoc.len > 0) {
         w.writeAll("\nAccepts:\n") catch {};
         for (undoc) |f| {
@@ -2214,8 +2215,7 @@ fn renderCommandHelp(buf: []u8, cmd: Command) []const u8 {
 /// The non-global flags `spec` accepts whose spelling neither its `usage`
 /// line nor its `detail` names. Bounded by the flag count, so a caller can
 /// hold the result in a fixed array.
-fn undocumentedishFlags(s: *const Spec) []const Flag {
-    var buf: [FlagEnumCount]Flag = undefined;
+fn undocumentedishFlags(s: *const Spec, buf: *[FlagEnumCount]Flag) []const Flag {
     var len: usize = 0;
     for (s.flags) |f| {
         if (f.global()) continue;
@@ -2229,8 +2229,7 @@ fn undocumentedishFlags(s: *const Spec) []const Flag {
 }
 
 /// `@typeInfo(Flag).@"enum".field_names.len`: the fixed bound on a per-command
-/// flag list. Written out rather than comptime-evaluated at each use so the
-/// two arrays above cannot be sized differently by a later edit.
+/// flag list, shared by the caller's buffer and the collector.
 const FlagEnumCount = std.enums.values(Flag).len;
 
 /// `clanker --flag -h`: a focused option reference. This is deliberately
@@ -23138,7 +23137,8 @@ test "a flag no detail names is still spelled out in the command's help" {
         .group = .inspect,
         .flags = &.{ .model, .tasks },
     };
-    const undoc = undocumentedishFlags(&s);
+    var flags: [FlagEnumCount]Flag = undefined;
+    const undoc = undocumentedishFlags(&s, &flags);
     try std.testing.expectEqual(@as(usize, 2), undoc.len);
     try std.testing.expectEqual(Flag.model, undoc[0]);
     try std.testing.expectEqual(Flag.tasks, undoc[1]);
@@ -23151,11 +23151,11 @@ test "a flag no detail names is still spelled out in the command's help" {
         .group = .inspect,
         .flags = &.{ .model, .tasks },
     };
-    try std.testing.expectEqual(@as(usize, 1), undocumentedishFlags(&named).len);
+    try std.testing.expectEqual(@as(usize, 1), undocumentedishFlags(&named, &flags).len);
 
     // No shipped command regressed into an `Accepts:` block: every one
     // documents its own flags in prose, so today's help is byte-identical.
     for (&specs) |*spec| {
-        try std.testing.expectEqual(@as(usize, 0), undocumentedishFlags(spec).len);
+        try std.testing.expectEqual(@as(usize, 0), undocumentedishFlags(spec, &flags).len);
     }
 }

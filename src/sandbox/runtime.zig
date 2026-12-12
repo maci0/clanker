@@ -372,6 +372,31 @@ test "zwasm loads a Zig-compiled module and calls it" {
     try std.testing.expectEqual(@as(i32, 42), res);
 }
 
+test "zwasm checks the native stack of the worker reusing a runtime" {
+    if (comptime @import("builtin").os.tag != .linux and @import("builtin").os.tag != .macos)
+        return error.SkipZigTest;
+
+    const gpa = std.testing.allocator;
+    var threaded = std.Io.Threaded.init(gpa, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    var rt = zwasm.runtime.Runtime.init(gpa);
+    defer rt.deinit();
+    try rt.checkNativeStackLimit(@frameAddress());
+
+    const Worker = struct {
+        fn check(runtime: *zwasm.runtime.Runtime) !void {
+            const stack = zwasm.platform.stack_limit;
+            const limit = stack.computeStackLimit(stack.INTERP_STACK_HEADROOM);
+            try std.testing.expect(limit != stack.disabled);
+            try runtime.checkNativeStackLimit(limit + 1);
+            try std.testing.expectError(error.CallStackExhausted, runtime.checkNativeStackLimit(limit));
+        }
+    };
+    var worker = try io.concurrent(Worker.check, .{&rt});
+    try worker.await(io);
+}
+
 test "fuelBudget lets a descriptor tighten but never raise the default" {
     try std.testing.expectEqual(@as(u64, default_fuel), fuelBudget(0));
     try std.testing.expectEqual(@as(u64, 1_000), fuelBudget(1_000));

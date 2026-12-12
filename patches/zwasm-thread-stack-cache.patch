@@ -1,0 +1,60 @@
+--- a/src/runtime/runtime.zig
++++ b/src/runtime/runtime.zig
+@@ -358,13 +358,6 @@
+     frame_buf: [max_frame_stack]Frame = undefined,
+     frame_len: u32 = 0,
+ 
+-    /// D-288 / ADR-0167: cached native-stack low limit for the interp's
+-    /// deep-recursion guard. `null` until lazily computed on the first
+-    /// `checkNativeStackLimit` (captures the RUNNING thread's stack);
+-    /// `0` once computed means the platform query is unsupported →
+-    /// the check is skipped and `frame_buf[256]` is the only guard.
+-    native_stack_limit: ?usize = null,
+-
+     /// ADR-0179 #3a: cooperative interruption flag, host-owned (lives on the
+     /// Engine/Instance; set from any thread for timeout/cancellation). `null`
+     /// = no interruption configured → zero hot-path cost (the optional unwrap
+@@ -606,6 +599,9 @@
+         self.frame_len += 1;
+     }
+ 
++    // A shared instance can run on different host workers.
++    threadlocal var native_stack_limit: ?usize = null;
++
+     /// D-288 / ADR-0167: trap `CallStackExhausted` at the real per-OS
+     /// native stack limit BEFORE the host stack SEGVs. The interp
+     /// recurses natively per wasm call; on the small (~1 MiB) Windows
+@@ -614,10 +610,10 @@
+     /// `sp` is the caller's `@frameAddress()`. The limit is computed
+     /// lazily once on the running thread; a `0` (unsupported-platform)
+     /// limit disables the check, leaving `frame_buf[256]` as the guard.
+-    pub fn checkNativeStackLimit(self: *Runtime, sp: usize) Trap!void {
+-        const limit = self.native_stack_limit orelse blk: {
++    pub fn checkNativeStackLimit(_: *Runtime, sp: usize) Trap!void {
++        const limit = native_stack_limit orelse blk: {
+             const l = stack_limit_mod.computeStackLimit(stack_limit_mod.INTERP_STACK_HEADROOM);
+-            self.native_stack_limit = l;
++            native_stack_limit = l;
+             break :blk l;
+         };
+         if (limit != 0 and sp <= limit) return Trap.CallStackExhausted;
+@@ -835,7 +831,9 @@
+     defer r.deinit();
+ 
+     // Force a known limit (bypass the lazy per-thread computation).
+-    r.native_stack_limit = 0x4000;
++    const saved = Runtime.native_stack_limit;
++    defer Runtime.native_stack_limit = saved;
++    Runtime.native_stack_limit = 0x4000;
+     // SP at/below the limit → trap (deep recursion would SEGV here).
+     try testing.expectError(Trap.CallStackExhausted, r.checkNativeStackLimit(0x100));
+     try testing.expectError(Trap.CallStackExhausted, r.checkNativeStackLimit(0x4000));
+@@ -844,7 +842,7 @@
+ 
+     // A `0` (unsupported-platform) limit disables the check entirely —
+     // even sp==0 passes, leaving frame_buf[256] as the sole guard.
+-    r.native_stack_limit = 0;
++    Runtime.native_stack_limit = 0;
+     try r.checkNativeStackLimit(0);
+ }
+ 

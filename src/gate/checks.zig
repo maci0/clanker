@@ -8,6 +8,7 @@ const std = @import("std");
 const build_options = @import("build_options");
 const log = @import("../util/log.zig");
 const toml_bridge = @import("../util/toml_bridge.zig");
+const subprocess = @import("../agent/subprocess.zig");
 /// For depPatchesGate's tests, which build a synthetic dependency tree.
 const ensure_dir = @import("../util/ensure_dir.zig");
 /// The web UI's first-paint budget is stated in delivered bytes, so the
@@ -849,7 +850,7 @@ fn runZigArgs(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, argv: []const
     }
     const result = std.process.run(gpa, io, .{
         .argv = effective_argv,
-        .cwd = .{ .dir = dir },
+        .cwd = subprocess.childCwd(dir),
         .stdout_limit = .limited(max_captured_gate_output),
         .stderr_limit = .limited(max_captured_gate_output),
         .timeout = .{ .deadline = .fromNow(io, .{

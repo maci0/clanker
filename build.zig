@@ -112,6 +112,12 @@ fn requireDependencyPatches(
             .marker = "const bounds = pthreadStackBounds() orelse return disabled;",
             .patch_file = "zwasm-musl-worker-stack",
         },
+        .{
+            .dep_name = "zwasm",
+            .sub_path = "src/runtime/runtime.zig",
+            .marker = "threadlocal var native_stack_limit: ?usize = null;",
+            .patch_file = "zwasm-thread-stack-cache",
+        },
     };
 
     const io = b.graph.io;

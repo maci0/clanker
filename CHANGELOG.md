@@ -17,6 +17,8 @@ numbers follow the policy in [RELEASES.md](RELEASES.md).
 ### Fixed
 
 - Parallel WASM tools on musl use each worker's own stack bounds.
+- Web UI requests use the current worker's stack guard when sharing a WASM guest.
+- On macOS, hooks, sandbox commands, and build gates can inherit the current directory.
 - Closing a debugger session preserves it until the last caller releases it.
 
 ## [0.16.0] - 2026-12-12
