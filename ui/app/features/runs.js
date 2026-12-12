@@ -22,8 +22,11 @@ import { runRows as runRowsMod, groupRunsByDay as groupRunsByDayMod, matchesRunQ
    switcher, `viewLoaded` its per-view "has been opened" flags and
    `parseRunsHash` its deep-link parser. */
 var el = {};
+
 var showView = function () {};
+
 var viewLoaded = {};
+
 var parseRunsHash = function () { return null; };
 
 /* One computed token off :root, or "" when there is no page to read. The
@@ -127,6 +130,30 @@ var allRuns = allRunsHolder.list;
    loaded its list. */
 var pendingRunId = null;
 
+/* Empties the run filter and fires its input handler, which redraws the list. */
+const clearRunFilter = () => {
+    el.runFilter.value = "";
+    el.runFilter.dispatchEvent(new Event("input", { bubbles: true }));
+  },
+  /* The Clear filter button the graph panel and the run list both offer. */
+  filterClearButton = () => {
+    const clear = document.createElement("button");
+    clear.type = "button";
+    clear.className = "secondary";
+    clear.textContent = "Clear filter";
+    clear.addEventListener("click", () => {
+      clearRunFilter();
+      el.runFilter.focus();
+    });
+    return clear;
+  },
+  /* Counts a run's nodes by the name a run diff matches them on. */
+  tallyNodes = (nodes) => {
+    const tally = {};
+    (nodes||[]).forEach((n) => { const k=n.label||n.detail||n.kind; tally[k]=(tally[k]||0)+1; });
+    return tally;
+  };
+
 /* Rebuilds the <select>'s actual option list from allRuns filtered by
    substring match on task text or run id — kept as a real native <select>
    (free keyboard nav, native mobile picker) rather than a custom dropdown;
@@ -162,17 +189,8 @@ function renderRunOptions(filterText) {
     var none = document.createElement("p");
     none.className = "run-empty";
     if (q) {
-      none.appendChild(document.createTextNode("No recorded runs match “" + filterText.trim() + "”. "));
-      var clear = document.createElement("button");
-      clear.type = "button";
-      clear.className = "secondary";
-      clear.textContent = "Clear filter";
-      clear.addEventListener("click", function () {
-        el.runFilter.value = "";
-        el.runFilter.dispatchEvent(new Event("input", { bubbles: true }));
-        el.runFilter.focus();
-      });
-      none.appendChild(clear);
+      none.appendChild(document.createTextNode("No recorded runs match “" + q + "”. "));
+      none.append(filterClearButton());
     } else {
       none.appendChild(document.createTextNode("No runs recorded yet. Start a task in Chat and it appears here. "));
       var go = document.createElement("button");
@@ -212,27 +230,18 @@ function renderRunList(matches) {
       : "";
   }
   if (!rows.length) {
-    var empty = document.createElement("p");
+    const empty = document.createElement("p");
     empty.className = "run-empty";
-    // The filter is live: it is read here, not only by the graph panel above,
-    // which renders its own "No recorded runs match" line. Saying "no runs
-    // recorded yet" beside a filled filter is false, and it offers no way out.
-    if (el.runFilter && el.runFilter.value.trim()) {
-      // Same Clear filter the graph panel above offers for the same empty
-      // list; a bare sentence here left the list pane reading as a dead end
-      // while its twin five pixels up had the way out.
-      empty.appendChild(document.createTextNode("No runs match this filter. "));
-      var clear = document.createElement("button");
-      clear.type = "button";
-      clear.className = "secondary";
-      clear.textContent = "Clear filter";
-      clear.addEventListener("click", function () {
-        el.runFilter.value = "";
-        el.runFilter.dispatchEvent(new Event("input", { bubbles: true }));
-        el.runFilter.focus();
-      });
-      empty.appendChild(clear);
-      el.runList.appendChild(empty);
+    /* The filter is live: it is read here, not only by the graph panel above,
+       which renders its own "No recorded runs match" line. Saying "no runs
+       recorded yet" beside a filled filter is false, and it offers no way out. */
+    if (el.runFilter?.value.trim()) {
+      /* Same Clear filter the graph panel above offers for the same empty
+         list; a bare sentence here left the list pane reading as a dead end
+         while its twin five pixels up had the way out. */
+      empty.append(document.createTextNode("No runs match this filter. "));
+      empty.append(filterClearButton());
+      el.runList.append(empty);
     }
     return;
   }
@@ -449,9 +458,7 @@ function diffRuns(aId, bId){
   Promise.all([fetch("/api/runs/"+encodeURIComponent(aId)).then(readJson), fetch("/api/runs/"+encodeURIComponent(bId)).then(readJson)]).then(function(pair){
     if (sequence !== compareSequence) return;
     var ga=pair[0], gb=pair[1];
-    var aNodes={}, bNodes={};
-    (ga.nodes||[]).forEach(function(n){ var k=n.label||n.detail||n.kind; aNodes[k]=(aNodes[k]||0)+1; });
-    (gb.nodes||[]).forEach(function(n){ var k=n.label||n.detail||n.kind; bNodes[k]=(bNodes[k]||0)+1; });
+    var aNodes=tallyNodes(ga.nodes), bNodes=tallyNodes(gb.nodes);
     var added=[], removed=[], changed=[];
     Object.keys(bNodes).forEach(function(k){ if(!aNodes[k]) added.push(k); });
     Object.keys(aNodes).forEach(function(k){ if(!bNodes[k]) removed.push(k); });
@@ -561,7 +568,7 @@ function drawRun(g) {
   copyLink.title = "Copy deep-link to this run; add ?node= to pin this exact graph position";
   copyLink.addEventListener("click", function(){
     var sel = el.runGraph.querySelector("[data-run-node][data-selected]");
-    var nodePart = sel && sel.getAttribute("data-label") ? "?node=" + encodeURIComponent(sel.getAttribute("data-label")) : "";
+    var nodePart = sel?.getAttribute("data-label") ? "?node=" + encodeURIComponent(sel.getAttribute("data-label")) : "";
     var u = location.origin + location.pathname + "#runs/" + encodeURIComponent(g.run_id) + nodePart;
     copyText(u, copyLink, "Copy link", head);
   });
@@ -605,7 +612,7 @@ function drawRun(g) {
       var url = URL.createObjectURL(blob);
       var a = document.createElement("a"); a.href = url; a.download = g.run_id + ".html";
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){ URL.revokeObjectURL(url); }, 1000);
-    }catch(e){ toast("Could not export run " + (g.run_id || "") + ": " + ((e && e.message) || e)); }
+    }catch(error){ toast("Could not export run " + (g.run_id || "") + ": " + ((error && error.message) || error)); }
   });
   head.appendChild(exportBtn);
   if (g.parent_run_id) {
@@ -617,19 +624,20 @@ function drawRun(g) {
   el.runGraph.appendChild(head);
 
   if (!nodes.length) {
-    var empty = document.createElement("p");
+    const empty = document.createElement("p");
     empty.className = "run-empty";
-    empty.appendChild(document.createTextNode("This run recorded no nodes. It may have stopped before its first step. "));
-    var goList = document.createElement("button");
+    empty.append(document.createTextNode("This run recorded no nodes. It may have stopped before its first step. "));
+    const goList = document.createElement("button");
     goList.type = "button";
     goList.className = "secondary";
     goList.textContent = "Back to run list";
-    goList.addEventListener("click", function () {
-      if (el.runFilter) { el.runFilter.value = ""; el.runFilter.dispatchEvent(new Event("input", { bubbles: true })); }
-      if (el.runSelect) el.runSelect.focus();
+    goList.addEventListener("click", () => {
+      if (el.runFilter) { clearRunFilter(); }
+
+      if (el.runSelect) { el.runSelect.focus(); }
     });
-    empty.appendChild(goList);
-    el.runGraph.appendChild(empty);
+    empty.append(goList);
+    el.runGraph.append(empty);
     return;
   }
 
@@ -981,17 +989,17 @@ function drawRun(g) {
       if (canvas.isConnected) layoutGraph(canvas, built, slowest, { searchQuery: q || "", kindFilter: _kindFilter, statusEl: el.runStatus, minimap, onSelect(k,n){ showNodeDetail(k,n); syncGraphUrl(); }, onRetry(){ doLayout(q); } });
       try{ updateMinimap(); paintMinimap(); }catch(_){}
       syncGraphUrl();
-    }).catch(function (err) {
-      var errEl = document.createElement("p");
+    }).catch((err) => {
+      const errEl = document.createElement("p");
       errEl.className = "run-empty";
-      errEl.appendChild(document.createTextNode("Could not load the graph layout library: " + err.message + " "));
-      var retry = document.createElement("button");
+      errEl.append(document.createTextNode(`Could not load the graph layout library: ${err.message} `));
+      const retry = document.createElement("button");
       retry.type = "button";
       retry.className = "secondary";
       retry.textContent = "Try again";
-      retry.addEventListener("click", function () { errEl.remove(); doLayout(q); });
-      errEl.appendChild(retry);
-      canvas.appendChild(errEl);
+      retry.addEventListener("click", () => { errEl.remove(); doLayout(q); });
+      errEl.append(retry);
+      canvas.append(errEl);
       el.runStatus.textContent = errEl.textContent;
     });
   }
