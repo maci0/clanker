@@ -438,3 +438,17 @@ clock-pinned from here, and none was started.
   own mirror. Named in CHANGELOG Added.
 - Verified: `zig build test -Dtest-filter=gauntlet` passes; scripted
   cross-checks over all 16 prompts.
+
+## 2026-12-12: release 0.16.0 blockers (two red tests on main)
+
+- Asked by the operator during the 0.16.0 release, after `zig build test`
+  (Zig 0.16.0) failed two tests on `5e16a023`.
+- `src/improve/history.zig` `loadTailEof`: 377abcdf replaced the whole-file
+  read with `openFile` + `stat` + tail read. `openFile` succeeds on a
+  directory, so a directory at `state/improvements.jsonl` read as an empty
+  log and `checkReadable` passed. Now refuses a non-file `stat` kind with
+  `error.IsDir`. Failing test was already present: "an unreadable log is an
+  error from the fingerprint gates, not a clean answer" (`history.zig:1539`).
+- `src/cli.zig` `version` help detail was 94 columns; wrapped. Caught by
+  "built-in command help stays within 80 columns".
+- Verified: both tests pass with `-Dtest-filter`; full gate run follows.
