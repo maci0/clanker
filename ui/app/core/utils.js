@@ -13,9 +13,8 @@
 export var view_digit_max = 9;
 
 export function fmtBytes(n) {
-  var count = typeof n === "number" && isFinite(n) && n > 0 ? n : 0;
-  var value = count;
-  var unit = "byte";
+  const count = typeof n === "number" && Number.isFinite(n) && n > 0 ? n : 0;
+  let unit = "byte", value = count;
 
   /* Binary prefixes (1 kB here is 1024 bytes, matching the boundary this
      has always used). The gigabyte rung matters: without it a 6 GiB
@@ -215,9 +214,7 @@ export function searchFold(value) {
 }
 
 export function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, function (c) {
-    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-  });
+  return String(s).replaceAll(/[&<>"']/gu, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 
 /* Escape a value spliced into a quoted CSS attribute selector
@@ -227,12 +224,10 @@ export function escapeHtml(s) {
    character that is not [A-Za-z0-9_-] keeps the value inside its quotes
    in any position; the common id shape (`m<ts>-<seq>`) is escaped
    uniformly on both the write and the lookup side, so it still matches. */
-export function cssEscape(s) {
-  return String(s).replace(/[^A-Za-z0-9_-]/g, function (c) { return "\\" + c; });
-}
+export const cssEscape = (s) => String(s).replaceAll(/[^A-Za-z0-9_-]/g, (c) => `\\${c}`);
 
 export function fmtMs(ms) {
-  if (typeof ms !== "number" || !isFinite(ms)) { return ""; }
+  if (!Number.isFinite(ms)) { return ""; }
 
   if (ms < 1000) { return fmtUnit(ms, "millisecond"); }
 
