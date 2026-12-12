@@ -40,11 +40,21 @@ it with the commit that pins it.
 
 The OpenCV helper resolves its Python packages at tool runtime instead of
 from a committed lockfile: `tools/zig/opencv.zig` asks uv for
-`opencv-python-headless~=4.14` and `numpy>=1.26,<3` in an ephemeral
+`opencv-python-headless>=4.14,<4.15` and `numpy>=1.26,<2` in an ephemeral
 environment. Those ranges are the floating end of this dependency set — uv
 verifies each wheel's hash against the index at resolve time, but nothing
 pins which release a run gets, so this file cannot name a transitive grant
-for them and the SBOM (which reads lockfiles in-tree) does not list them.
+for them. The SBOM inventories both as optional components, read out of
+the guest (`scripts/sbom.py` `opencv_packages()`).
+
+The office view's art generator is the same shape at one remove:
+`ui/plugins/office/gen_art.py` asks uv for `pillow>=11,<12` to render the
+committed `sprites.png`/`characters.png` sheets. It is a developer-only,
+manual regeneration path, not a shipped tool, so nothing pins it
+byte-for-byte the way the sandbox host pins the OpenCV specs; the cap
+keeps a new major out, and the SBOM inventories it as an optional
+component read out of the generator (`pillow_packages()`). Pillow's
+license is the Pillow License (MIT-CMU).
 
 ## Fetched at run time (`bunx`, ACP backend adapters)
 
@@ -122,7 +132,7 @@ and this file the summary.
 
 ### Transitive grants no manifest names
 
-`bun.lock` resolves 157 packages from the 14 devDependencies above, and a
+`bun.lock` resolves 155 packages from the 13 devDependencies above, and a
 dependency's license is the license of what it pulls in, not only of what a
 manifest declares. Two grants in that closure are worth naming here because
 nothing in the tree named them before:
@@ -164,7 +174,9 @@ enters the environment unreviewed; the caps keep a new minor (OpenCV) or
 major (numpy) out, and `uvVerbAllowed` in `src/sandbox/host.zig` pins the
 same specs byte-for-byte so a guest cannot widen them on the exec line.
 `scripts/sbom.py` reads the specs out of the guest and inventories both as
-optional components. Nothing else is fetched at run time beyond the pinned
+optional components. The office generator's `pillow>=11,<12` (above) is
+the one other `uv run --with` fetch, and the SBOM inventories it the same
+way. Nothing else is fetched at run time beyond the pinned
 `bunx` ACP adapters inventoried above; the `kernel` tool's `%pip install`
 runs in the operator's own cell, outside the sandbox, which its manifest
 says in so many words.

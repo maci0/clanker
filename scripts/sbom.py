@@ -17,6 +17,7 @@ list anywhere:
 - grammars/build.sh        — optional ast-grep Zig grammar (commit-pinned)
 - src/acp/vendor.zig       — runtime-fetched ACP adapters (bunx, version-pinned)
 - tools/zig/opencv.zig     — runtime-fetched OpenCV/numpy for the `opencv` tool (uv, range-capped)
+- ui/plugins/office/gen_art.py — Pillow for the office art generator (uv, capped)
 
 Every component is tied back to the exact in-tree artifact that pins it (the
 zig hash, the bun.lock registry digest, or the committed vendored file path), so
@@ -507,6 +508,29 @@ def opencv_packages() -> list:
     ]
 
 
+# --- runtime-fetched Pillow for the office art generator ----------------------
+#
+# `ui/plugins/office/gen_art.py` renders the committed sprites with Pillow
+# via `uv run --with "pillow>=11,<12"`. Same shape as the OpenCV specs
+# above: uv resolves and executes whatever the index serves inside the
+# range, so the cap (a new major cannot enter unreviewed; a new patch
+# still can) is the control, and this reader inventories the result.
+# Developer-only and manual, so unlike the sandboxed guest there is no
+# host byte-pin: the generator's own docstring is the one place the spec
+# lives, and this reader is what keeps the SBOM naming it when it
+# changes. Pillow's license is the Pillow License (MIT-CMU), recorded
+# here because a range has no release whose metadata could be read.
+PILLOW_SPEC = re.compile(r'"([A-Za-z0-9_.-]+)(>=.*?)"')
+
+
+def pillow_packages() -> list:
+    """(name, spec) pair the office generator passes to `uv run --with`."""
+    m = PILLOW_SPEC.search(read("ui/plugins/office/gen_art.py"))
+    if not m or m.group(1).lower() != "pillow":
+        die("ui/plugins/office/gen_art.py names no `--with` spec for uv")
+    return [{"name": m.group(1), "spec": m.group(1) + m.group(2)}]
+
+
 # --- optional ast-grep grammar (grammars/build.sh) ---------------------------
 
 # ast-grep ships no Zig parser, so structural search over this project's own
@@ -845,6 +869,21 @@ def build() -> dict:
                                 "url": "https://pypi.org/project/" + a["name"]}],
         "properties": [{"name": "clanker:pin", "value": "tools/zig/opencv.zig:" + a["spec"]}],
     }) for a in opencv_packages())
+
+    # Runtime-fetched Pillow for the office art generator (uv, manual
+    # developer regeneration path; not shipped, so optional, and
+    # range-capped rather than exact-pinned -- see pillow_packages()).
+    comps.extend(component({
+        "name": a["name"],
+        "version": a["spec"][len(a["name"]):],
+        "license": "MIT-CMU",
+        "purl": f"pkg:pypi/{a['name']}@{a['spec'][len(a['name']):]}",
+        "scope": "optional",
+        "externalReferences": [{"type": "distribution",
+                                "url": "https://pypi.org/project/" + a["name"]}],
+        "properties": [{"name": "clanker:pin",
+                        "value": "ui/plugins/office/gen_art.py:" + a["spec"]}],
+    }) for a in pillow_packages())
 
     comps.sort(key=lambda c: c["purl"])
     for c in comps:

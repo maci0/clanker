@@ -129,6 +129,23 @@ class SbomTest(unittest.TestCase):
         for p in packages:
             self.assertIn(p["spec"], host)
 
+    def test_pillow_uv_package_is_capped_and_inventoried(self) -> None:
+        # The office generator's `uv run --with` fetch is the same shape
+        # as the OpenCV one: what the index serves inside the spec is
+        # executed, so an uncapped or uninventoried spec runs unbounded
+        # code with no SBOM row. Manual path, so no host byte-pin; the
+        # check is the cap plus the inventory row, as for OpenCV.
+        packages = sbom.pillow_packages()
+        self.assertEqual({p["name"].lower() for p in packages}, {"pillow"})
+        for p in packages:
+            with self.subTest(package=p["spec"]):
+                self.assertIn("<", p["spec"])
+                matches = self.components_by_name(p["name"])
+                self.assertTrue(matches)
+                self.assertEqual(matches[0]["scope"], "optional")
+                self.assertEqual(matches[0]["licenses"][0]["license"]["name"],
+                                 "MIT-CMU")
+
     def test_single_file_vendored_components_carry_a_hash(self) -> None:
         for name, version in (("d3-dag", "1.x"), ("mermaid", "11.16.1")):
             with self.subTest(component=name):

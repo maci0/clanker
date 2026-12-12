@@ -10,7 +10,7 @@ shadows baked into the furniture tiles, chunky chibi proportions. No pixels
 are taken from any game or asset pack; the output is this repository's own
 work and is released with it.
 
-  uv run --with pillow gen_art.py
+  uv run --with "pillow>=11,<12" gen_art.py
 
 sprites.png    112x32, a 7x2 grid of 16x16 tiles (see build_tiles order)
 characters.png 192x144, nine rows of twelve 16x16 frames:
