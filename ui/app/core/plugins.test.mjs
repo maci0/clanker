@@ -338,7 +338,7 @@ function loadHost(page, extras) {
     goalSortKey: () => 0, goalFields: () => [], goalStatusLabel: () => "",
     goalWorktreeTitle: () => "", goalPinnedColumn: () => "",
     runLabel: (r) => String(r && r.id || ""),
-    clip: (s) => String(s), capBytes: (s) => String(s), escapeHtml: (s) => String(s), cssEscape: (s) => String(s),
+    clip: String, capBytes: String, escapeHtml: String, cssEscape: String,
     cssColorAlpha: () => "", cssColorMix: () => "", peerColor: () => "",
     themeToken: (n) => String(n), providerUnusableReason: () => "",
     fmtMs: () => "", fmtPct: () => "", fmtUsd: () => "", fmtDeadline: () => "",
