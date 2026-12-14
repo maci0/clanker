@@ -578,3 +578,14 @@ clock-pinned from here, and none was started.
 - The macOS suite exposed two more bugs. Process spawning now uses `.inherit`
   for the current-directory sentinel and a real dir descriptor for sandbox
   roots. CLI help now gives the flag collector caller-owned storage.
+
+## 2026-12-14: update uv and ruff pins
+
+- Owner asked to update uv, ruff and ty everywhere. ruff.toml
+  `required-version` moves from 0.16.4 to 0.17.7, and the CI Python lint job
+  installs uv 0.13.15 (was 0.12.20) through `astral-sh/setup-uv` v10.4.2
+  (was v10.4.0), pinned by commit 36300bab3f61b84e19f32b6bd26b7897f3c7e951.
+  The repo pins no ty.
+- `git ls-files -z '*.py' | xargs -0 ruff check` passed on ruff 0.17.7 with
+  no source changes. `scripts/test_release_checksum.py` (6 tests, reads
+  ci.yml) passed, and yamllint passed on ci.yml.
