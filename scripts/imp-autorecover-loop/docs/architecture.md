@@ -85,9 +85,8 @@ All three levels share `repair_prompt`, but its `TOOLING` section is built
 for the `--fix-repairs-with` harness alone (`tooling=harness_tooling(dir)`).
 It states the mandate — use clanker's own verbs instead of ad-hoc `grep`,
 `find` or a hand-rolled `git` sequence — and then embeds the checkout's
-`CLAUDE.md` verbatim, read at prompt-build time. The file is the verb
-catalog, so the section never holds a second copy that could drift; an
-unreadable `CLAUDE.md` degrades to the mandate alone, which still orders the
+`CLAUDE.md` verbatim, read at prompt-build time. The file links to the
+[command reference](../../../docs/commands.md). An unreadable `CLAUDE.md` degrades to the mandate alone, which still orders the
 harness to read the files itself. `consume_log` subtracts the section's size
 from the log's argv budget, keeping the assembled prompt under
 `MAX_ARG_STRLEN`.

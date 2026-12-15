@@ -1,5 +1,6 @@
 # clanker: Reference Documentation
 
+The [command reference](commands.md) lists operator tasks and their flags.
 External-project digests (what we can learn from them) live in [docs/digests/](digests/).
 Product requirement docs live in [docs/prds/](prds/) ([index](prds/README.md), [template](prds/TEMPLATE.md));
 the Done/Planned narrative is [docs/ROADMAP.md](ROADMAP.md).

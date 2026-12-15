@@ -589,3 +589,7 @@ clock-pinned from here, and none was started.
 - `git ls-files -z '*.py' | xargs -0 ruff check` passed on ruff 0.17.7 with
   no source changes. `scripts/test_release_checksum.py` (6 tests, reads
   ci.yml) passed, and yamllint passed on ci.yml.
+
+## 2026-12-15 · Load operator commands on demand
+
+Marcel requested shorter startup instructions and verification at the relevant milestone. Moved the command catalog from CLAUDE.md to docs/commands.md and updated the recovery prompt to point to it. Compared the moved text with the prior version, checked local links and exercised both recovery prompt paths. The loop passed ty. scripts/verify.sh passed including the gate and end-to-end tests with the pinned dependency cache and ShellCheck 0.9.0.

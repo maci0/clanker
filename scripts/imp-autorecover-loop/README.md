@@ -173,9 +173,8 @@ from the clanker escalation run.
 The harness prompt carries one thing the two clanker prompts do not: a `TOOLING`
 section with the mandate to use Clanker's own verbs instead of ad-hoc `grep`,
 `find` or a hand-rolled `git` sequence, followed by the checkout's `CLAUDE.md`
-embedded verbatim at prompt-build time. Embedding the live file is what keeps
-the section from becoming a copy that drifts: `CLAUDE.md` is the verb catalog,
-and a verb added there reaches every harness without touching this script. Its
+embedded verbatim at prompt-build time. The file links to the
+[command reference](../../docs/commands.md) for task-specific details. Its
 size comes out of the log's share of the argv budget, so the prompt stays under
 `MAX_ARG_STRLEN`. A `clanker run` already has those verbs as tools and already
 reads `AGENTS.md`, so the repair and escalation prompts are unchanged; a

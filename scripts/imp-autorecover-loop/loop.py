@@ -161,11 +161,8 @@ def harness_tooling(clanker_dir: Path) -> str:
     """The TOOLING section for the outside harness: the mandate above, then
     the checkout's CLAUDE.md verbatim.
 
-    Embedding the live file is what keeps this section from becoming a third
-    copy of the verb catalog: CLAUDE.md *is* the copy, read at prompt-build
-    time, so a verb added there reaches every harness without touching this
-    script. An unreadable CLAUDE.md falls back to the mandate alone, which
-    still orders the harness to read the files itself."""
+    The file links to the command reference. If it is unreadable, keep
+    the mandate so the harness can still look up the rules itself."""
     try:
         claude_md = (clanker_dir / "CLAUDE.md").read_text(encoding="utf-8")
     except OSError:
@@ -173,7 +170,7 @@ def harness_tooling(clanker_dir: Path) -> str:
     return (
         f"{HARNESS_TOOLING_INTRO}\n\n"
         "  The checkout's CLAUDE.md follows verbatim; it is the authoritative\n"
-        "  version of these rules and names every verb:\n\n"
+        "  version of these rules and links to the command reference:\n\n"
         f"----- BEGIN CLAUDE.md -----\n{claude_md}\n----- END CLAUDE.md -----"
     )
 DETAIL_LINE = re.compile(r"^\s+\S")  # traceback frames and other indented detail
