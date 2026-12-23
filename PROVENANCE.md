@@ -597,3 +597,16 @@ clock-pinned from here, and none was started.
   `astral-sh/setup-uv` v10.4.2, which stays pinned by commit.
 - Verified with the ci.yml Python checks that uv serves (ruff at the
   `ruff.toml` pin), `scripts/test_release_checksum.py`, and yamllint.
+
+## 2026-12-24: Bun 1.5.0
+
+- Owner asked for Bun 1.5 and its built-in tools in every JavaScript and
+  TypeScript repository. `packageManager` in both manifests and `@types/bun`
+  move from 1.4.2 to 1.5.0. `bun run typecheck` runs `bun check` and the
+  `typescript` package is removed from the lockfile, the license table and the
+  notices.
+- oxlint stays: `bun lint` has no `jsdoc` rules, and it reports 51,652
+  findings where the ratchet baseline holds 51,612.
+- `scripts/verify.sh` passed shell, YAML, JavaScript, SBOM, backup, threat-model
+  and Python checks and the Zig build. `zig build test` hit its 900 s limit on a
+  loaded host, so the Zig suites are left to CI; no Zig source changed.

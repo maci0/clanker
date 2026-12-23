@@ -3,7 +3,7 @@
   "version": "0.17.0",
   "private": true,
   "license": "GPL-3.0-or-later",
-  "packageManager": "bun@1.4.2",
+  "packageManager": "bun@1.5.0",
   "description": "clanker — self-improving AI agent harness",
   "type": "module",
   "scripts": {
@@ -11,7 +11,7 @@
     "lint": "bun tools/oxlint/ratchet.ts",
     "lint:baseline": "bun tools/oxlint/ratchet.ts --update",
     "lint:fix": "oxlint --fix",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "bun check --no-script"
   },
   "devDependencies": {
     "@oxlint/plugins": "1.86.0",
@@ -19,13 +19,12 @@
     "@rikalabs/oxlint-standards": "0.8.1",
     "@shadcn/lint": "0.2.0",
     "@tailwindcss/cli": "4.3.3",
-    "@types/bun": "1.4.2",
+    "@types/bun": "1.5.0",
     "htm": "3.1.1",
     "oxlint": "1.86.0",
     "oxlint-tsgolint": "7.0.2003",
     "preact": "10.27.3",
     "tailwindcss": "4.3.3",
-    "typescript": "7.0.2",
     "zod": "4.6.6"
   },
   "patchedDependencies": {

@@ -5,6 +5,10 @@ numbers follow the policy in [RELEASES.md](RELEASES.md).
 
 ## [Unreleased]
 
+### Changed
+
+- Contributor tooling runs on Bun 1.5.0, and `bun check` replaces `tsc`.
+
 ## [0.17.0] - 2026-12-12
 
 ### Breaking

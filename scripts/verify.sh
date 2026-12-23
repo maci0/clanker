@@ -3,7 +3,7 @@
 #
 # CI (.github/workflows/ci.yml) checks more than `clanker gate` does:
 # shell script linting (shellcheck), oxlint over ui/ and tools/ts, the
-# `tsc --noEmit` type check over tsconfig.json's program, the
+# `bun check` type check over tsconfig.json's program, the
 # AssemblyScript rebuild-and-diff, the SBOM generation, and ruff over every
 # tracked .py. None of those are part of `clanker gate` (shellcheck, bun and
 # ruff are not guaranteed on a contributor machine), so a change that

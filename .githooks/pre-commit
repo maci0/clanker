@@ -137,7 +137,7 @@ if [ -n "$(staged '*.js' '*.mjs' '*.ts' 'tools/oxlint/baseline.json' '.oxlintrc.
         # staged file is not the only one a type error can appear in, so the
         # per-file scoping the fmt check above uses would answer a different
         # question than CI's answer to the same tree).
-        bun run typecheck || fail "tsc --noEmit failed"
+        bun run typecheck || fail "bun check failed"
     else
         echo "pre-commit: skipping JavaScript lint, bun is not installed (CI runs it)" >&2
     fi

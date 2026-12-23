@@ -378,7 +378,7 @@ class SbomTest(unittest.TestCase):
 
     def test_vendor_types_resolve_to_the_vendored_release(self) -> None:
         # tsconfig.json maps the three /webui/vendor/* specifiers at npm
-        # packages so `tsc --noEmit` has type sources for code the browser
+        # packages so `bun check` has type sources for code the browser
         # loads from ui/vendor/. That mapping is a bare package name, so the
         # type source is whatever version `bun install` resolved, not the
         # release the vendored bytes came from: the preact 10.27.3 bump for

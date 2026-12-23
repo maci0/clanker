@@ -117,15 +117,14 @@ named individually rather than folded into a "MIT and friends" line.
 `package.json` and `tools/ts/package.json` declare only `devDependencies`
 (`@oxlint/plugins`, `@preact/signals-core`, `@rikalabs/oxlint-standards`,
 `@shadcn/lint`, `@tailwindcss/cli`, `@types/bun`, `htm`, `oxlint`,
-`oxlint-tsgolint`, `preact`, `tailwindcss`, `typescript`, `zod` in the root;
+`oxlint-tsgolint`, `preact`, `tailwindcss`, `zod` in the root;
 `assemblyscript` in `tools/ts`), each pinned to an exact version, with
 `bun.lock` and `tools/ts/bun.lock` committed so `bun install
 --frozen-lockfile` resolves the same tree with the same integrity digests
-(CI, `scripts/verify.sh` and `tools/ts/verify.sh` all pass that flag). Two
-of those carry conditions that survive into a release: `typescript` and
-`htm` are Apache-2.0, the latter named individually in the vendored table
-above because the same bytes are both a declared devDependency and a
-vendored file. `preact` and `@preact/signals-core` are the other two names on
+(CI, `scripts/verify.sh` and `tools/ts/verify.sh` all pass that flag). One
+of those carries a condition that survives into a release: `htm` is
+Apache-2.0, named individually in the vendored table above because the same
+bytes are both a declared devDependency and a vendored file. `preact` and `@preact/signals-core` are the other two names on
 both lists (MIT, types only: `tsconfig.json` maps the `/webui/vendor/*`
 specifiers at them and the vendored copies are what ships). `bun.lock`
 records no license field, so the release SBOM is the per-package inventory
@@ -133,7 +132,7 @@ and this file the summary.
 
 ### Transitive grants no manifest names
 
-`bun.lock` resolves 155 packages from the 13 devDependencies above, and a
+`bun.lock` resolves 134 packages from the 12 devDependencies above, and a
 dependency's license is the license of what it pulls in, not only of what a
 manifest declares. Two grants in that closure are worth naming here because
 nothing in the tree named them before:
@@ -144,8 +143,8 @@ nothing in the tree named them before:
 | `binaryen` | `assemblyscript` (in `tools/ts`) | Apache-2.0 | The pinned `131.0.0-nightly.20260721` pre-release named at the end of this section. |
 | `@eslint/core`, `detect-libc` | `@shadcn/lint`, `@parcel/watcher` | Apache-2.0 | Ordinary permissive grants, carried by the tail of the closure. |
 
-Of the 157 packages either lockfile names, 12 are MPL-2.0 (the `lightningcss`
-row above), 27 are Apache-2.0 (three of them in the table above, the other 24
+Of the 136 packages either lockfile names, 12 are MPL-2.0 (the `lightningcss`
+row above), 6 are Apache-2.0 (three of them in the table above, the other three
 the tail of the closure), 114 are MIT, 2 ISC, 1 BSD-3-Clause and 1 0BSD
 (`tslib`). Every package, with the identifier its own `package.json` declares,
 is recorded in `tools/deps/npm-licenses.json`, which `scripts/sbom.py` reads
@@ -157,7 +156,7 @@ No package installs a post-install script: neither manifest grants a
 `trustedDependencies` entry, and bun runs lifecycle scripts only for
 packages listed there. Both lockfiles are read by `scripts/sbom.py`, so the
 release SBOM names every one of these packages with the digest the lockfile
-pins it to. Both manifests pin the package manager (`bun@1.4.2`), since
+pins it to. Both manifests pin the package manager (`bun@1.5.0`), since
 `tools/ts/dist/` is committed and `tools/ts/verify.sh` rebuilds and diffs it
 with whatever bun the runner has. Each manifest's `devDependencies` must
 equal its lockfile's workspace block, so a manifest edited without re-locking
