@@ -589,3 +589,11 @@ clock-pinned from here, and none was started.
 - `git ls-files -z '*.py' | xargs -0 ruff check` passed on ruff 0.17.7 with
   no source changes. `scripts/test_release_checksum.py` (6 tests, reads
   ci.yml) passed, and yamllint passed on ci.yml.
+
+## 2026-12-24: update uv to 0.14.0
+
+- Owner asked to move every repository that uses uv to the latest release. The
+  CI Python lint job installs uv 0.14.0 (was 0.13.15) through
+  `astral-sh/setup-uv` v10.4.2, which stays pinned by commit.
+- Verified with the ci.yml Python checks that uv serves (ruff at the
+  `ruff.toml` pin), `scripts/test_release_checksum.py`, and yamllint.
