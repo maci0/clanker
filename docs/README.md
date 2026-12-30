@@ -637,6 +637,7 @@ Tools are discovered by the registry (`src/toolhost/registry.zig`) from the conf
 | `zig build proxy` | Build `clanker-proxy`, the standalone compatibility proxy (not in the default install) |
 | `zig build test` | Run the unit and integration tests |
 | `zig build e2e` | Black-box journeys from `tests/e2e/` against a mock LLM server (pty, HTTP, records, streaming). Separate from `zig build test`, so neither run covers the other; `-Dtest-filter` isolates one journey |
+| `zig build test-compile -Dtarget=<target>` | Compile and link every unit and e2e test binary for `<target>` without running them. CI runs it for both macOS targets on Linux |
 | `zig build test -Dtest-filter="<name>"` | Run only the Zig unit tests whose name contains the substring (compile-time filter; a filter matching nothing passes with 0 tests, and the JS suites still run). A JS-only loop runs one suite directly: `bun test ui/app/core/scroll.test.mjs`, or every suite at once: `bun test ui` (bun walks the directory itself, `ui/app` plus the `ui/plugins` suites) |
 | `zig build fmt` | Format-check committed Zig (`src`, `tests`, `tools`, `ui`, `vendor`, `build.zig`) |
 | `clanker gate` | Build, test, tools, fmt, lint, provider-kind, test-root-coverage, js-suite-coverage, tool-helper-coverage, webui-budget, sandbox-abi, tools-ts-toolchain, release-contract, reports-inventory, skills-inventory, dep-patches. Does not build the standalone proxy. |

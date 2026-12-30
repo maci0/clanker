@@ -46,7 +46,7 @@ def shipped_targets() -> list[str]:
         if in_job and re.match(r"^  [a-z][a-z-]*:$", line):
             break
         # A matrix entry spells its target on a `target:` key of its own line
-        # (`- os:` and `target:` are separate lines), not `- target:`.
+        # (`- runnable:` and `target:` are separate lines), not `- target:`.
         if in_job and re.match(r"^\s*target: ", line):
             targets.append(line.split(":", 1)[1].strip())
     if not targets:

@@ -43,8 +43,9 @@ usage() {
 # that cannot be read is a hard failure rather than an empty list, which would
 # otherwise make every target optional exactly when the file moved.
 #
-# The matrix spells an entry `- os: ...` followed by `  target: ...` on the next
-# line, not `- target: ...`, so the value is matched as a bare `target:` key.
+# The matrix spells an entry `- runnable: ...` followed by `  target: ...` on
+# the next line, not `- target: ...`, so the value is matched as a bare
+# `target:` key.
 shipped_targets() {
     # The repo root from this script's own path, not $PWD: `verify DIR` is
     # documented as runnable by hand against a downloaded release, so the
@@ -70,8 +71,8 @@ shipped_targets() {
     printf '%s\n' "$targets"
 }
 
-# macOS ships perl's shasum and no coreutils sha256sum; the runner matrix
-# builds from both. Both spell the sidecar format identically
+# macOS ships perl's shasum and no coreutils sha256sum; `verify` also runs by
+# hand on a Mac. Both spell the sidecar format identically
 # (`<hex>  filename`), so the two tools are interchangeable and only the
 # command differs. Pick once, at the top, so create and verify cannot disagree
 # about which tool wrote the file. Kept as an array: shasum needs the `-a 256`
