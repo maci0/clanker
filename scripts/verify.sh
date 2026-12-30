@@ -107,6 +107,7 @@ if command -v python3 >/dev/null 2>&1; then
     # matrix target, one missing, and one tampered, so a check that stopped
     # refusing an incomplete dist fails here rather than at a release.
     python3 -B -m unittest scripts.test_release_checksum || status=1
+    python3 -B -m unittest scripts.test_check_macho || status=1
 else
     skip "python3 is not installed (state backup drills, release checksum contract)"
 fi
