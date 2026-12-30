@@ -123,9 +123,7 @@ jobs:
       # were not extracted yet — `--fetch=all` extracts without compiling, so
       # this ordering closes that trap. Idempotent; safe to repeat.
       - name: Apply dependency patches
-        run: |
-          zig build --fetch=all
-          ./scripts/apply-patches.sh
+        run: ./scripts/fetch-deps.sh
 
       # Glob from the index instead of a hand-kept list: a new script is
       # checked from its first commit, not from when someone remembers to
@@ -339,9 +337,7 @@ jobs:
           use-cache: true
 
       - name: Apply dependency patches
-        run: |
-          zig build --fetch=all
-          ./scripts/apply-patches.sh
+        run: ./scripts/fetch-deps.sh
 
       - name: Compile binary and tests
         env:
@@ -424,9 +420,7 @@ jobs:
       # Same reason as the verify job: build.zig refuses pristine upstream
       # dependencies, and the patches must land after extraction.
       - name: Apply dependency patches
-        run: |
-          zig build --fetch=all
-          ./scripts/apply-patches.sh
+        run: ./scripts/fetch-deps.sh
 
       - name: Build and run unit tests
         run: |
@@ -488,9 +482,7 @@ jobs:
       # Same reason as the verify job: build.zig refuses pristine upstream
       # dependencies, and the patches must land after extraction.
       - name: Apply dependency patches
-        run: |
-          zig build --fetch=all
-          ./scripts/apply-patches.sh
+        run: ./scripts/fetch-deps.sh
 
       # The tag, or the version a manual branch run would be tagged with.
       - name: Resolve release tag
