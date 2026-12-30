@@ -8,6 +8,8 @@ numbers follow the policy in [RELEASES.md](RELEASES.md).
 ### Changed
 
 - Contributor tooling runs on Bun 1.5.0, and `bun check` replaces `tsc`.
+- The macOS release binaries are built on Linux. Both are started on a Mac
+  before a release is published.
 
 ## [0.17.0] - 2026-12-12
 
