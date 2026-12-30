@@ -610,3 +610,28 @@ clock-pinned from here, and none was started.
 - `scripts/verify.sh` passed shell, YAML, JavaScript, SBOM, backup, threat-model
   and Python checks and the Zig build. `zig build test` hit its 900 s limit on a
   loaded host, so the Zig suites are left to CI; no Zig source changed.
+
+## 2026-12-30: build the macOS releases on Linux
+
+- Owner asked to stop waiting for GitHub's macOS runners. In the v0.17.0 tag
+  run (48942366050) the two macOS release jobs waited 8m18s and 14m29s for a
+  runner. Runs 51413832181 and 52302759851 failed because no runner was
+  assigned after 19 and 15 minutes.
+- `release-build` runs on Linux for all four targets. `compile-macos` links the
+  binary and every test binary for both macOS targets on each pull request.
+  `verify-macos` runs on pushes to `main`, weekly and by hand, and no longer on
+  pull requests or tags. `release-smoke-macos` starts both macOS binaries
+  before `release-publish`.
+- Sources that reach the binary are unchanged since v0.17.0, so the Linux
+  builds were compared with the published binaries. Both have the same SHA-256
+  on a Linux VM and in run 52775334750: arm64 `cbbc9312...`, x86_64
+  `f570ecf9...`. Optimization mode, patches, load commands and the arm64
+  signature are therefore the same.
+- In run 52775334750 the macOS release jobs waited 55s and 65s and ran 4m54s
+  and 5m38s, against 4m06s and 6m08s on macOS.
+- codeberg.org refused dependency fetches on several VMs and CI jobs, once five
+  times in a row. `scripts/fetch-deps.sh` retries, and the extracted trees are
+  cached across jobs.
+- Not verified: `release-smoke-macos` was still waiting for a runner after 87
+  minutes, so neither the job nor the x86_64 binary under Rosetta has run.
+  `release-publish` only runs on a tag and was not run.
