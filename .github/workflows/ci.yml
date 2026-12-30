@@ -117,6 +117,15 @@ jobs:
           restore-keys: |
             bun-${{ runner.os }}-${{ steps.bunpin.outputs.version }}-
 
+      # setup-zig caches per job name, so a new job starts without the
+      # dependencies and depends on codeberg.org answering. These trees are
+      # fixed by build.zig.zon and patches/, so every job shares one copy.
+      - name: Cache dependency trees
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: zig-pkg
+          key: zig-pkg-${{ hashFiles('build.zig.zon', 'patches/*.patch') }}
+
       # Extract the pinned dependency trees and re-apply patches/*.patch
       # (patches/README.md). build.zig refuses to configure against pristine
       # upstream vaxis/zwasm, and apply-patches.sh cannot patch trees that
@@ -336,6 +345,12 @@ jobs:
           version: ${{ steps.zigpin.outputs.version }}
           use-cache: true
 
+      - name: Cache dependency trees
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: zig-pkg
+          key: zig-pkg-${{ hashFiles('build.zig.zon', 'patches/*.patch') }}
+
       - name: Apply dependency patches
         run: ./scripts/fetch-deps.sh
 
@@ -417,6 +432,12 @@ jobs:
           restore-keys: |
             bun-${{ runner.os }}-${{ steps.bunpin.outputs.version }}-
 
+      - name: Cache dependency trees
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: zig-pkg
+          key: zig-pkg-${{ hashFiles('build.zig.zon', 'patches/*.patch') }}
+
       # Same reason as the verify job: build.zig refuses pristine upstream
       # dependencies, and the patches must land after extraction.
       - name: Apply dependency patches
@@ -478,6 +499,12 @@ jobs:
         with:
           version: ${{ steps.zigpin.outputs.version }}
           use-cache: true
+
+      - name: Cache dependency trees
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: zig-pkg
+          key: zig-pkg-${{ hashFiles('build.zig.zon', 'patches/*.patch') }}
 
       # Same reason as the verify job: build.zig refuses pristine upstream
       # dependencies, and the patches must land after extraction.
