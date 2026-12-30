@@ -60,6 +60,10 @@ Three speeds, slowest last:
 
 `zig build fmt-fix` fixes what `quick-check` reports. Also:
 
+- macOS compile errors, from any host: `zig build install test-compile
+  -Dtarget=aarch64-macos --prefix .scratch/macos` compiles and links the binary
+  and every test binary without running them. CI does the same on every pull
+  request; the macOS tests themselves run on pushes to `main`.
 - One JS suite: `bun test ui/app/core/scroll.test.mjs` (or whichever
   `.test.mjs` you changed).
 - Every JS suite, without the Zig half: `bun test ui` (bun walks the

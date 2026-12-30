@@ -161,6 +161,13 @@ fn requireDependencyPatches(
     if (failed) std.process.exit(1);
 }
 
+/// Build `artifact` when `step` runs. Asking for the emitted binary makes the
+/// compiler link; a bare step dependency stops after semantic analysis.
+fn compileOnly(step: *std.Build.Step, artifact: *std.Build.Step.Compile) void {
+    _ = artifact.getEmittedBin();
+    step.dependOn(&artifact.step);
+}
+
 pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
 
@@ -267,7 +274,7 @@ pub fn build(b: *std.Build) void {
     });
     const sqlite_h_test: Translator = .init(translate_c, .{
         .c_source_file = b.path("vendor/sqlite/sqlite3.h"),
-        .target = b.resolveTargetQuery(native_query),
+        .target = exe_target,
         .optimize = optimize,
     });
 
@@ -368,11 +375,11 @@ pub fn build(b: *std.Build) void {
     // for a JS-only loop run `bun test <file>` directly.
     const test_filter = b.option([]const u8, "test-filter", "run only Zig unit tests whose name contains this substring (a filter matching nothing passes with 0 tests; also skips the bun JS suites and clispec check)") orelse "";
     const test_filters: []const []const u8 = if (test_filter.len > 0) &.{test_filter} else &.{};
-    // Tests run on the host's own architecture, so `zig build test` works on any
-    // dev machine rather than only an x86_64 linux one. Deliberately not
-    // `exe_target`: a `-Dtarget=` cross-compile would produce a test binary the
-    // build runner cannot execute.
-    const test_target = b.resolveTargetQuery(native_query);
+    // Without `-Dtarget` this is the host, so `zig build test` runs on any dev
+    // machine. With a foreign `-Dtarget` the test binaries cannot run here:
+    // `test-compile` builds them, and `test` fails when it tries to start one.
+    const test_target = exe_target;
+    const test_compile_step = b.step("test-compile", "Compile and link the unit and e2e test binaries without running them");
     const zwasm_test_dep = b.dependency("zwasm", .{ .target = test_target, .optimize = optimize });
     const vaxis_test_dep = b.dependency("vaxis", .{ .target = test_target, .optimize = optimize });
     const toml_test_mod = b.createModule(.{
@@ -418,6 +425,7 @@ pub fn build(b: *std.Build) void {
     test_mod.addIncludePath(b.path("vendor/sqlite"));
 
     const exe_tests = b.addTest(.{ .root_module = test_mod, .use_llvm = true, .filters = test_filters });
+    compileOnly(test_compile_step, exe_tests);
     const run_tests = b.addRunArtifact(exe_tests);
     const test_step = b.step("test", "Run unit tests");
     test_step.dependOn(&run_tests.step);
@@ -431,6 +439,7 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
         }),
     });
+    compileOnly(test_compile_step, clispec_check);
     const run_clispec = b.addRunArtifact(clispec_check);
     run_clispec.addArtifactArg2(exe, .{});
     if (test_filter.len == 0) test_step.dependOn(&run_clispec.step);
@@ -709,7 +718,9 @@ pub fn build(b: *std.Build) void {
             },
         });
         if (std.mem.eql(u8, stem, "schedule_cron")) helper_schedule_cron_mod = mod;
-        test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = mod, .filters = test_filters })).step);
+        const helper_tests = b.addTest(.{ .root_module = mod, .filters = test_filters });
+        compileOnly(test_compile_step, helper_tests);
+        test_step.dependOn(&b.addRunArtifact(helper_tests).step);
     }
     // `host_tested_helpers` lists it, so a helper nobody tests cannot slip in
     // by editing the loop's condition instead of the list.
@@ -719,7 +730,7 @@ pub fn build(b: *std.Build) void {
         if (std.mem.eql(u8, stem, "schedule_logic")) schedule_logic_listed = true;
     }
     std.debug.assert(schedule_logic_listed);
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{
+    const schedule_logic_tests = b.addTest(.{
         .root_module = b.createModule(.{
             .root_source_file = b.path("tools/zig/schedule_logic.zig"),
             .target = test_target,
@@ -727,7 +738,9 @@ pub fn build(b: *std.Build) void {
             .imports = &.{.{ .name = "schedule_cron", .module = helper_schedule_cron_mod.? }},
         }),
         .filters = test_filters,
-    })).step);
+    });
+    compileOnly(test_compile_step, schedule_logic_tests);
+    test_step.dependOn(&b.addRunArtifact(schedule_logic_tests).step);
     // The sandbox tests load zig-out/tools/*.wasm, which is build output and
     // therefore absent from a fresh checkout: `zig build test` failed there
     // with FileNotFound on a tool nobody had built yet. The dependency is
@@ -1029,6 +1042,7 @@ pub fn build(b: *std.Build) void {
     // take minutes (one of them floods 4000 resizes), which is what makes
     // investigating a single failing journey impractical.
     const e2e_tests = b.addTest(.{ .root_module = e2e_mod, .filters = test_filters });
+    compileOnly(test_compile_step, e2e_tests);
     const run_e2e = b.addRunArtifact(e2e_tests);
     // The journeys read installed binaries and WASM tools outside argv.
     run_e2e.has_side_effects = true;
