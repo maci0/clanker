@@ -635,3 +635,6 @@ clock-pinned from here, and none was started.
 - Not verified: `release-smoke-macos` was still waiting for a runner after 87
   minutes, so neither the job nor the x86_64 binary under Rosetta has run.
   `release-publish` only runs on a tag and was not run.
+- Update, 18:12 UTC: GitHub cancelled `release-smoke-macos` in run 52775334750
+  after 2h40m and `verify-macos` after 2h35m, neither with a runner assigned.
+  The binaries have still not been started on a Mac.

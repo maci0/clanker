@@ -377,8 +377,8 @@ jobs:
   # replaced the Linux-only pty allocation.
   #
   # Not on pull requests or tags: macOS runners can stay unavailable for longer
-  # than the whole Linux job takes, and a job that gets none fails after about
-  # 15 minutes. Pull requests get compile-macos; a tag is cut from a commit
+  # than the whole Linux job takes, and GitHub cancels a job that gets none (seen
+  # after 15 minutes and after 2h40m). Pull requests get compile-macos; a tag is cut from a commit
   # whose push to main ran this job (RELEASES.md, Release gate).
   verify-macos:
     if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/')
