@@ -374,9 +374,23 @@ The two-argument form runs everything, including `--version` on the binary. The
 `manifests` form runs the half that needs no executable — tag shape,
 `build.zig.zon`, the secondary `package.json` versions, and the dated
 `CHANGELOG.md` section — and that is the form the tag's `release-publish` job
-uses, because two of the four release targets are cross-compiled and their bytes
-cannot answer `--version` on the runner that built them. Running it in the
+uses, because nothing in CI can run the `aarch64-linux-musl` binary to ask for
+its `--version`. Running it in the
 publish job puts the version check on the last step before a release is created,
 which is the cheapest place to notice a mismatch; re-running that job after a
 later failure uploads onto the existing release with the identical bytes
 instead of refusing the tag outright.
+
+## macOS binary inspection
+
+The release matrix builds both macOS targets on Linux. `scripts/check-macho.py`
+checks what can be read without running them: Mach-O type and architecture,
+minimum macOS 15.0, no library besides libSystem, and on arm64 an ad-hoc
+signature whose page hashes match the file:
+
+```bash
+./scripts/check-macho.py aarch64-macos out/aarch64-macos/bin/clanker
+```
+
+`release-smoke-macos` then starts both binaries on a Mac before
+`release-publish` runs. `scripts/test_check_macho.py` covers the refusals.

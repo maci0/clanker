@@ -69,13 +69,18 @@ Before creating a tag:
    checkout build.
 5. Run `./scripts/release-check.sh vMAJOR.MINOR.PATCH zig-out/bin/clanker`. CI repeats
    this check for every version tag and rejects a tag, changelog, manifest, or
-   binary version mismatch. The matrix runs it for each target whose binary the
-   runner can execute; for the cross-compiled ones, and once more for the
-   release as a whole, CI runs `./scripts/release-check.sh manifests
-   vMAJOR.MINOR.PATCH` — the same tag, `build.zig.zon`, `package.json` and
-   `CHANGELOG.md` checks without the `--version` half, which no cross-compiled
-   binary can answer.
-6. Create release notes from the changelog and create the immutable version tag.
+   binary version mismatch. CI runs it on the x86_64 Linux binary and on both
+   macOS binaries. No job runs the `aarch64-linux-musl` binary, so for the
+   release as a whole CI also runs `./scripts/release-check.sh manifests
+   vMAJOR.MINOR.PATCH`: the same tag, `build.zig.zon`, `package.json` and
+   `CHANGELOG.md` checks without the `--version` half.
+6. Check that `verify-macos` passed for this commit on `main`. The tag run does
+   not repeat the macOS unit and end-to-end tests and does not check that they
+   passed: it compiles them on Linux, then starts both finished macOS binaries
+   (`--version` and `--help`) on a Mac before publishing. Running the CI
+   workflow by hand on a branch builds and smoke-tests all four targets without
+   publishing.
+7. Create release notes from the changelog and create the immutable version tag.
    Never move a published tag or replace an artifact for an existing version;
    publish a new patch release instead. The tag's release job builds one binary
    per target with a `.sha256` sidecar and refuses to publish unless every
@@ -90,7 +95,7 @@ Before creating a tag:
    attached. A clobber that dies mid-upload therefore ends as a named red job
    naming the targets to re-upload by hand, not as a green publish on a release
    that has quietly lost an architecture.
-7. If you generate an SBOM locally rather than letting the tag's
+8. If you generate an SBOM locally rather than letting the tag's
    `release-publish` job do it, export `SOURCE_DATE_EPOCH` first. The
    generated document is byte-identical for a given tag only with it set;
    without it `scripts/sbom.py` omits the timestamp field and the local
